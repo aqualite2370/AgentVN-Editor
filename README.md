@@ -37,11 +37,9 @@ QQ群：**135397938**
 - **游戏发布打包**：导出 `.vncart` 游戏包，并支持独立玩家与桌面游戏打包流程。
 - **商业游戏许可**：使用 AgentVN 制作的游戏可以商业发布和销售。
 
-## 编辑器主界面
+## 编辑器首页
 
-通过节点画布组织剧情流程，并在同一界面中实时预览玩家最终看到的游戏画面。
-
-![AgentVN Editor 节点画布与实时游戏预览](docs/images/editor-overview.png)
+![AgentVN 编辑器首页，展示新建、导入和最近项目](docs/images/editor-overview.png)
 
 ## Agent 小说导入
 

@@ -64,6 +64,7 @@ export function DialogTextStyleControls({
       <label>
         字重
         <RichSelect
+          helpKey="command.dialog.fontWeight"
           ariaLabel="对白文字字重"
           value={value.font_weight ? String(value.font_weight) : ""}
           options={fontWeightOptions}
@@ -73,6 +74,7 @@ export function DialogTextStyleControls({
       <label>
         样式
         <RichSelect
+          helpKey="command.dialog.fontStyle"
           ariaLabel="对白文字样式"
           value={value.font_style ?? ""}
           options={[

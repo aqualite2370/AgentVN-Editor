@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useEditorPreferencesStore } from "../../store/editorPreferencesStore";
 import {
   formatHoverHelp,
   type HoverHelpEntry,
   getHoverHelpEntry,
-  getPatternHelpEntry,
   titleReplacements,
 } from "./hoverHelpCatalog";
 
@@ -39,36 +38,9 @@ const controlGap = 9;
 const pointerOffset = 14;
 const followEase = 0.045;
 const followSnapDistance = 0.4;
-const pointerShowDelayMs = 200;
+const pointerShowDelayMs = 400;
 const closeGraceDelayMs = 120;
 const closeDelayMs = 380;
-
-const homeHelpEntries: Record<string, HoverHelpEntry> = {
-  "home.openDraft": {
-    title: "继续上次编辑",
-    purpose: "打开自动保存的上次工程，恢复最近编辑的节点、素材和创作状态。",
-    usage: "适合继续未完成的创作，不需要重新导入工程文件。",
-    effect: "只会加载编辑器工程数据，不会修改已导出的卡带或玩家存档。",
-  },
-  "home.createProject": {
-    title: "新建项目",
-    purpose: "创建一个新的创作者工程，用于从零开始搭建视觉小说节点图。",
-    usage: "适合开始新作品，或在当前工程之外另起一个干净草稿。",
-    effect: "会初始化默认入口和开场场景，不会把旧工程写入新项目。",
-  },
-  "home.importProject": {
-    title: "导入项目",
-    purpose: "读取本地 project.vnproj 或 JSON 工程文件，并恢复其中的编辑器数据。",
-    usage: "用于继续外部保存的创作者工程，不用于导入玩家端 .vncart 卡带；若想把另一份工程作为独立线路加入当前画布，请进入编辑器后使用顶部工具栏的导入工程。",
-    effect: "主页导入会把该工程作为当前工程打开，不会把它合并到已有节点流。",
-  },
-  "home.recentProject": {
-    title: "最近项目",
-    purpose: "打开最近编辑过的工程记录，方便继续创作。",
-    usage: "点击条目即可恢复对应工程的节点图和工程元数据。",
-    effect: "只影响创作者编辑器状态，不会直接启动玩家端或覆盖卡带。",
-  },
-};
 
 function normalizeText(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -81,9 +53,6 @@ function humanizeTitle(text: string): string {
 }
 
 function getInheritedHelpEntry(element: HTMLElement): HoverHelpEntry | undefined {
-  const homeEntry = element.dataset.helpKey ? homeHelpEntries[element.dataset.helpKey] : undefined;
-  if (homeEntry) return homeEntry;
-
   const direct = getHoverHelpEntry(element.dataset.helpKey);
   if (direct) return direct;
 
@@ -91,7 +60,10 @@ function getInheritedHelpEntry(element: HTMLElement): HoverHelpEntry | undefined
   if (field) return field;
 
   const label = element.closest("label");
-  const fieldHelp = label?.querySelector<HTMLElement>(".field-help[data-field], .field-help[data-help-key]");
+  if (!label || element instanceof HTMLButtonElement && element.getAttribute("role") !== "combobox") return undefined;
+  const labelEntry = getHoverHelpEntry(label.dataset.helpKey);
+  if (labelEntry) return labelEntry;
+  const fieldHelp = label.querySelector<HTMLElement>(".field-help[data-field], .field-help[data-help-key]");
   if (!fieldHelp) return undefined;
 
   return (
@@ -100,37 +72,13 @@ function getInheritedHelpEntry(element: HTMLElement): HoverHelpEntry | undefined
   );
 }
 
-function getLabelText(element: HTMLElement): string {
-  const catalog = getInheritedHelpEntry(element);
-  if (catalog) return catalog.title;
-
-  const explicit = element.dataset.helpTitle || element.getAttribute("aria-label") || element.getAttribute("title") || "";
-  if (explicit) return humanizeTitle(explicit);
-
-  const ownText = normalizeText(element.textContent ?? "");
-  if (ownText) return humanizeTitle(ownText);
-
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) {
-    const label = element.closest("label");
-    const labelText = label ? normalizeText(label.textContent ?? "") : "";
-    const placeholder = element instanceof HTMLSelectElement ? "" : element.placeholder;
-    return humanizeTitle(labelText || placeholder || element.name || element.id || "控件");
-  }
-
-  return "控件";
-}
-
-function getHelpBody(title: string, element: HTMLElement): string | undefined {
-  const catalog = getInheritedHelpEntry(element);
-  if (catalog) return formatHoverHelp(catalog);
-
-  const explicit = element.dataset.help || element.getAttribute("data-tooltip");
-  if (explicit) return explicit;
-
-  const matched = getPatternHelpEntry(title);
-  if (matched) return formatHoverHelp(matched);
-
-  return undefined;
+function getHelpContent(element: HTMLElement): { title: string; body: string } | undefined {
+  const entry = getInheritedHelpEntry(element);
+  const body = (element.dataset.help || (entry && formatHoverHelp(entry)) || element.dataset.tooltip)?.trim();
+  if (!body) return undefined;
+  const title = element.dataset.helpTitle || entry?.title || element.getAttribute("aria-label")
+    || element.getAttribute("title") || normalizeText(element.textContent ?? "") || "控件";
+  return { title: humanizeTitle(title), body };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -338,19 +286,19 @@ export function HoverHelpLayer() {
     followFrameRef.current = window.requestAnimationFrame(step);
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     helpRef.current = help;
   }, [help]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!help) return;
     const node = cardRef.current;
     if (!node) return;
 
     const syncMeasuredSize = () => {
-      const rect = node.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const nextSize = { width: rect.width, height: rect.height };
+      // Measure the border box before paint. The opening animation scales the visual rect.
+      const nextSize = { width: node.offsetWidth, height: node.offsetHeight };
+      if (nextSize.width <= 0 || nextSize.height <= 0) return;
       const previousSize = cardSizeRef.current;
       if (
         Math.abs(previousSize.width - nextSize.width) < 0.5 &&
@@ -448,10 +396,12 @@ export function HoverHelpLayer() {
     }
 
     function getHelpTarget(target: EventTarget | null): HTMLElement | null {
-      const element = target instanceof HTMLElement ? target.closest<HTMLElement>(selector) : null;
-      if (!element || element.closest(".hover-help-card")) return null;
+      const element = target instanceof Element ? target.closest(selector) : null;
+      if (!(element instanceof HTMLElement) || element.closest(".hover-help-card")) return null;
       if (element.closest("[data-hover-help-suppressed='true']")) return null;
-      if (element instanceof HTMLInputElement && element.type === "file") return null;
+      if (element instanceof HTMLInputElement && ["file", "hidden"].includes(element.type)) {
+        return element.closest("label[data-help-key]");
+      }
       return element;
     }
 
@@ -507,9 +457,9 @@ export function HoverHelpLayer() {
     }
 
     function buildHelp(element: HTMLElement, event: Event): HoverHelpState | null {
-      const title = getLabelText(element);
-      const body = getHelpBody(title, element);
-      if (!body) return null;
+      const content = getHelpContent(element);
+      if (!content) return null;
+      const { title, body } = content;
       const current = helpRef.current;
       const contentVersion = current && current.title === title && current.body === body
         ? current.contentVersion
@@ -533,6 +483,14 @@ export function HoverHelpLayer() {
         return;
       }
 
+      const pointerEntry = event.type === "mouseover";
+      const previousElement = activeElementRef.current;
+      if (pointerEntry && previousElement === element
+        && (showTimerRef.current !== null || helpRef.current?.mode === "pointer")) {
+        clearCloseTimer();
+        return;
+      }
+      if (pointerEntry && previousElement !== element && helpRef.current) closeHelp(true);
       activeElementRef.current = element;
       const nextHelp = buildHelp(element, event);
       if (!nextHelp) {
@@ -555,23 +513,6 @@ export function HoverHelpLayer() {
         pointerRef.current = { x: event.clientX, y: event.clientY };
         const target = { x: nextHelp.targetX, y: nextHelp.targetY, placement: nextHelp.placement };
         targetRef.current = target;
-        const current = helpRef.current;
-        if (current?.mode === "pointer") {
-          positionRef.current = positionRef.current ?? { x: current.x, y: current.y };
-          setHelpState({
-            ...current,
-            title: nextHelp.title,
-            body: nextHelp.body,
-            contentVersion: nextHelp.contentVersion,
-            targetX: target.x,
-            targetY: target.y,
-            placement: target.placement,
-            phase: "open",
-            mode: "pointer",
-          });
-          startFollowLoop();
-          return;
-        }
       }
 
       showTimerRef.current = window.setTimeout(() => {
@@ -607,7 +548,7 @@ export function HoverHelpLayer() {
         const to = getHelpTarget(event.relatedTarget);
         if (from && to && from === to) return;
         if (to) {
-          activeElementRef.current = to;
+          clearShowTimer();
           clearCloseTimer();
           return;
         }
@@ -628,7 +569,7 @@ export function HoverHelpLayer() {
     document.addEventListener("mouseout", hide);
     document.addEventListener("focusout", hide);
     document.addEventListener("scroll", hide, true);
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
 
     return () => {
       document.removeEventListener("mouseover", showFor);
@@ -637,7 +578,7 @@ export function HoverHelpLayer() {
       document.removeEventListener("mouseout", hide);
       document.removeEventListener("focusout", hide);
       document.removeEventListener("scroll", hide, true);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
       clearShowTimer();
       clearCloseTimer();
       clearFollowFrame();

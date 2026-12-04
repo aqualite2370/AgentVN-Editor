@@ -34,6 +34,8 @@ import {
 } from "../../../shared/camera/cameraMotion";
 import { createTextKey } from "./readProgress";
 import { RuntimeClock, RuntimeScheduler, type RuntimeSuspensionReason } from "./runtimeClock";
+import { StoryControlPlayback, emptyStoryControlFrame, type StoryControlFrame } from "./storyControlPlayback";
+import type { StoryControlCatalog, StoryControlCommand } from "../../../shared/cartridge/storyControls";
 import { evaluateCondition, updateRuntimeVariable, type RuntimeVariables } from "./runtimeVariables";
 import type {
   LivePreviewPlaybackRate,
@@ -75,6 +77,7 @@ export interface StoryEngineState {
   isPreviewFrame: boolean;
   isGalleryReplay: boolean;
   bgmState?: BgmState;
+  storyControls: StoryControlFrame;
   currentCommandType?: string;
   cameraEffect?: string;
   camera: CameraRuntimeState;
@@ -119,6 +122,7 @@ const emptyState: StoryEngineState = {
   canRollback: false,
   canRollForward: false,
   rollbackChoiceFixed: false,
+  storyControls: emptyStoryControlFrame,
 };
 
 interface RollbackRecord {
@@ -293,6 +297,13 @@ export class StoryEngine {
   onSkipBlocked?: (textKey: string) => void;
   onGalleryAnchor?: (command: Extract<GameCommand, { type: "gallery_anchor" }>, snapshot: SaveData) => void;
   shouldSuppressTransitions?: () => boolean;
+  waitForCameraPresentation = false;
+
+  acknowledgeCameraStart(motion: CameraRuntimeState["pose_motion"]): void {
+    if (motion && this.state.camera.pose_motion === motion) {
+      this.setCameraSuspended("camera-first-frame", false);
+    }
+  }
   private automaticAdvanceCount = 0;
   private playthroughCounter = 0;
   private spriteReplacementCounter = 0;
@@ -308,6 +319,8 @@ export class StoryEngine {
   private previewReducedMotionOverride?: boolean;
   readonly cameraClock = new RuntimeClock();
   private readonly cameraScheduler = new RuntimeScheduler(this.cameraClock);
+  private readonly storyControlPlayback = new StoryControlPlayback(this.cameraScheduler, () => this.emit());
+  private previewBgmId?: string | null;
   private readonly maxAutomaticAdvanceCount = 100;
   private rollbackRecords: RollbackRecord[] = [];
   private rollbackCursor = -1;
@@ -351,6 +364,7 @@ export class StoryEngine {
     this.cameraScheduler.cancelMatching((owner) =>
       owner.startsWith(`camera:${this.engineEpoch}:${lane}:`)
     );
+    if (lane === "pose") this.changeCameraSuspension("camera-first-frame", false, false);
   }
 
   private prefersReducedCameraMotion(): boolean {
@@ -379,6 +393,11 @@ export class StoryEngine {
       engine_epoch: this.engineEpoch,
       execution_id: this.currentExecutionId,
     };
+    if (this.waitForCameraPresentation && !this.previewSettling && !this.state.isSkipMode
+        && command.motion.kind === "sequence" && command.motion.shots[0].duration_ms === 0
+        && command.motion.shots.some(shot => shot.duration_ms > 0)) {
+      this.changeCameraSuspension("camera-first-frame", true, false);
+    }
     const logicalNow = this.cameraClock.now();
     const nextCamera = startCameraEvent(
       this.state.camera,
@@ -398,6 +417,7 @@ export class StoryEngine {
       return;
     }
     if (!motion) {
+      if (lane === "pose") this.changeCameraSuspension("camera-first-frame", false, false);
       this.emit();
       if (command.blocking) this.next(true);
       else if (this.noteAutomaticAdvance()) this.next(true);
@@ -433,6 +453,7 @@ export class StoryEngine {
     if (!active || active.run_id !== runId) return false;
     if (execution.engine_epoch !== this.engineEpoch) return false;
     this.cameraScheduler.cancel(this.cameraTaskOwner(lane, runId, execution.execution_id));
+    if (lane === "pose") this.changeCameraSuspension("camera-first-frame", false, false);
     let nextCamera = finishCameraLane(this.state.camera, lane, this.cameraClock.now(), runId);
     const gate = nextCamera.blocking_gate;
     if (gate && gate.run_id === runId && gate.execution.execution_id === execution.execution_id) {
@@ -631,10 +652,11 @@ export class StoryEngine {
     this.emitAndContinue();
   }
 
-  loadScript(script: RuntimeScript, manifest: GameManifest): void {
+  loadScript(script: RuntimeScript, manifest: GameManifest, storyControls?: StoryControlCatalog): void {
     this.scriptRevision += 1;
     this.script = script;
     this.manifest = manifest;
+    this.storyControlPlayback.configure(storyControls);
     this.clearRollbackTimeline();
     this.reset();
   }
@@ -737,6 +759,7 @@ export class StoryEngine {
           throw new Error("预览路径指向的场景已不存在，请重新选择路线。");
         }
         this.resetSceneLocalSpriteState();
+        this.storyControlPlayback.leaveScene();
         this.state.currentSceneId = currentSceneId;
         this.state.currentCommandIndex = 0;
       }
@@ -831,6 +854,7 @@ export class StoryEngine {
   }
 
   private reducePreviewCommands(scene: RuntimeScene, endExclusive: number): void {
+    if (this.state.currentSceneId !== scene.scene_id) this.storyControlPlayback.leaveScene();
     this.state.currentSceneId = scene.scene_id;
     for (let index = 0; index < endExclusive; index += 1) {
       this.state.currentCommandIndex = index;
@@ -841,6 +865,12 @@ export class StoryEngine {
 
   private applyPreviewPrefixCommand(command: GameCommand, commandIndex: number): void {
     switch (command.type) {
+      case "story_control":
+        this.applyStoryControl(command, true);
+        return;
+      case "bgm":
+        this.previewBgmId = command.action === "stop" ? undefined : command.bgm_id;
+        return;
       case "background":
         this.state.background = command.background_id;
         this.state.backgroundFit = normalizeBackgroundFit(command.background_fit);
@@ -984,8 +1014,31 @@ export class StoryEngine {
     }
     if (!options?.automatic) this.resetAutomaticAdvance();
     this.resetSceneLocalSpriteState();
+    this.storyControlPlayback.leaveScene();
     this.state.currentSceneId = scene.scene_id;
     this.state.currentCommandIndex = 0;
+    // Opening setup commands publish frames before the camera command runs.
+    // Install only its instantaneous starting composition, never start its clock early.
+    const opening = scene.commands.find(command => !(
+      ["background", "bgm", "sfx", "hide_dialog", "state_update"].includes(command.type)
+      || (command.type === "sprite" && !command.animation && !command.animation_config)
+    ));
+    if (opening?.type === "camera" && isStructuredCameraCommand(opening)
+        && opening.motion.kind === "sequence" && opening.motion.shots?.[0]?.duration_ms === 0
+        && validateStructuredCameraCommand(opening).length === 0) {
+      let pose = opening.motion.shots[0].to;
+      for (const shot of opening.motion.shots) {
+        if (shot.duration_ms > 0) break;
+        pose = shot.to;
+      }
+      this.cancelCameraLaneTask("pose");
+      const camera = this.state.camera;
+      this.state.camera = {
+        ...camera, persistent_pose: { ...pose }, pose_motion: undefined,
+        blocking_gate: camera.blocking_gate?.lane === "pose" ? undefined : camera.blocking_gate,
+        revision: camera.revision + 1,
+      };
+    }
     this.state.nvlPresentationMode = "dialog";
     this.state.nvlPage = [];
     this.state.choices = [];
@@ -1414,6 +1467,10 @@ export class StoryEngine {
         this.state.variables = updateRuntimeVariable(this.state.variables, command.key, command.operation, command.value, command.value_type);
         this.emitAndContinue();
         break;
+      case "story_control":
+        this.applyStoryControl(command, this.previewSettling);
+        this.emitAndContinue();
+        break;
       case "jump":
         this.scheduleJumpToScene(command.target_scene_id);
         break;
@@ -1462,6 +1519,7 @@ export class StoryEngine {
         break;
       case "bgm":
         if (this.previewSettling) {
+          this.previewBgmId = command.action === "stop" ? undefined : command.bgm_id;
           this.state.currentCommandIndex += 1;
           this.executeCurrentCommand();
           break;
@@ -1471,6 +1529,7 @@ export class StoryEngine {
           ...normalizeBgmCommandFields(command as unknown as { action?: unknown; fade_ms?: unknown }),
           volume: command.volume,
         };
+        this.previewBgmId = undefined;
         this.emitAndContinue();
         break;
       case "sfx":
@@ -1660,6 +1719,25 @@ export class StoryEngine {
     this.emit();
   }
 
+  configureStoryControls(catalog?: StoryControlCatalog) {
+    this.storyControlPlayback.configure(catalog);
+  }
+
+  private applyStoryControl(command: StoryControlCommand, settling: boolean) {
+    const bgmId = settling || this.previewBgmId
+      ? this.previewBgmId : this.state.bgmState?.action === "stop" ? undefined : this.state.bgmState?.bgm_id;
+    const asset = this.manifest?.assets.find(item => item.asset_id === bgmId);
+    this.storyControlPlayback.apply(command, this.state.currentSceneId,
+      asset?.display_name || asset?.filename || asset?.path.split("/").pop(),
+      settling || this.prefersReducedCameraMotion());
+  }
+
+  activateStoryControl(id: string) {
+    if (this.state.activeVideo || this.state.focusedImage || this.state.isEnded || this.cameraClock.paused) return;
+    const action = this.storyControlPlayback.click(id);
+    if (action) this.updateVariable(action.key, action.operation, action.value, action.value_type);
+  }
+
   pushHistory(entry: Pick<HistoryEntry, "speaker" | "text" | "emotion">): void {
     const scene = this.currentScene();
     this.state.history = [
@@ -1782,6 +1860,7 @@ export class StoryEngine {
       sprites: stableSprites,
       sprite_order: normalizeSpriteOrder(stableSprites, this.state.spriteOrder),
       bgm_state: this.state.bgmState ? structuredClone(this.state.bgmState) : undefined,
+      story_controls: this.storyControlPlayback.snapshot(),
       dialog: this.state.dialog,
       dialog_page_index: this.state.dialogPageIndex,
       dialog_page_count: this.state.dialogPageCount,
@@ -1842,6 +1921,7 @@ export class StoryEngine {
       isEnded: false,
       animationEffects: [],
     };
+    this.storyControlPlayback.restore(snapshot.story_controls, snapshot.scene_id);
     this.restoreCameraSaveState(snapshot.camera, snapshot);
     if (snapshot.command_index >= (scene?.commands.length ?? 0)) {
       this.state.currentCommandType = undefined;
@@ -2182,6 +2262,9 @@ export class StoryEngine {
     this.currentExecutionId = 0;
     this.previewReducedMotionOverride = undefined;
     this.cameraScheduler.reset();
+    this.cameraScheduler.setSuspended("camera-first-frame", false);
+    this.storyControlPlayback.reset();
+    this.previewBgmId = undefined;
     this.playthroughCounter += 1;
     this.spriteReplacementCounter = 0;
     return {
@@ -2216,6 +2299,7 @@ export class StoryEngine {
   }
 
   private emit(): void {
+    this.state.storyControls = this.storyControlPlayback.frame;
     this.onChange?.(structuredClone(this.state));
   }
 }

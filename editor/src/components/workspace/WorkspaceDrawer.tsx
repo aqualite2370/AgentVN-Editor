@@ -22,7 +22,7 @@ export function WorkspaceDrawer({
           <div className="workspace-drawer-actions">
             {actions}
             {onClose ? (
-              <button data-help-key="editor.control" type="button" aria-label="关闭面板" title="关闭面板" onClick={onClose}>
+              <button type="button" aria-label="关闭面板" title="关闭面板" onClick={onClose}>
                 <X size={16} />
               </button>
             ) : null}

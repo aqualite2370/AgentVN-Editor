@@ -317,7 +317,7 @@ export function SettingsScreen() {
               <p className="settings-helper">管理存档。</p>
               <label className="settings-row">
                 <span>自动存档</span>
-                <input type="checkbox" aria-label="自动存档" checked={settings.autoSaveEnabled} onChange={(event) => updateSettings({ autoSaveEnabled: event.target.checked })} />
+                <input className="settings-auto-save-toggle" type="checkbox" aria-label="自动存档" checked={settings.autoSaveEnabled} onChange={(event) => updateSettings({ autoSaveEnabled: event.target.checked })} />
               </label>
               <div className="settings-row">
                 <span>界面语言</span>

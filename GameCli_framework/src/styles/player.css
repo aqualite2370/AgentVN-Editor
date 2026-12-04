@@ -1413,6 +1413,10 @@
   align-items: center;
 }
 
+.dialog-box:not(.is-centered-narration, .is-bubble-presentation, .is-nvl-presentation) .dialog-text.is-narration {
+  text-shadow: none;
+}
+
 .dialog-box.is-centered-narration {
   --centered-narration-footer-inset: max(5vh, calc(28px * var(--runtime-ui-scale, 1)));
   inset: 0;
@@ -1996,6 +2000,46 @@
   pointer-events: none;
 }
 .story-interface[data-hidden="true"] * { pointer-events: none; }
+.story-interface > .runtime-story-controls {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.runtime-story-control {
+  box-sizing: border-box;
+  isolation: isolate;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  pointer-events: none;
+}
+button.runtime-story-control { pointer-events: auto; cursor: pointer; }
+.runtime-story-control-background {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+}
+.runtime-story-control-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.runtime-story-control-text {
+  position: relative;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 @media (prefers-reduced-motion: reduce) {
   .story-interface { transition-duration: 160ms !important; }
 }

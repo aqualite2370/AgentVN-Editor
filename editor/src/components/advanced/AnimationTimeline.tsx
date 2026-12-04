@@ -60,7 +60,7 @@ export function AnimationTimeline({
       {keyframe && (
         <article className="timeline-row">
           <header>
-            <RichSelect
+            <RichSelect helpKey="animation.timeline.keyframe"
               value={String(index)}
               options={keyframes.map((frame, position) => ({
                 value: String(position), label: `关键帧 ${position + 1} · ${Math.round(frame.offset * 100)}%`,

@@ -1,5 +1,6 @@
 import "./App.css";
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowDownToLine } from "lucide-react";
 import { BackendProjectImportUnavailableError, backendClient } from "../api/backendClient";
 import type { ProjectSummary, SharedEditorState, SharedProjectGraphState } from "../api/types";
 import { AppErrorBoundary } from "../components/common/AppErrorBoundary";
@@ -15,12 +16,16 @@ import { useProjectStore } from "../store/projectStore";
 import { useThemeStore } from "../store/themeStore";
 import type { NovelPersistenceState } from "../novel-import/types";
 import type { EditorProjectFile } from "../types/nodes";
-import { stripEmbeddedAssetPayloadsFromProject } from "../utils/embeddedAssetPayloads";
+import { embeddedProjectPayloadImportLimitBytes, stripEmbeddedAssetPayloadsFromProject } from "../utils/embeddedAssetPayloads";
 import { parseProjectFile } from "../utils/projectImport";
 import { writeProjectBackupIfChanged } from "../utils/projectTimeline";
 import { ProjectEntryLoadingOverlay } from "./ProjectEntryLoadingOverlay";
 import { hydrateEditorFromProject as hydrateEditorFromProjectShared } from "./projectHydration";
 import { installNativeInteractionGuards } from "../../../shared/ui/nativeInteractionGuards";
+import { EditorUpdateDialog } from "../updates/EditorUpdateDialog";
+import type { EditorUpdate } from "../updates/officialRelease";
+import { checkForEditorUpdate, checkForStartupUpdate, isStartupUpdateIgnored, startupUpdateBudgetMs } from "../updates/startupUpdate";
+import { captureStartupRose, captureUpdateButton, type UpdateOrigin } from "../updates/updateParticles";
 
 const VisualNovelEditor = lazy(() =>
   import("../components/editor/VisualNovelEditor").then((module) => ({ default: module.VisualNovelEditor }))
@@ -377,6 +382,21 @@ export function App() {
   const [exitingHomeSnapshot, setExitingHomeSnapshot] = useState<TransitionHomeSnapshot>();
   const [entryOverlayState, setEntryOverlayState] = useState<EntryOverlayState>("idle");
   const [homeHydrationOverlayState, setHomeHydrationOverlayState] = useState<EntryOverlayState>("loading");
+  const [startupCycleReady, setStartupCycleReady] = useState(false);
+  const [updateCheckSettled, setUpdateCheckSettled] = useState(false);
+  const [editorUpdate, setEditorUpdate] = useState<EditorUpdate>();
+  const [updateOrigin, setUpdateOrigin] = useState<UpdateOrigin>();
+  const [manualUpdateStatus, setManualUpdateStatus] = useState<"checking" | "current" | "failed">();
+  const startupLoader = useRef<HTMLDivElement>(null);
+  const updateButton = useRef<HTMLButtonElement>(null);
+  const manualUpdateStarted = useRef(false);
+  const manualUpdateInFlight = useRef(false);
+  const returnUpdateFocus = useRef(false);
+  const getUpdateButton = useCallback(() => updateButton.current, []);
+  const dismissUpdate = useCallback(() => {
+    returnUpdateFocus.current = true;
+    setUpdateOrigin(undefined);
+  }, []);
   const [homeBusyMessage, setHomeBusyMessage] = useState<string>();
   const [backendEndpointReady, setBackendEndpointReady] = useState(false);
   const [supportsNativeProjectPicker, setSupportsNativeProjectPicker] = useState(false);
@@ -542,6 +562,39 @@ export function App() {
     const timer = window.setTimeout(() => setHomeHydrationOverlayState("idle"), closingMs);
     return () => window.clearTimeout(timer);
   }, [homeHydrationOverlayState]);
+
+  useEffect(() => {
+    let mounted = true;
+    const deadline = window.setTimeout(() => setUpdateCheckSettled(true), startupUpdateBudgetMs);
+    void checkForStartupUpdate().then((result) => {
+      if (!mounted) return;
+      window.clearTimeout(deadline);
+      if (!manualUpdateStarted.current && result.status === "checked") setEditorUpdate(result.update);
+      setUpdateCheckSettled(true);
+    });
+    return () => {
+      mounted = false;
+      window.clearTimeout(deadline);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (homeHydrationOverlayState !== "ready" || !startupCycleReady || !updateCheckSettled) return;
+    if (editorUpdate && !isStartupUpdateIgnored(editorUpdate)) {
+      const rose = startupLoader.current?.querySelector<SVGSVGElement>(".rose-two-loader");
+      setUpdateOrigin(captureStartupRose(rose ?? undefined));
+      setHomeHydrationOverlayState("idle");
+    } else {
+      setHomeHydrationOverlayState("closing");
+    }
+  }, [editorUpdate, homeHydrationOverlayState, startupCycleReady, updateCheckSettled]);
+
+  useLayoutEffect(() => {
+    if (!updateOrigin && returnUpdateFocus.current) {
+      returnUpdateFocus.current = false;
+      updateButton.current?.focus({ preventScroll: true });
+    }
+  }, [updateOrigin]);
 
   useEffect(() => {
     if (!previousScreen || transitionIntent === "enter-cartridge" || entryOverlayState !== "idle") return;
@@ -824,7 +877,7 @@ export function App() {
     const title = record.title || "未命名视觉小说";
     if (!beginHomeAction(`正在打开「${title}」…`)) return;
     try {
-      const projectFile = record.project ?? await backendClient.loadProject(record.project_id);
+      const projectFile = record.project ?? await backendClient.loadProject(record.project_id, true);
       if (projectFile.project_id !== record.project_id) throw new Error("返回的项目与所选项目不一致。");
       importProject(projectFile);
       project.loadProjectMetadata(projectFile);
@@ -904,13 +957,9 @@ export function App() {
       let importedProject: EditorProjectFile;
       let alreadyPersisted = true;
       const browserRuntime = !("__TAURI_INTERNALS__" in window);
-      if (browserRuntime) {
-        /*
-         * The backend intentionally externalizes ZIP assets before returning
-         * the project.  A browser cannot read those server-side file paths,
-         * so use the bundle parser here to keep data URLs available to the
-         * live preview. Persistence must still succeed before opening the graph.
-         */
+      if (browserRuntime && file.size <= embeddedProjectPayloadImportLimitBytes) {
+        // Preserve the browser compatibility parser for smaller projects.
+        // Large bundles use the validated upload so ZIP bytes and data URLs do not fill the renderer heap.
         const fallback = await parseProjectFile(file);
         if (fallback.project) {
           importedProject = fallback.project;
@@ -924,7 +973,7 @@ export function App() {
         try {
           importedProject = await backendClient.importProjectFile(file);
         } catch (error) {
-          if (!(error instanceof BackendProjectImportUnavailableError)) throw error;
+          if (!(error instanceof BackendProjectImportUnavailableError) || browserRuntime) throw error;
           alreadyPersisted = false;
           setHomeBusyMessage("正在尝试兼容方式导入项目…");
           const fallback = await parseProjectFile(file);
@@ -965,7 +1014,7 @@ export function App() {
   }
 
   function completeHomeHydrationCycle() {
-    setHomeHydrationOverlayState((current) => current === "ready" ? "closing" : current);
+    setStartupCycleReady(true);
   }
 
   function completeProjectEntryCycle() {
@@ -1010,6 +1059,24 @@ export function App() {
     });
   }
 
+  async function refreshEditorUpdate(button: HTMLButtonElement) {
+    if (manualUpdateInFlight.current || updateOrigin) return;
+    manualUpdateStarted.current = true;
+    manualUpdateInFlight.current = true;
+    setManualUpdateStatus("checking");
+    const result = await checkForEditorUpdate();
+    manualUpdateInFlight.current = false;
+    if (result.status === "failed") {
+      setManualUpdateStatus("failed");
+      return;
+    }
+    setEditorUpdate(result.update);
+    setManualUpdateStatus(result.update ? undefined : "current");
+    if (result.update && updateButton.current === button && !button.closest("[inert]")) {
+      setUpdateOrigin(captureUpdateButton(button));
+    }
+  }
+
   function renderScreen(target: "home" | "editor", useExitingSnapshot = false) {
     const homeSnapshot = useExitingSnapshot ? exitingHomeSnapshot : undefined;
     return target === "home" ? (
@@ -1025,6 +1092,24 @@ export function App() {
         statusMessage={homeSnapshot ? homeSnapshot.homeStatus : homeStatus}
         busyMessage={homeBusyMessage ?? (screen === "home" && previousScreen ? "正在返回启动台…" : undefined)}
         isHydrating={!didHydrate}
+        updateStatus={manualUpdateStatus === "checking" ? "正在检查更新…"
+          : manualUpdateStatus === "current" ? "当前已是最新版本"
+          : manualUpdateStatus === "failed" ? "暂时无法检查更新，请点击重试" : undefined}
+        updateAction={(
+          <button
+            type="button"
+            ref={useExitingSnapshot ? undefined : updateButton}
+            className="home-action home-update-button"
+            data-help-key="home.checkUpdate"
+            aria-haspopup="dialog"
+            aria-label={editorUpdate ? `检查更新，已发现新版本 v${editorUpdate.version}` : "检查更新"}
+            aria-disabled={Boolean(updateOrigin) || manualUpdateStatus === "checking"}
+            disabled={useExitingSnapshot || Boolean(updateOrigin)}
+            data-in-flight={Boolean(updateOrigin)}
+            data-has-update={Boolean(editorUpdate)}
+            onClick={(event) => void refreshEditorUpdate(event.currentTarget)}
+          ><ArrowDownToLine size={20} data-particle-icon="" aria-hidden="true" /></button>
+        )}
       />
     ) : (
       <Suspense fallback={<EditorRouteFallback />}>
@@ -1054,12 +1139,15 @@ export function App() {
             {renderScreen(screen)}
           </div>
           {isHomeHydrationOverlayVisible && (
-            <ProjectEntryLoadingOverlay kind="home-hydration" state={homeHydrationOverlayState} onReadyCycleComplete={completeHomeHydrationCycle} />
+            <ProjectEntryLoadingOverlay kind="home-hydration" state={homeHydrationOverlayState} loaderRef={startupLoader} onReadyCycleComplete={completeHomeHydrationCycle} />
           )}
           {isEntryOverlayVisible && (
             <ProjectEntryLoadingOverlay kind="project-entry" state={entryOverlayState} onReadyCycleComplete={completeProjectEntryCycle} />
           )}
         </div>
+        {editorUpdate && updateOrigin && (
+          <EditorUpdateDialog update={editorUpdate} origin={updateOrigin} dock={getUpdateButton} onDismiss={dismissUpdate} />
+        )}
         <HoverHelpLayer />
       </div>
     </AppErrorBoundary>

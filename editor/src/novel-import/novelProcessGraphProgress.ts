@@ -16,7 +16,7 @@ const commandTypes: Record<GameCommand["type"], true> = {
   dialog: true, narration: true, hide_dialog: true, background: true, show_image: true,
   video: true, sprite: true, choice: true, state_update: true, conditional_jump: true,
   jump: true, animation: true, bgm: true, sfx: true, camera: true, wait: true,
-  gallery_anchor: true, rollback: true,
+  gallery_anchor: true, rollback: true, story_control: true,
 };
 
 function structureErrors(node: EditorNode, allNodes: EditorNode[]): string[] {

@@ -116,7 +116,18 @@ class _CreationRunner:
             try:
                 checks = FinalProposalChecks()
                 if request.agent_tools:
-                    result = run_creation_agent(self.provider, request, ASSISTANT_CREATION_SYSTEM_PROMPT,
+                    system = ASSISTANT_CREATION_SYSTEM_PROMPT if not request.story_scope else (
+                        "你是 AgentVN 编辑器内的 Novellia Agent，负责创建剧情控件提案。只输出工具 schema 中的 story_controls。"
+                        "调用 read_assistant_context 获取本次授权。素材和锚点只能使用原样别名。"
+                        "group_mode 是建议分组。overlay 与当前互斥组同屏，不使用 switch_group。"
+                        "exclusive 可以用 switch_group 切到作者最终选的组。"
+                        "show 可使用 current_bgm、hold_ms（入场结束后停留）、text_effect、text_ms、image_ms、fade_ms。"
+                        "同一锚点内按书写顺序执行。地图点击只写授权变量的 click_value，branch 按同值比较。"
+                        "initialize 清空授权变量，只有作者授权初始化才可添加。分支前需要已有可操作停留点。"
+                        "有 confirmation_anchor 时，可以把 branch 插入该锚点，沿用作者已有确认选项进入判断场景。"
+                        "结构校验和实际预览应在最终提交之前完成。最后调用 submit_assistant_component_draft。"
+                        "工具总预算 12 次。工具不写工程。")
+                    result = run_creation_agent(self.provider, request, system,
                         _assistant_creation_prompt(request), _assistant_tools_selection(request),
                         local_action=lambda action, draft: checks.record(action, draft, wait_local_tool(queue, process.id, action, draft)),
                         on_event=lambda tool, status: creation_tool_event(queue.conn, process.id, tool, status),
@@ -124,6 +135,8 @@ class _CreationRunner:
                 else:
                     result = assistant_create_component_draft(request, self.provider)
                 saved = result.model_dump(mode="json", exclude_none=True)
+                if not result.story_controls:
+                    saved.pop("story_controls", None)
                 if request.agent_tools:
                     saved["_finalChecks"] = checks.for_batch(result)
                 queue.complete(process.id, self.worker_id, saved)
@@ -185,7 +198,7 @@ def _open_creation_connection(settings: Settings) -> sqlite3.Connection:
     init_db(conn)
     return conn
 
-ASSISTANT_SYSTEM_PROMPT = """你是 AgentVN 编辑器内的大模型助手。
+ASSISTANT_SYSTEM_PROMPT = """你是 AgentVN 编辑器内的 Novellia Agent。
 你必须优先依据随请求提供的 AgentVN 文档片段回答，帮助用户理解编辑器功能、控件用途、项目工作流和实现某种效果的操作路径。
 标有 current-operation-guide 的当前操作资料优先于 reference 设计/协议文档；历史设计、源码能力、正式发布和实际验收不是同一个状态，不把设计描述或资料存在当作已完成证明。
 当前编辑器上下文只包含只读布局类型、页面、所选控件和进阶状态，不包含剧情或素材授权。给出真实入口和字段名，回答中标注所依据的资料序号；不得推断你拥有工程读写工具。
@@ -251,7 +264,7 @@ ASSISTANT_COMPONENT_MARKUP_PROTOCOL = {
     },
 }
 
-ASSISTANT_CREATION_SYSTEM_PROMPT = """你是 AgentVN 创造工作区中的安全组件与布局修改 Agent。
+ASSISTANT_CREATION_SYSTEM_PROMPT = """你是 AgentVN 编辑器内的 Novellia Agent，负责生成安全组件与布局修改提案。
 你只能根据当前用户需求、当前创造会话消息、明确提供的隔离草稿和本次明确授权的控件，提交最多 16 项提案。
 最终必须调用 submit_assistant_component_draft 工具；普通文本中的 JSON 不作为结果。
 新增组件放在 components 数组，每项有 name、description、html、css 和 screen_id。screen_id 只能是 title、player、game_menu、save_load、preferences、history、gallery、about、help；不确定时选 title。需求只需要单个组件时只提交一项；组合界面按页面或独立职责拆分，不能为凑数量制造冗余组件。
@@ -328,6 +341,8 @@ def _assistant_citations(request: AssistantChatRequest) -> list[AssistantCitatio
 
 
 def _assistant_creation_prompt(request: AssistantComponentDraftRequest) -> str:
+    if request.story_scope:
+        return f"创建剧情控件，请使用本次授权上下文和工具。\n作者需求：{request.user_request}"
     parts = [
         "根据以下数据创建或修改一组 AgentVN 安全组件草稿（最多 16 个）。",
         "用户本次需求：",

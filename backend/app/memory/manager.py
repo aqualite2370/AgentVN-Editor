@@ -22,10 +22,11 @@ from app.models.memory import (
 class MemoryManager:
     """Single entry point for frozen memory, ChronicleGraph, and EmotionTrace."""
 
-    def __init__(self, conn: sqlite3.Connection, settings: Settings | None = None) -> None:
+    def __init__(self, conn: sqlite3.Connection, settings: Settings | None = None, *, initialized: bool = False) -> None:
         self.conn = conn
         self.settings = settings or get_settings()
-        init_db(conn)
+        if not initialized:
+            init_db(conn)
         self.chronicle_graph = ChronicleGraph(conn)
         self.emotion_trace = EmotionTrace(conn, self.settings)
         if self._get_setting("memory_mode") is None:
@@ -134,13 +135,17 @@ class MemoryManager:
         chapter: int,
         query_embedding: list[float] | None = None,
         character_id: str | None = None,
+        *,
+        project_id: str | None = None,
     ) -> GenerationMemoryContext:
         active_relations: list[RelationEdge] = []
         emotional_memories: list[RetrievedMemory] = []
         if memory_mode in (MemoryMode.CHRONICLE_GRAPH_ONLY, MemoryMode.HYBRID):
-            active_relations = self.get_active_relations()
+            active_relations = ChronicleGraph(self.conn, project_id).get_active_relations()
         if memory_mode in (MemoryMode.EMOTION_TRACE_ONLY, MemoryMode.HYBRID) and query_embedding is not None:
-            emotional_memories = self.retrieve_memories(query_embedding, chapter, character_id=character_id)
+            emotional_memories = EmotionTrace(self.conn, self.settings, project_id).retrieve_memories(
+                query_embedding, chapter, character_id=character_id,
+            )
         return GenerationMemoryContext(
             memory_mode=memory_mode,
             character_profiles=self.list_character_profiles(),
@@ -149,29 +154,38 @@ class MemoryManager:
         )
 
     def apply_update(self, update: MemoryUpdate, chapter: int, embeddings: list[list[float]] | None = None) -> dict[str, int]:
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            return self.write_update(update, chapter, embeddings or [])
+
+    def write_update(
+        self, update: MemoryUpdate, chapter: int, embeddings: list[list[float]],
+        *, project_id: str | None = None, before: dict[tuple[str, str], dict | None] | None = None,
+    ) -> dict[str, int]:
+        """Write inside the caller's transaction and optionally record the first value of touched rows."""
+        graph = ChronicleGraph(self.conn, project_id)
+        trace = EmotionTrace(self.conn, self.settings, project_id)
         invalidated = 0
         for item in update.invalidated_relations:
-            invalidated += self.invalidate_relation(
-                item.invalidated_at_chapter or chapter,
-                relation_id=item.relation_id,
-                source=item.source,
-                target=item.target,
-                relation=item.relation,
-            )
-        added_relations = 0
+            rows = graph.match_invalidation(item.relation_id, item.source, item.target, item.relation)
+            if before is not None:
+                for row in rows:
+                    before.setdefault(("relational_graph", row["id"]), dict(row))
+            graph.invalidate_rows(rows, chapter if item.invalidated_at_chapter is None else item.invalidated_at_chapter)
+            invalidated += len(rows)
         for relation in update.new_relations:
-            self.add_relation(relation, chapter)
-            added_relations += 1
-        added_memories = 0
-        embeddings = embeddings or []
+            row = graph.add_relation(relation, chapter, commit=False)
+            if before is not None:
+                before[("relational_graph", row.id)] = None
         for index, snapshot in enumerate(update.emotion_snapshots):
             embedding = embeddings[index] if index < len(embeddings) else []
-            self.add_memory(snapshot, embedding, chapter)
-            added_memories += 1
+            row = trace.add_memory(snapshot, embedding, chapter, commit=False)
+            if before is not None:
+                before[("episodic_memory", row.id)] = None
         return {
             "invalidated_relations": invalidated,
-            "new_relations": added_relations,
-            "emotion_snapshots": added_memories,
+            "new_relations": len(update.new_relations),
+            "emotion_snapshots": len(update.emotion_snapshots),
         }
 
     def _get_setting(self, key: str) -> str | None:

@@ -1,8 +1,6 @@
 import { useContext } from "react";
-import { useRuntimeStore } from "../../store/runtimeStore";
 import { UISkinScreen, useRuntimeUILayout, useUILayoutStyle } from "../../uiSkin/uiSkinRuntime";
 import { UILayoutOpacitySurface } from "../../uiSkin/UILayoutOpacitySurface";
-import { ScreenBackButton } from "./ScreenBackButton";
 import { RenpyMenuFrame, RenpyMenuManagedContext } from "./RenpyMenuFrame";
 
 /** Help describes shipped inputs only; it never advertises optional hardware. */
@@ -15,7 +13,6 @@ export function HelpScreen() {
       <RenpyMenuFrame activeScreen="help" className="screen-panel help-screen-shell"
         aria-label="帮助" data-testid="help-screen" data-runtime-screen="help">
         <header>
-          <ScreenBackButton testId="back-to-player" onClick={() => useRuntimeStore.getState().closeMenu()} />
           <h2>帮助</h2>
         </header>
         <UILayoutOpacitySurface as="section" className="help-card ui-layouted" style={layout.style} presentationComponent={layout.component}>

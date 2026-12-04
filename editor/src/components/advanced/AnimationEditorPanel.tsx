@@ -538,7 +538,7 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
           {defaultPhase && <small>{spriteDefaults?.[defaultPhase] ? "已设全局默认" : "尚未设置全局默认"} · 单个事件可独立覆盖</small>}
         </div>
         {defaultPhase && <div className="animation-global-actions">
-          <label className="check-row"><input type="checkbox" checked={applyExisting} disabled={saving}
+          <label className="check-row"><input data-help-key="animation.syncEvents" type="checkbox" checked={applyExisting} disabled={saving}
             onChange={event => setApplyExisting(event.target.checked)} />同步应用到现有{defaultPhase === "enter" ? "入场" : "退场"}事件</label>
           <button type="button" onClick={saveGlobal} disabled={saving} data-help-key="animation.saveGlobal">
             <Save size={16} /><span>{saving ? "正在保存…" : `保存全局${defaultPhase === "enter" ? "入场" : "退场"}`}</span>

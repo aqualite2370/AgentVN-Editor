@@ -56,3 +56,12 @@
   border: 0;
   max-width: none;
 }
+
+.story-control-editor-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.story-control-editor-overlay > .runtime-layout-block {
+  pointer-events: auto;
+}

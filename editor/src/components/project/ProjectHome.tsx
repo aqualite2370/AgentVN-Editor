@@ -1,6 +1,6 @@
 import { FileInput, FolderOpen, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { MessageCircle } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { ProjectSummary } from "../../api/types";
 import type { EditorProjectFile } from "../../types/nodes";
 
@@ -57,6 +57,8 @@ export function ProjectHome({
   statusMessage,
   busyMessage,
   isHydrating = false,
+  updateAction,
+  updateStatus,
 }: {
   recentProjects: RecentProjectRecord[];
   currentDraft?: EditorProjectFile;
@@ -69,6 +71,8 @@ export function ProjectHome({
   statusMessage?: string;
   busyMessage?: string;
   isHydrating?: boolean;
+  updateAction?: ReactNode;
+  updateStatus?: string;
 }) {
   const hasDraft = Boolean(currentDraft);
   // Resume loads the saved project by ID. Its catalog name is authoritative;
@@ -224,27 +228,31 @@ export function ProjectHome({
             )}
 
             {renderImportAction("home-action home-action-file project-import-button", 18)}
-            <button
-              type="button"
-              className="home-action home-action-qq"
-              data-help-key="home.qqGroup"
-              aria-label={`查看 QQ 群聊 135397938 二维码，当前版本 ${HOME_DISPLAY_VERSION}`}
-              aria-haspopup="dialog"
-              aria-expanded={isQrDialogOpen && !isQrDialogClosing}
-              onClick={(event) => {
-                modalTrigger.current = event.currentTarget;
-                openQrDialog();
-              }}
-            >
-              <MessageCircle size={18} />
-              <span className="qq-group-copy">
-                <span>QQ群聊：135397938</span>
-                <small>当前版本[{HOME_DISPLAY_VERSION}]</small>
-              </span>
-              <span className="qq-group-hover-card" aria-hidden="true">
-                加入群聊，获取版本更新或反馈问题。
-              </span>
-            </button>
+            <div className={`project-home-update-row${updateAction ? " has-update-action" : ""}`}>
+              {updateAction}
+              <button
+                type="button"
+                className="home-action home-action-qq"
+                data-help-key="home.qqGroup"
+                aria-label={`查看 QQ 群聊 135397938 二维码，当前版本 ${HOME_DISPLAY_VERSION}`}
+                aria-haspopup="dialog"
+                aria-expanded={isQrDialogOpen && !isQrDialogClosing}
+                onClick={(event) => {
+                  modalTrigger.current = event.currentTarget;
+                  openQrDialog();
+                }}
+              >
+                <MessageCircle size={18} />
+                <span className="qq-group-copy">
+                  <span>QQ群聊：135397938</span>
+                  <small>当前版本[{HOME_DISPLAY_VERSION}]</small>
+                </span>
+                <span className="qq-group-hover-card" aria-hidden="true">
+                  加入群聊，获取版本更新或反馈问题。
+                </span>
+              </button>
+              {updateAction && <p className="home-update-status" role="status">{updateStatus}</p>}
+            </div>
           </div>
 
           {busyMessage && <p className="project-import-status is-working" role="status">{busyMessage}</p>}

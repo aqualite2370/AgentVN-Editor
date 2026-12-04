@@ -194,8 +194,8 @@ export const agentvnDocIndexMetadata = {
     },
     {
       "path": "editor/src/components/common/hoverHelpCatalog.ts",
-      "sha256": "0e040c29269dd23d92ae907f761d45580c9062c4294cd97e3a0d459f705cd560",
-      "chunks": 599
+      "sha256": "dea29aef2bbbc297037aa2dde25bc2cd3893bcb8009586e22f0e0e5d80fa3670",
+      "chunks": 954
     }
   ]
 };
@@ -1953,6 +1953,3546 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
     "text": "## hybrid\n\n同时启用客观时序图谱和主观情感记忆。适合长篇、强剧情、复杂人物关系。\n\nToolbar 提供全局选择，Inspector 提供节点局部选择。AI 生成时节点局部设置优先。\n"
   },
   {
+    "id": "help-advanced.retryWorkspace",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重新载入工作区",
+    "tags": [
+      "control-help",
+      "advanced.retryWorkspace"
+    ],
+    "text": "帮助键：advanced.retryWorkspace\npurpose: 再尝试打开工作区，当前工程仍然保持打开。"
+  },
+  {
+    "id": "help-assistant.creation.applyEdits",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：应用所选修改",
+    "tags": [
+      "control-help",
+      "assistant.creation.applyEdits"
+    ],
+    "text": "帮助键：assistant.creation.applyEdits\npurpose: 把勾选的修改写入工程。提交前可以先预览效果。"
+  },
+  {
+    "id": "help-assistant.creation.authorizeAsset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：授权工程素材",
+    "tags": [
+      "control-help",
+      "assistant.creation.authorizeAsset"
+    ],
+    "text": "帮助键：assistant.creation.authorizeAsset\npurpose: 勾选后，助手可以在本次创作中使用这份素材。"
+  },
+  {
+    "id": "help-assistant.creation.authorizeComponent",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：授权参考个人组件",
+    "tags": [
+      "control-help",
+      "assistant.creation.authorizeComponent"
+    ],
+    "text": "帮助键：assistant.creation.authorizeComponent\npurpose: 勾选后，助手可以在本次任务中参考这个组件。"
+  },
+  {
+    "id": "help-assistant.creation.authorizeControl",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：授权修改控件",
+    "tags": [
+      "control-help",
+      "assistant.creation.authorizeControl"
+    ],
+    "text": "帮助键：assistant.creation.authorizeControl\npurpose: 允许助手针对选中的控件提出修改。应用前仍需由你审核。"
+  },
+  {
+    "id": "help-assistant.creation.authorizePage",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：授权控件页面",
+    "tags": [
+      "control-help",
+      "assistant.creation.authorizePage"
+    ],
+    "text": "帮助键：assistant.creation.authorizePage\npurpose: 先选页面，再勾选允许助手修改的控件。选中页面本身不会授权整页。"
+  },
+  {
+    "id": "help-assistant.creation.cancelRun",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：取消创造任务",
+    "tags": [
+      "control-help",
+      "assistant.creation.cancelRun"
+    ],
+    "text": "帮助键：assistant.creation.cancelRun\npurpose: 请求停止正在运行的创造任务。"
+  },
+  {
+    "id": "help-assistant.creation.includeDraft",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：纳入候选",
+    "tags": [
+      "control-help",
+      "assistant.creation.includeDraft"
+    ],
+    "text": "帮助键：assistant.creation.includeDraft\npurpose: 勾选要一起预览和应用的候选。不勾选的候选保持原样。"
+  },
+  {
+    "id": "help-assistant.creation.includeEdit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：纳入修改",
+    "tags": [
+      "control-help",
+      "assistant.creation.includeEdit"
+    ],
+    "text": "帮助键：assistant.creation.includeEdit\npurpose: 勾选这条修改后，才能把它纳入本次预览和应用。"
+  },
+  {
+    "id": "help-assistant.creation.livePreview",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：在游戏中预览",
+    "tags": [
+      "control-help",
+      "assistant.creation.livePreview"
+    ],
+    "text": "帮助键：assistant.creation.livePreview\npurpose: 用玩家客户端查看当前候选或选中的修改。确认应用后才会写进工程。"
+  },
+  {
+    "id": "help-assistant.creation.targetPage",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：候选目标页面",
+    "tags": [
+      "control-help",
+      "assistant.creation.targetPage"
+    ],
+    "text": "帮助键：assistant.creation.targetPage\npurpose: 选这个候选要放进哪个游戏页面。确认应用后才会写入该页。"
+  },
+  {
+    "id": "help-assistant.creation.useExample",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：填入示例需求",
+    "tags": [
+      "control-help",
+      "assistant.creation.useExample"
+    ],
+    "text": "帮助键：assistant.creation.useExample\npurpose: 把示例内容填到需求框里。修改好之后可以手动提交。"
+  },
+  {
+    "id": "help-assistant.story.addDraftGroup",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：新建候选控件组",
+    "tags": [
+      "control-help",
+      "assistant.story.addDraftGroup"
+    ],
+    "text": "帮助键：assistant.story.addDraftGroup\npurpose: 先建一个待用的组。分配控件并应用提案后，组才会写入工程。"
+  },
+  {
+    "id": "help-assistant.story.allowInitialize",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：允许清空初始值",
+    "tags": [
+      "control-help",
+      "assistant.story.allowInitialize"
+    ],
+    "text": "帮助键：assistant.story.allowInitialize\npurpose: 允许提案在选定的插入点加一条事件，把变量设为 0、空文字或「否」，取决于变量类型。"
+  },
+  {
+    "id": "help-assistant.story.allowRead",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：允许条件读取",
+    "tags": [
+      "control-help",
+      "assistant.story.allowRead"
+    ],
+    "text": "帮助键：assistant.story.allowRead\npurpose: 允许提案用这个变量的值判断剧情该往哪里走。"
+  },
+  {
+    "id": "help-assistant.story.anchor",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：事件插入点",
+    "tags": [
+      "control-help",
+      "assistant.story.anchor"
+    ],
+    "text": "帮助键：assistant.story.anchor\npurpose: 选择从场景开头插入，或接在哪一条已有事件后面。"
+  },
+  {
+    "id": "help-assistant.story.apply",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：应用审核结果",
+    "tags": [
+      "control-help",
+      "assistant.story.apply"
+    ],
+    "text": "帮助键：assistant.story.apply\npurpose: 把已通过复检的勾选项和关联事件写入工程。"
+  },
+  {
+    "id": "help-assistant.story.confirmation",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：沿用确认选项",
+    "tags": [
+      "control-help",
+      "assistant.story.confirmation"
+    ],
+    "text": "帮助键：assistant.story.confirmation\npurpose: 选现有确认选项时，玩家确认后再按变量判断分支。留空时在继续剧情时判断。"
+  },
+  {
+    "id": "help-assistant.story.destinations",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：授权分支目标",
+    "tags": [
+      "control-help",
+      "assistant.story.destinations"
+    ],
+    "text": "帮助键：assistant.story.destinations\npurpose: 指定条件分支可以跳到哪些已有场景。可以多选。"
+  },
+  {
+    "id": "help-assistant.story.images",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：授权剧情图片",
+    "tags": [
+      "control-help",
+      "assistant.story.images"
+    ],
+    "text": "帮助键：assistant.story.images\npurpose: 从工程里选出本次创作可以使用的图片。可以多选。"
+  },
+  {
+    "id": "help-assistant.story.openLayout",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：在布局中查看控件",
+    "tags": [
+      "control-help",
+      "assistant.story.openLayout"
+    ],
+    "text": "帮助键：assistant.story.openLayout\npurpose: 打开客户端布局，并选中刚应用的剧情控件。"
+  },
+  {
+    "id": "help-assistant.story.previewEvent",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：试播显示事件",
+    "tags": [
+      "control-help",
+      "assistant.story.previewEvent"
+    ],
+    "text": "帮助键：assistant.story.previewEvent\npurpose: 同一个控件出现多次时，选这次试播要看的那一次。"
+  },
+  {
+    "id": "help-assistant.story.previewGroup",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：试播所选组",
+    "tags": [
+      "control-help",
+      "assistant.story.previewGroup"
+    ],
+    "text": "帮助键：assistant.story.previewGroup\npurpose: 在选定的主题和路线里，试播所选控件组。"
+  },
+  {
+    "id": "help-assistant.story.previewTheme",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：试播布局",
+    "tags": [
+      "control-help",
+      "assistant.story.previewTheme"
+    ],
+    "text": "帮助键：assistant.story.previewTheme\npurpose: 选择这次试播使用 AgentVN 还是 Ren’Py 布局。"
+  },
+  {
+    "id": "help-assistant.story.queryApplication",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：查询应用记录",
+    "tags": [
+      "control-help",
+      "assistant.story.queryApplication"
+    ],
+    "text": "帮助键：assistant.story.queryApplication\npurpose: 查这份提案有没有已经写入工程。查询不会再次应用提案。"
+  },
+  {
+    "id": "help-assistant.story.recheck",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：复检两套主题",
+    "tags": [
+      "control-help",
+      "assistant.story.recheck"
+    ],
+    "text": "帮助键：assistant.story.recheck\npurpose: 用当前图片、时间和摆放重新检查两套布局。改过这些设置后，先复检再应用。"
+  },
+  {
+    "id": "help-assistant.story.scene",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：目标场景",
+    "tags": [
+      "control-help",
+      "assistant.story.scene"
+    ],
+    "text": "帮助键：assistant.story.scene\npurpose: 选择新剧情控件事件要插入的场景。"
+  },
+  {
+    "id": "help-assistant.story.variable",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：授权变量",
+    "tags": [
+      "control-help",
+      "assistant.story.variable"
+    ],
+    "text": "帮助键：assistant.story.variable\npurpose: 填写允许这次提案写入的剧情变量名。读取和清空要另外授权。"
+  },
+  {
+    "id": "help-command.camera.deleteShot",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：删除镜头",
+    "tags": [
+      "control-help",
+      "command.camera.deleteShot"
+    ],
+    "text": "帮助键：command.camera.deleteShot\npurpose: 从当前草稿的连续镜头里移除这一段。点击应用后才更新原事件。"
+  },
+  {
+    "id": "help-command.camera.direction",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：运镜方向",
+    "tags": [
+      "control-help",
+      "command.camera.direction"
+    ],
+    "text": "帮助键：command.camera.direction\npurpose: 选择画面抖动的轴向，或冲击使镜头偏移的方向。可选项随效果变化。"
+  },
+  {
+    "id": "help-command.camera.easing",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：运镜缓动",
+    "tags": [
+      "control-help",
+      "command.camera.easing"
+    ],
+    "text": "帮助键：command.camera.easing\npurpose: 控制镜头移动时怎么加速和减速。运镜时长仍由时长字段决定。"
+  },
+  {
+    "id": "help-command.camera.intensity",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：运镜强度",
+    "tags": [
+      "control-help",
+      "command.camera.intensity"
+    ],
+    "text": "帮助键：command.camera.intensity\npurpose: 数值越高，抖动或冲击越明显。调完可在预览里看区别。"
+  },
+  {
+    "id": "help-command.camera.lowMotionPreview",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：低动态演出预览",
+    "tags": [
+      "control-help",
+      "command.camera.lowMotionPreview"
+    ],
+    "text": "帮助键：command.camera.lowMotionPreview\npurpose: 预览玩家启用低动态效果时的演出。这个开关只影响试播。"
+  },
+  {
+    "id": "help-command.camera.playhead",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：运镜播放位置",
+    "tags": [
+      "control-help",
+      "command.camera.playhead"
+    ],
+    "text": "帮助键：command.camera.playhead\npurpose: 拖到某个时刻检查取景和过渡。拖动不会修改镜头设置。"
+  },
+  {
+    "id": "help-command.camera.previewLegacy",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预览旧版效果",
+    "tags": [
+      "control-help",
+      "command.camera.previewLegacy"
+    ],
+    "text": "帮助键：command.camera.previewLegacy\npurpose: 播放转换前的整屏效果，方便对照新版镜头。"
+  },
+  {
+    "id": "help-command.camera.previewNew",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预览新版运镜",
+    "tags": [
+      "control-help",
+      "command.camera.previewNew"
+    ],
+    "text": "帮助键：command.camera.previewNew\npurpose: 用当前镜头草稿试播转换后的效果。原事件仍保留。"
+  },
+  {
+    "id": "help-command.camera.reconnect",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重新连接预览",
+    "tags": [
+      "control-help",
+      "command.camera.reconnect"
+    ],
+    "text": "帮助键：command.camera.reconnect\npurpose: 重新加载玩家客户端预览。正在编辑的运镜草稿会保留。"
+  },
+  {
+    "id": "help-command.camera.replay",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重播运镜",
+    "tags": [
+      "control-help",
+      "command.camera.replay"
+    ],
+    "text": "帮助键：command.camera.replay\npurpose: 从这段演出的开头再播一次，便于检查取景和节奏。"
+  },
+  {
+    "id": "help-command.choice.buttonShadow",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选项按钮阴影",
+    "tags": [
+      "control-help",
+      "command.choice.buttonShadow"
+    ],
+    "text": "帮助键：command.choice.buttonShadow\npurpose: 给按钮边缘加一层阴影。不需要阴影时可以选「无」。"
+  },
+  {
+    "id": "help-command.choice.visibilityConditions",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选项显示条件",
+    "tags": [
+      "control-help",
+      "command.choice.visibilityConditions"
+    ],
+    "text": "帮助键：command.choice.visibilityConditions\npurpose: 用剧情状态决定这一项是否出现在玩家的选择列表里。"
+  },
+  {
+    "id": "help-command.dialog.bubbleAnchor",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：气泡锚点",
+    "tags": [
+      "control-help",
+      "command.dialog.bubbleAnchor"
+    ],
+    "text": "帮助键：command.dialog.bubbleAnchor\npurpose: 可让这句对白跟随发言角色，或固定在屏幕上某个位置。"
+  },
+  {
+    "id": "help-command.dialog.fontStyle",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：对白文字样式",
+    "tags": [
+      "control-help",
+      "command.dialog.fontStyle"
+    ],
+    "text": "帮助键：command.dialog.fontStyle\npurpose: 单独设置这句对白是否使用斜体。选「继承」就沿用原来的样式。"
+  },
+  {
+    "id": "help-command.dialog.fontWeight",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：对白字重",
+    "tags": [
+      "control-help",
+      "command.dialog.fontWeight"
+    ],
+    "text": "帮助键：command.dialog.fontWeight\npurpose: 调整这句对白的粗细。选「继承」就沿用原来的样式。"
+  },
+  {
+    "id": "help-command.galleryAnchor.fit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：画廊图片显示方式",
+    "tags": [
+      "control-help",
+      "command.galleryAnchor.fit"
+    ],
+    "text": "帮助键：command.galleryAnchor.fit\npurpose: 只影响这项图片在画廊里的呈现。选全屏时，画廊控件会浮在图片上。"
+  },
+  {
+    "id": "help-command.sfx.stopMode",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：音效停止效果",
+    "tags": [
+      "control-help",
+      "command.sfx.stopMode"
+    ],
+    "text": "帮助键：command.sfx.stopMode\npurpose: 可以立刻静音，或让音量在设定时间内慢慢降下来。"
+  },
+  {
+    "id": "help-command.sprite.horizontalAnchor",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：立绘水平锚点",
+    "tags": [
+      "control-help",
+      "command.sprite.horizontalAnchor"
+    ],
+    "text": "帮助键：command.sprite.horizontalAnchor\npurpose: 选立绘横向摆放的起点。横向偏移会在这个位置上继续调整。"
+  },
+  {
+    "id": "help-command.sprite.inheritAnimation",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：继承全局立绘动画",
+    "tags": [
+      "control-help",
+      "command.sprite.inheritAnimation"
+    ],
+    "text": "帮助键：command.sprite.inheritAnimation\npurpose: 按工程的立绘入场或退场设置播放。关掉后可以给这次事件单独设置。"
+  },
+  {
+    "id": "help-command.storyControl.customText",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：本次控件文字",
+    "tags": [
+      "control-help",
+      "command.storyControl.customText"
+    ],
+    "text": "帮助键：command.storyControl.customText\npurpose: 只替换这次显示的文字，布局里的默认文字会保留。"
+  },
+  {
+    "id": "help-command.storyControl.fadeTiming",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：离场淡出时长",
+    "tags": [
+      "control-help",
+      "command.storyControl.fadeTiming"
+    ],
+    "text": "帮助键：command.storyControl.fadeTiming\npurpose: 控件开始消失后还要多久才完全隐藏，单位是毫秒。填 0 会立即隐藏。"
+  },
+  {
+    "id": "help-command.storyControl.imageEffect",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：图片入场",
+    "tags": [
+      "control-help",
+      "command.storyControl.imageEffect"
+    ],
+    "text": "帮助键：command.storyControl.imageEffect\npurpose: 前景和背景图片可以立即出现，也可以一起淡入。"
+  },
+  {
+    "id": "help-command.storyControl.imageTiming",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：图片淡入时长",
+    "tags": [
+      "control-help",
+      "command.storyControl.imageTiming"
+    ],
+    "text": "帮助键：command.storyControl.imageTiming\npurpose: 设置前景和背景图从开始出现到完全显示所用的毫秒数。"
+  },
+  {
+    "id": "help-command.storyControl.target",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：目标剧情控件",
+    "tags": [
+      "control-help",
+      "command.storyControl.target"
+    ],
+    "text": "帮助键：command.storyControl.target\npurpose: 选择这次要显示、更新或隐藏的控件。先在播放页布局里添加它。"
+  },
+  {
+    "id": "help-command.storyControl.textTiming",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：文字入场时长",
+    "tags": [
+      "control-help",
+      "command.storyControl.textTiming"
+    ],
+    "text": "帮助键：command.storyControl.textTiming\npurpose: 设置逐字显示或淡入持续多久，单位是毫秒。"
+  },
+  {
+    "id": "help-home.update.download",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：立即下载",
+    "tags": [
+      "control-help",
+      "home.update.download"
+    ],
+    "text": "帮助键：home.update.download\npurpose: 用浏览器打开当前版本的下载地址。下载后可自行安装。"
+  },
+  {
+    "id": "help-home.update.fallback",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：备用下载",
+    "tags": [
+      "control-help",
+      "home.update.fallback"
+    ],
+    "text": "帮助键：home.update.fallback\npurpose: 当前线路打不开时，可改用备用地址下载同一版本。"
+  },
+  {
+    "id": "help-home.update.ignore",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：忽略这个版本",
+    "tags": [
+      "control-help",
+      "home.update.ignore"
+    ],
+    "text": "帮助键：home.update.ignore\npurpose: 下次启动时不提醒这个版本。你仍可以从启动台手动检查更新。"
+  },
+  {
+    "id": "help-layout.component.visibility",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：显示控件",
+    "tags": [
+      "control-help",
+      "layout.component.visibility"
+    ],
+    "text": "帮助键：layout.component.visibility\npurpose: 关掉后控件留在布局草稿里，玩家在游戏中看不到它。"
+  },
+  {
+    "id": "help-layout.confirmation.body",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：确认提示正文",
+    "tags": [
+      "control-help",
+      "layout.confirmation.body"
+    ],
+    "text": "帮助键：layout.confirmation.body\npurpose: 补充文字会显示在系统说明上方。留空时只显示系统说明。"
+  },
+  {
+    "id": "help-layout.confirmation.open",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：编辑确认提示",
+    "tags": [
+      "control-help",
+      "layout.confirmation.open"
+    ],
+    "text": "帮助键：layout.confirmation.open\npurpose: 编辑退出、快读、删除存档和放弃保存时的确认提示。"
+  },
+  {
+    "id": "help-layout.confirmation.rect",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：确认提示位置与尺寸",
+    "tags": [
+      "control-help",
+      "layout.confirmation.rect"
+    ],
+    "text": "帮助键：layout.confirmation.rect\npurpose: 用游戏画面的百分比设置外框的位置和大小。"
+  },
+  {
+    "id": "help-layout.confirmation.region",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：确认提示区域",
+    "tags": [
+      "control-help",
+      "layout.confirmation.region"
+    ],
+    "text": "帮助键：layout.confirmation.region\npurpose: 选择要调整外框、标题还是正文。只修改选中区域的样式。"
+  },
+  {
+    "id": "help-layout.confirmation.resetRect",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复确认提示外框",
+    "tags": [
+      "control-help",
+      "layout.confirmation.resetRect"
+    ],
+    "text": "帮助键：layout.confirmation.resetRect\npurpose: 把外框放回默认位置和尺寸。已经填写的文案会保留。"
+  },
+  {
+    "id": "help-layout.control.opacity",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：不透明度",
+    "tags": [
+      "control-help",
+      "layout.control.opacity"
+    ],
+    "text": "帮助键：layout.control.opacity\npurpose: 0 完全透明，1 完全不透明。修改范围以字段名称为准，可以单独调整背景。"
+  },
+  {
+    "id": "help-layout.custom.deletePersonal",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：删除个人库组件",
+    "tags": [
+      "control-help",
+      "layout.custom.deletePersonal"
+    ],
+    "text": "帮助键：layout.custom.deletePersonal\npurpose: 从本机个人库删除这份组件。已经添加到工程里的副本会保留。"
+  },
+  {
+    "id": "help-layout.dialogue.dragRegion",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：移动对白区域",
+    "tags": [
+      "control-help",
+      "layout.dialogue.dragRegion"
+    ],
+    "text": "帮助键：layout.dialogue.dragRegion\npurpose: 拖动这里移动区域，也可以聚焦后按方向键微调。"
+  },
+  {
+    "id": "help-layout.dialogue.font",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：对白区域字体",
+    "tags": [
+      "control-help",
+      "layout.dialogue.font"
+    ],
+    "text": "帮助键：layout.dialogue.font\npurpose: 给这个区域单独选字体。选择「继承共享字体」就会跟随全局设置。"
+  },
+  {
+    "id": "help-layout.dialogue.regionRect",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：对白区域位置与尺寸",
+    "tags": [
+      "control-help",
+      "layout.dialogue.regionRect"
+    ],
+    "text": "帮助键：layout.dialogue.regionRect\npurpose: 数值以游戏画面的百分比计算。只调整当前对白模式里的这个区域。"
+  },
+  {
+    "id": "help-layout.dialogue.resetRect",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复区域默认几何",
+    "tags": [
+      "control-help",
+      "layout.dialogue.resetRect"
+    ],
+    "text": "帮助键：layout.dialogue.resetRect\npurpose: 把这个区域移回默认位置和尺寸。文字和外观样式会保留。"
+  },
+  {
+    "id": "help-layout.gallery.grid",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：画廊网格",
+    "tags": [
+      "control-help",
+      "layout.gallery.grid"
+    ],
+    "text": "帮助键：layout.gallery.grid\npurpose: 设置每行条目、每页行数或条目间距。只影响画廊缩略图列表。"
+  },
+  {
+    "id": "help-layout.gui.assetBinding",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：界面素材用途",
+    "tags": [
+      "control-help",
+      "layout.gui.assetBinding"
+    ],
+    "text": "帮助键：layout.gui.assetBinding\npurpose: 指定这份素材要用在界面哪里。留空时不改界面上的素材引用。"
+  },
+  {
+    "id": "help-layout.gui.assetImport",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：素材导入方式",
+    "tags": [
+      "control-help",
+      "layout.gui.assetImport"
+    ],
+    "text": "帮助键：layout.gui.assetImport\npurpose: 决定要带入哪些文件。入库时将勾选的文件收入资源包，应用时复制成工程素材。"
+  },
+  {
+    "id": "help-layout.gui.includeParameter",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：应用资源包参数",
+    "tags": [
+      "control-help",
+      "layout.gui.includeParameter"
+    ],
+    "text": "帮助键：layout.gui.includeParameter\npurpose: 勾选要带入的参数。灰掉的项目无法用于当前应用范围。"
+  },
+  {
+    "id": "help-layout.gui.revisionSource",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：资源包修订来源",
+    "tags": [
+      "control-help",
+      "layout.gui.revisionSource"
+    ],
+    "text": "帮助键：layout.gui.revisionSource\npurpose: 选择一个已有资源包作为修订来源。保存时会保留原来的修订。"
+  },
+  {
+    "id": "help-layout.gui.targetControl",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：资源包目标控件",
+    "tags": [
+      "control-help",
+      "layout.gui.targetControl"
+    ],
+    "text": "帮助键：layout.gui.targetControl\npurpose: 只把选中的资源用到这个控件上。"
+  },
+  {
+    "id": "help-layout.gui.targetPage",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：资源包目标页面",
+    "tags": [
+      "control-help",
+      "layout.gui.targetPage"
+    ],
+    "text": "帮助键：layout.gui.targetPage\npurpose: 选资源要应用到哪一页。换页后，重新选择要应用的参数和素材用途。"
+  },
+  {
+    "id": "help-layout.imageFit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：图片显示方式",
+    "tags": [
+      "control-help",
+      "layout.imageFit"
+    ],
+    "text": "帮助键：layout.imageFit\npurpose: 完整显示保留整张图。裁切可以铺满区域，拉伸可能改变原图比例。"
+  },
+  {
+    "id": "help-layout.mask.borderColorText",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：遮罩边框颜色",
+    "tags": [
+      "control-help",
+      "layout.mask.borderColorText"
+    ],
+    "text": "帮助键：layout.mask.borderColorText\npurpose: 填写边框颜色值。清空后沿用默认颜色。"
+  },
+  {
+    "id": "help-layout.mask.colorText",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：遮罩底色",
+    "tags": [
+      "control-help",
+      "layout.mask.colorText"
+    ],
+    "text": "帮助键：layout.mask.colorText\npurpose: 填写颜色值。清空后沿用默认底色。"
+  },
+  {
+    "id": "help-layout.mobileReading.inheritSize",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复通用字号",
+    "tags": [
+      "control-help",
+      "layout.mobileReading.inheritSize"
+    ],
+    "text": "帮助键：layout.mobileReading.inheritSize\npurpose: 清掉手机版单独设置的字号，让对白沿用通用字号。"
+  },
+  {
+    "id": "help-layout.quickBar.background",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：快捷栏背景颜色",
+    "tags": [
+      "control-help",
+      "layout.quickBar.background"
+    ],
+    "text": "帮助键：layout.quickBar.background\npurpose: 给快捷栏底板设置颜色。按钮可以单独设置外观。"
+  },
+  {
+    "id": "help-layout.quickBar.buttonText",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：快捷栏按钮文字",
+    "tags": [
+      "control-help",
+      "layout.quickBar.buttonText"
+    ],
+    "text": "帮助键：layout.quickBar.buttonText\npurpose: 留空时显示按钮的默认文字。更改文字不会改变按钮动作。"
+  },
+  {
+    "id": "help-layout.quickBar.openStyle",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：编辑底部栏样式",
+    "tags": [
+      "control-help",
+      "layout.quickBar.openStyle"
+    ],
+    "text": "帮助键：layout.quickBar.openStyle\npurpose: 打开底部栏属性，调整栏的背景、位置和独立按钮样式。"
+  },
+  {
+    "id": "help-layout.quickBar.placement",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：快捷栏位置",
+    "tags": [
+      "control-help",
+      "layout.quickBar.placement"
+    ],
+    "text": "帮助键：layout.quickBar.placement\npurpose: 底部居中跟随画面大小。选「自定义位置」后可以用位置和尺寸设置摆放。"
+  },
+  {
+    "id": "help-layout.quickBar.transparent",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：快捷栏背景透明",
+    "tags": [
+      "control-help",
+      "layout.quickBar.transparent"
+    ],
+    "text": "帮助键：layout.quickBar.transparent\npurpose: 隐藏快捷栏底板，保留按钮和原来的点击区域。"
+  },
+  {
+    "id": "help-layout.renpy.clearControlImage",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：清除控件背景图",
+    "tags": [
+      "control-help",
+      "layout.renpy.clearControlImage"
+    ],
+    "text": "帮助键：layout.renpy.clearControlImage\npurpose: 移除当前样式对图片的引用。原文件仍在素材库里。"
+  },
+  {
+    "id": "help-layout.renpy.controlRect",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：控件位置与尺寸",
+    "tags": [
+      "control-help",
+      "layout.renpy.controlRect"
+    ],
+    "text": "帮助键：layout.renpy.controlRect\npurpose: 数值以游戏画面的百分比计算。修改只影响当前控件。"
+  },
+  {
+    "id": "help-layout.renpy.importControlImage",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：导入控件图片",
+    "tags": [
+      "control-help",
+      "layout.renpy.importControlImage"
+    ],
+    "text": "帮助键：layout.renpy.importControlImage\npurpose: 给当前控件的常态样式导入一张背景图。"
+  },
+  {
+    "id": "help-layout.renpy.inheritPage",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复页面继承",
+    "tags": [
+      "control-help",
+      "layout.renpy.inheritPage"
+    ],
+    "text": "帮助键：layout.renpy.inheritPage\npurpose: 移除本页这一项覆盖，让它重新跟随共享设置。"
+  },
+  {
+    "id": "help-layout.renpy.interfaceFont",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：全局界面字体",
+    "tags": [
+      "control-help",
+      "layout.renpy.interfaceFont"
+    ],
+    "text": "帮助键：layout.renpy.interfaceFont\npurpose: 给沿用主题字体的界面文字换字体。单独指定字体的控件保持自己的设置。"
+  },
+  {
+    "id": "help-layout.renpy.navigationLabel",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：菜单按钮文字",
+    "tags": [
+      "control-help",
+      "layout.renpy.navigationLabel"
+    ],
+    "text": "帮助键：layout.renpy.navigationLabel\npurpose: 修改当前菜单按钮上显示的文字，点击后仍执行原来的动作。"
+  },
+  {
+    "id": "help-layout.renpy.overridePage",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：仅覆盖本页",
+    "tags": [
+      "control-help",
+      "layout.renpy.overridePage"
+    ],
+    "text": "帮助键：layout.renpy.overridePage\npurpose: 把当前共享值复制到本页。之后可以单独调整，其他页面保持原样。"
+  },
+  {
+    "id": "help-layout.renpy.restoreBuiltInStyle",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复内置默认样式",
+    "tags": [
+      "control-help",
+      "layout.renpy.restoreBuiltInStyle"
+    ],
+    "text": "帮助键：layout.renpy.restoreBuiltInStyle\npurpose: 把选中控件的外观恢复为该布局的内置样式。"
+  },
+  {
+    "id": "help-layout.renpy.restoreRole",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复角色共享样式",
+    "tags": [
+      "control-help",
+      "layout.renpy.restoreRole"
+    ],
+    "text": "帮助键：layout.renpy.restoreRole\npurpose: 清除这个页面对该按钮角色的覆盖，让它跟随共享样式。"
+  },
+  {
+    "id": "help-layout.renpy.restoreRoleDefault",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复角色内置样式",
+    "tags": [
+      "control-help",
+      "layout.renpy.restoreRoleDefault"
+    ],
+    "text": "帮助键：layout.renpy.restoreRoleDefault\npurpose: 移除这个角色的共享自定义样式，让沿用共享样式的按钮跟随内置设置。"
+  },
+  {
+    "id": "help-layout.renpy.roleBorder",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：按钮边框宽度",
+    "tags": [
+      "control-help",
+      "layout.renpy.roleBorder"
+    ],
+    "text": "帮助键：layout.renpy.roleBorder\npurpose: 设置这个角色在当前编辑状态下的边框宽度。填 0 可去掉边框。"
+  },
+  {
+    "id": "help-layout.renpy.roleOpacity",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：按钮不透明度",
+    "tags": [
+      "control-help",
+      "layout.renpy.roleOpacity"
+    ],
+    "text": "帮助键：layout.renpy.roleOpacity\npurpose: 调整这个角色在当前编辑状态下的透明度。0 完全透明，1 完全不透明。"
+  },
+  {
+    "id": "help-layout.renpy.titleTextCustomize",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：自定义标题文字",
+    "tags": [
+      "control-help",
+      "layout.renpy.titleTextCustomize"
+    ],
+    "text": "帮助键：layout.renpy.titleTextCustomize\npurpose: 只替换标题页上的这一行。工程名称和作者信息仍保留原值。"
+  },
+  {
+    "id": "help-layout.renpy.titleTextInherit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复工程文字",
+    "tags": [
+      "control-help",
+      "layout.renpy.titleTextInherit"
+    ],
+    "text": "帮助键：layout.renpy.titleTextInherit\npurpose: 清除单独填写的内容，重新显示工程资料中的文字。"
+  },
+  {
+    "id": "help-layout.renpy.titleTextVisible",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：显示标题文字",
+    "tags": [
+      "control-help",
+      "layout.renpy.titleTextVisible"
+    ],
+    "text": "帮助键：layout.renpy.titleTextVisible\npurpose: 可以暂时隐藏这一行。重新显示时会用上次设置的内容。"
+  },
+  {
+    "id": "help-layout.restoreProperty",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复继承",
+    "tags": [
+      "control-help",
+      "layout.restoreProperty"
+    ],
+    "text": "帮助键：layout.restoreProperty\npurpose: 移除这一项的单独设置，让它重新跟随上一级样式。"
+  },
+  {
+    "id": "help-layout.storyControl.add",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：添加剧情控件",
+    "tags": [
+      "control-help",
+      "layout.storyControl.add"
+    ],
+    "text": "帮助键：layout.storyControl.add\npurpose: 在播放页放一个剧情控件。用场景事件安排它何时显示、更新或隐藏。"
+  },
+  {
+    "id": "help-layout.storyControl.addGroup",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：新建控件组",
+    "tags": [
+      "control-help",
+      "layout.storyControl.addGroup"
+    ],
+    "text": "帮助键：layout.storyControl.addGroup\npurpose: 按选定类型创建一个空组，再到控件的「所属组」里把它加进去。"
+  },
+  {
+    "id": "help-layout.storyControl.manageGroup",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：管理控件组",
+    "tags": [
+      "control-help",
+      "layout.storyControl.manageGroup"
+    ],
+    "text": "帮助键：layout.storyControl.manageGroup\npurpose: 先选一个组，再查看组员、改名或删除这个组。"
+  },
+  {
+    "id": "help-layout.storyControl.name",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：控件名称",
+    "tags": [
+      "control-help",
+      "layout.storyControl.name"
+    ],
+    "text": "帮助键：layout.storyControl.name\npurpose: 这个名字用来在布局和剧情事件里找控件。玩家看到的内容在「默认文字」里设置。"
+  },
+  {
+    "id": "help-layout.type.agentvn",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：AgentVN 布局",
+    "tags": [
+      "control-help",
+      "layout.type.agentvn"
+    ],
+    "text": "帮助键：layout.type.agentvn\npurpose: 切到 AgentVN 自带的页面结构。两套布局的编辑内容分别保存。"
+  },
+  {
+    "id": "help-layout.type.renpy",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：Ren’Py 进阶布局",
+    "tags": [
+      "control-help",
+      "layout.type.renpy"
+    ],
+    "text": "帮助键：layout.type.renpy\npurpose: 切到可调整共享菜单和按钮样式的布局。两套布局的编辑内容分别保存。"
+  },
+  {
+    "id": "help-novel.task.moveCard",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：移动任务卡片",
+    "tags": [
+      "control-help",
+      "novel.task.moveCard"
+    ],
+    "text": "帮助键：novel.task.moveCard\npurpose: 按住这里拖动卡片，松开后记住新位置。"
+  },
+  {
+    "id": "help-novel.task.resetCard",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复卡片位置",
+    "tags": [
+      "control-help",
+      "novel.task.resetCard"
+    ],
+    "text": "帮助键：novel.task.resetCard\npurpose: 清除手动保存的位置，把卡片放回默认位置。"
+  },
+  {
+    "id": "help-novel.task.retryCard",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重试卡片位置",
+    "tags": [
+      "control-help",
+      "novel.task.retryCard"
+    ],
+    "text": "帮助键：novel.task.retryCard\npurpose: 再试一次读取或保存上次的卡片位置。"
+  },
+  {
+    "id": "help-novel.undoSkipScene",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：撤销跳过场景",
+    "tags": [
+      "control-help",
+      "novel.undoSkipScene"
+    ],
+    "text": "帮助键：novel.undoSkipScene\npurpose: 把这一场放回待处理列表，继续改编时重新处理。"
+  },
+  {
+    "id": "help-openingAnimation.containerSize",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：片头容器大小",
+    "tags": [
+      "control-help",
+      "openingAnimation.containerSize"
+    ],
+    "text": "帮助键：openingAnimation.containerSize\npurpose: 按游戏画面的百分比设置居中容器的大小。全屏容器会占满画面。"
+  },
+  {
+    "id": "help-package.stageView",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：发布步骤",
+    "tags": [
+      "control-help",
+      "package.stageView"
+    ],
+    "text": "帮助键：package.stageView\npurpose: 切到这一阶段查看设置或结果。发布检查和构建仍需手动开始。"
+  },
+  {
+    "id": "help-workbench.confirmInsert",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：确认插入事件",
+    "tags": [
+      "control-help",
+      "workbench.confirmInsert"
+    ],
+    "text": "帮助键：workbench.confirmInsert\npurpose: 把事件插到填写的位置，原有事件按顺序往后移。"
+  },
+  {
+    "id": "help-layout.presetScope",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预设页面范围",
+    "tags": [
+      "control-help",
+      "layout.presetScope"
+    ],
+    "text": "帮助键：layout.presetScope\npurpose: 选好应用范围，再把预设套到当前页面或整套布局。"
+  },
+  {
+    "id": "help-palette.loop",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重复剧情节点",
+    "tags": [
+      "control-help",
+      "palette.loop"
+    ],
+    "text": "帮助键：palette.loop\npurpose: 让一段剧情按次数或条件重复。把重复路线的最后一个场景连回这个节点。"
+  },
+  {
+    "id": "help-openingAnimation.container",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：片头容器",
+    "tags": [
+      "control-help",
+      "openingAnimation.container"
+    ],
+    "text": "帮助键：openingAnimation.container\npurpose: 片头可以占满画面，也可以放在居中的区域里。"
+  },
+  {
+    "id": "help-openingAnimation.fit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：片头画面适配",
+    "tags": [
+      "control-help",
+      "openingAnimation.fit"
+    ],
+    "text": "帮助键：openingAnimation.fit\npurpose: 按素材的比例选择完整显示或裁切铺满。需要填满且允许变形时选拉伸。"
+  },
+  {
+    "id": "help-settings.runtimeVisual.homeVideo",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题页背景视频",
+    "tags": [
+      "control-help",
+      "settings.runtimeVisual.homeVideo"
+    ],
+    "text": "帮助键：settings.runtimeVisual.homeVideo\npurpose: 选一个视频作为标题页背景。"
+  },
+  {
+    "id": "help-package.runtimeVisual.homeVideo",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题页背景视频",
+    "tags": [
+      "control-help",
+      "package.runtimeVisual.homeVideo"
+    ],
+    "text": "帮助键：package.runtimeVisual.homeVideo\npurpose: 选一个视频作为标题页背景。"
+  },
+  {
+    "id": "help-settings.runtimeVisual.homeSplashDimming",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题页背景压暗",
+    "tags": [
+      "control-help",
+      "settings.runtimeVisual.homeSplashDimming"
+    ],
+    "text": "帮助键：settings.runtimeVisual.homeSplashDimming\npurpose: 调暗标题页背景，让标题和菜单更容易看清。"
+  },
+  {
+    "id": "help-package.runtimeVisual.homeSplashDimming",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题页背景压暗",
+    "tags": [
+      "control-help",
+      "package.runtimeVisual.homeSplashDimming"
+    ],
+    "text": "帮助键：package.runtimeVisual.homeSplashDimming\npurpose: 调暗标题页背景，让标题和菜单更容易看清。"
+  },
+  {
+    "id": "help-package.runtimeVisual.settingsPanelDimming",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：设置页背景压暗",
+    "tags": [
+      "control-help",
+      "package.runtimeVisual.settingsPanelDimming"
+    ],
+    "text": "帮助键：package.runtimeVisual.settingsPanelDimming\npurpose: 调暗设置页背景，让设置项更容易看清。"
+  },
+  {
+    "id": "help-package.runtimeVisual.cover",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：卡带封面",
+    "tags": [
+      "control-help",
+      "package.runtimeVisual.cover"
+    ],
+    "text": "帮助键：package.runtimeVisual.cover\npurpose: 选择在玩家的卡带列表里显示的封面。"
+  },
+  {
+    "id": "help-layout.confirmation.purpose",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：确认用途",
+    "tags": [
+      "control-help",
+      "layout.confirmation.purpose"
+    ],
+    "text": "帮助键：layout.confirmation.purpose\npurpose: 切换要编辑的确认提示，例如退出游戏或覆盖存档。"
+  },
+  {
+    "id": "help-layout.confirmation.previewState",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：退出预览状态",
+    "tags": [
+      "control-help",
+      "layout.confirmation.previewState"
+    ],
+    "text": "帮助键：layout.confirmation.previewState\npurpose: 查看不同存档状态下的退出提示内容。"
+  },
+  {
+    "id": "help-layout.confirmation.reset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复确认提示默认",
+    "tags": [
+      "control-help",
+      "layout.confirmation.reset"
+    ],
+    "text": "帮助键：layout.confirmation.reset\npurpose: 把当前确认提示的文案和布局恢复成默认设置。"
+  },
+  {
+    "id": "help-layout.presentation.enable",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：启用代码覆盖",
+    "tags": [
+      "control-help",
+      "layout.presentation.enable"
+    ],
+    "text": "帮助键：layout.presentation.enable\npurpose: 给选中的控件启用独立的 HTML 与 CSS 编辑区。"
+  },
+  {
+    "id": "help-layout.presentation.html",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：当前控件 HTML",
+    "tags": [
+      "control-help",
+      "layout.presentation.html"
+    ],
+    "text": "帮助键：layout.presentation.html\npurpose: 编辑这个控件的结构和内容，使用编辑器支持的标签与属性。"
+  },
+  {
+    "id": "help-layout.presentation.css",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：当前控件 CSS",
+    "tags": [
+      "control-help",
+      "layout.presentation.css"
+    ],
+    "text": "帮助键：layout.presentation.css\npurpose: 为这个控件设置样式，规则会限定在该控件内。"
+  },
+  {
+    "id": "help-layout.presentation.remove",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：移除代码覆盖",
+    "tags": [
+      "control-help",
+      "layout.presentation.remove"
+    ],
+    "text": "帮助键：layout.presentation.remove\npurpose: 删除这份代码配置，控件恢复使用普通布局和样式。"
+  },
+  {
+    "id": "help-layout.custom.assetDependency",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：添加图片依赖",
+    "tags": [
+      "control-help",
+      "layout.custom.assetDependency"
+    ],
+    "text": "帮助键：layout.custom.assetDependency\npurpose: 关联这个组件需要的图片，导出组件时可一起带走。"
+  },
+  {
+    "id": "help-layout.custom.savePersonal",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：保存到个人库",
+    "tags": [
+      "control-help",
+      "layout.custom.savePersonal"
+    ],
+    "text": "帮助键：layout.custom.savePersonal\npurpose: 把组件存进本机个人库，供其它工程使用。"
+  },
+  {
+    "id": "help-layout.custom.export",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：导出所选组件",
+    "tags": [
+      "control-help",
+      "layout.custom.export"
+    ],
+    "text": "帮助键：layout.custom.export\npurpose: 把勾选的组件和所需素材打成 ZIP。"
+  },
+  {
+    "id": "help-layout.custom.importCopy",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：导入为副本",
+    "tags": [
+      "control-help",
+      "layout.custom.importCopy"
+    ],
+    "text": "帮助键：layout.custom.importCopy\npurpose: 将选中的组件作为独立副本导入个人库。"
+  },
+  {
+    "id": "help-layout.custom.preview",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：组件预览",
+    "tags": [
+      "control-help",
+      "layout.custom.preview"
+    ],
+    "text": "帮助键：layout.custom.preview\npurpose: 查看这个组件的外观和显示范围。"
+  },
+  {
+    "id": "help-layout.portrait.sample",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：示例头像",
+    "tags": [
+      "control-help",
+      "layout.portrait.sample"
+    ],
+    "text": "帮助键：layout.portrait.sample\npurpose: 在舞台上用示例头像检查排布，不需要先导入图片。"
+  },
+  {
+    "id": "help-layout.portrait.position",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：头像摆放方式",
+    "tags": [
+      "control-help",
+      "layout.portrait.position"
+    ],
+    "text": "帮助键：layout.portrait.position\npurpose: 选择头像跟随对白框，或放到独立位置。"
+  },
+  {
+    "id": "help-layout.portrait.transition",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：头像切入效果",
+    "tags": [
+      "control-help",
+      "layout.portrait.transition"
+    ],
+    "text": "帮助键：layout.portrait.transition\npurpose: 选择头像出现时的过渡方式。"
+  },
+  {
+    "id": "help-layout.portrait.fit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：头像图片适配",
+    "tags": [
+      "control-help",
+      "layout.portrait.fit"
+    ],
+    "text": "帮助键：layout.portrait.fit\npurpose: 决定如何把素材放进头像区域。"
+  },
+  {
+    "id": "help-layout.dialogue.mode",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：对白布局模式",
+    "tags": [
+      "control-help",
+      "layout.dialogue.mode"
+    ],
+    "text": "帮助键：layout.dialogue.mode\npurpose: 切换要编辑的对白呈现方式，各模式可以单独排布。"
+  },
+  {
+    "id": "help-layout.dialogue.reset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复当前模式默认",
+    "tags": [
+      "control-help",
+      "layout.dialogue.reset"
+    ],
+    "text": "帮助键：layout.dialogue.reset\npurpose: 把当前模式的布局和样式恢复成默认设置。"
+  },
+  {
+    "id": "help-layout.gallery.ratio",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：画廊容器比例",
+    "tags": [
+      "control-help",
+      "layout.gallery.ratio"
+    ],
+    "text": "帮助键：layout.gallery.ratio\npurpose: 调整画廊展示图片的区域比例。"
+  },
+  {
+    "id": "help-layout.renpy.role",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：按钮角色",
+    "tags": [
+      "control-help",
+      "layout.renpy.role"
+    ],
+    "text": "帮助键：layout.renpy.role\npurpose: 选要调整哪一类按钮，同一角色可在多个页面复用样式。"
+  },
+  {
+    "id": "help-layout.renpy.scope",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：按钮样式范围",
+    "tags": [
+      "control-help",
+      "layout.renpy.scope"
+    ],
+    "text": "帮助键：layout.renpy.scope\npurpose: 选择编辑共享样式还是当前页面的覆盖样式。"
+  },
+  {
+    "id": "help-layout.renpy.state",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：按钮状态",
+    "tags": [
+      "control-help",
+      "layout.renpy.state"
+    ],
+    "text": "帮助键：layout.renpy.state\npurpose: 只编辑当前状态下的按钮样式，例如鼠标悬停时的外观。"
+  },
+  {
+    "id": "help-layout.renpy.controlState",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：控件状态",
+    "tags": [
+      "control-help",
+      "layout.renpy.controlState"
+    ],
+    "text": "帮助键：layout.renpy.controlState\npurpose: 单独修改这个控件在选定状态下的外观。"
+  },
+  {
+    "id": "help-layout.gui.library",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：GUI 资源包库",
+    "tags": [
+      "control-help",
+      "layout.gui.library"
+    ],
+    "text": "帮助键：layout.gui.library\npurpose: 查看本机保存的界面资源包，或从 ZIP 和目录导入。"
+  },
+  {
+    "id": "help-layout.gui.preview",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预览并选择应用",
+    "tags": [
+      "control-help",
+      "layout.gui.preview"
+    ],
+    "text": "帮助键：layout.gui.preview\npurpose: 打开这份资源包的预览，先选择应用范围和具体内容。"
+  },
+  {
+    "id": "help-layout.gui.scope",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：资源包应用范围",
+    "tags": [
+      "control-help",
+      "layout.gui.scope"
+    ],
+    "text": "帮助键：layout.gui.scope\npurpose: 决定资源要套用到全局、页面还是单个控件。"
+  },
+  {
+    "id": "help-layout.gui.save",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：确认入库",
+    "tags": [
+      "control-help",
+      "layout.gui.save"
+    ],
+    "text": "帮助键：layout.gui.save\npurpose: 把这份资源包保存到本机库。当前工程布局会保留原样。"
+  },
+  {
+    "id": "help-layout.gui.apply",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：确认应用到当前工程",
+    "tags": [
+      "control-help",
+      "layout.gui.apply"
+    ],
+    "text": "帮助键：layout.gui.apply\npurpose: 把选中的参数和素材按当前范围写入工程。"
+  },
+  {
+    "id": "help-layout.preview.runtime",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：游戏内预览",
+    "tags": [
+      "control-help",
+      "layout.preview.runtime"
+    ],
+    "text": "帮助键：layout.preview.runtime\npurpose: 用玩家客户端打开这一页，查看控件在游戏里的实际效果。"
+  },
+  {
+    "id": "help-layout.renpy.resetPage",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重置当前页布局",
+    "tags": [
+      "control-help",
+      "layout.renpy.resetPage"
+    ],
+    "text": "帮助键：layout.renpy.resetPage\npurpose: 把当前页面的布局恢复成默认设置。"
+  },
+  {
+    "id": "help-layout.renpy.advanced",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：Ren’Py 进阶代码编辑",
+    "tags": [
+      "control-help",
+      "layout.renpy.advanced"
+    ],
+    "text": "帮助键：layout.renpy.advanced\npurpose: 开启后可以为单个控件编辑受限的 HTML 与 CSS。"
+  },
+  {
+    "id": "help-layout.storyControl.allowClick",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：允许点击写入变量",
+    "tags": [
+      "control-help",
+      "layout.storyControl.allowClick"
+    ],
+    "text": "帮助键：layout.storyControl.allowClick\npurpose: 开启后，这个控件可以在玩家点击时更新剧情变量。"
+  },
+  {
+    "id": "help-layout.storyControl.groupMode",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：新组显示方式",
+    "tags": [
+      "control-help",
+      "layout.storyControl.groupMode"
+    ],
+    "text": "帮助键：layout.storyControl.groupMode\npurpose: 互斥组一次只显示一组。同屏组可以和当前互斥组一起显示。"
+  },
+  {
+    "id": "help-layout.storyControl.groupDelete",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：删除控件组",
+    "tags": [
+      "control-help",
+      "layout.storyControl.groupDelete"
+    ],
+    "text": "帮助键：layout.storyControl.groupDelete\npurpose: 组内控件会移到默认组。还有剧情事件引用这个组时，不能删除。"
+  },
+  {
+    "id": "help-layout.storyControl.group",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：所属组",
+    "tags": [
+      "control-help",
+      "layout.storyControl.group"
+    ],
+    "text": "帮助键：layout.storyControl.group\npurpose: 控件随所在的组一起显示。同屏组不受互斥组切换影响。"
+  },
+  {
+    "id": "help-layout.storyControl.defaultText",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：默认文字",
+    "tags": [
+      "control-help",
+      "layout.storyControl.defaultText"
+    ],
+    "text": "帮助键：layout.storyControl.defaultText\npurpose: 剧情事件选择「沿用布局」时，会显示这里的文字。"
+  },
+  {
+    "id": "help-layout.storyControl.accessibleName",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：交互名称",
+    "tags": [
+      "control-help",
+      "layout.storyControl.accessibleName"
+    ],
+    "text": "帮助键：layout.storyControl.accessibleName\npurpose: 这是读屏软件读给玩家听的名称，可以写出点击后的作用。"
+  },
+  {
+    "id": "help-layout.storyControl.delete",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：删除剧情控件",
+    "tags": [
+      "control-help",
+      "layout.storyControl.delete"
+    ],
+    "text": "帮助键：layout.storyControl.delete\npurpose: 还有剧情事件引用这个控件时，先去掉那些引用。"
+  },
+  {
+    "id": "help-command.storyControl.action",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：控件操作",
+    "tags": [
+      "control-help",
+      "command.storyControl.action"
+    ],
+    "text": "帮助键：command.storyControl.action\npurpose: 可以显示或更新一个控件、隐藏它，或者切换当前的互斥组。"
+  },
+  {
+    "id": "help-command.storyControl.group",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：目标组",
+    "tags": [
+      "control-help",
+      "command.storyControl.group"
+    ],
+    "text": "帮助键：command.storyControl.group\npurpose: 选切换后要显示的互斥组。同屏组不在这个列表里。"
+  },
+  {
+    "id": "help-command.storyControl.textSource",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：文字来源",
+    "tags": [
+      "control-help",
+      "command.storyControl.textSource"
+    ],
+    "text": "帮助键：command.storyControl.textSource\npurpose: 可以沿用布局文字、单独填写、显示当前曲名，或者清空文字。"
+  },
+  {
+    "id": "help-command.storyControl.foreground",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：前景图片",
+    "tags": [
+      "control-help",
+      "command.storyControl.foreground"
+    ],
+    "text": "帮助键：command.storyControl.foreground\npurpose: 这张图在背景图上方。剧情事件可以替换它，也可以沿用布局。"
+  },
+  {
+    "id": "help-command.storyControl.background",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：背景图片",
+    "tags": [
+      "control-help",
+      "command.storyControl.background"
+    ],
+    "text": "帮助键：command.storyControl.background\npurpose: 铺在控件底层，文字和前景图显示在它上面。"
+  },
+  {
+    "id": "help-command.storyControl.imageSource",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：图片来源",
+    "tags": [
+      "control-help",
+      "command.storyControl.imageSource"
+    ],
+    "text": "帮助键：command.storyControl.imageSource\npurpose: 「清空图片」只在这次显示时去掉图片。要用布局里的图，选「沿用布局」。"
+  },
+  {
+    "id": "help-command.storyControl.textEffect",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：文字入场",
+    "tags": [
+      "control-help",
+      "command.storyControl.textEffect"
+    ],
+    "text": "帮助键：command.storyControl.textEffect\npurpose: 打字机会逐字显示，淡入会让整段文字一起变清晰。"
+  },
+  {
+    "id": "help-command.storyControl.duration",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：显示时长",
+    "tags": [
+      "control-help",
+      "command.storyControl.duration"
+    ],
+    "text": "帮助键：command.storyControl.duration\npurpose: 定时显示从文字和图片都出现后开始计时。"
+  },
+  {
+    "id": "help-command.storyControl.interactive",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：点击交互",
+    "tags": [
+      "control-help",
+      "command.storyControl.interactive"
+    ],
+    "text": "帮助键：command.storyControl.interactive\npurpose: 只影响这次显示。先在客户端布局里为这个控件配置点击动作，才能选择「本次开启」。"
+  },
+  {
+    "id": "help-command.storyControl.trial",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：试播控件",
+    "tags": [
+      "control-help",
+      "command.storyControl.trial"
+    ],
+    "text": "帮助键：command.storyControl.trial\npurpose: 在这里看这次的文字、图片和动效，无需运行剧情。"
+  },
+  {
+    "id": "help-assistant.queryOriginal",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：查询原任务",
+    "tags": [
+      "control-help",
+      "assistant.queryOriginal"
+    ],
+    "text": "帮助键：assistant.queryOriginal\npurpose: 向助手服务查询之前提交的任务状态，不会再次提交问题。"
+  },
+  {
+    "id": "help-assistant.creation.review",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：审核组件结构与权限",
+    "tags": [
+      "control-help",
+      "assistant.creation.review"
+    ],
+    "text": "帮助键：assistant.creation.review\npurpose: 展开候选组件的结构和所用权限，检查后再决定是否应用。"
+  },
+  {
+    "id": "help-assistant.creation.apply",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：审核并应用到进阶布局",
+    "tags": [
+      "control-help",
+      "assistant.creation.apply"
+    ],
+    "text": "帮助键：assistant.creation.apply\npurpose: 确认目标和位置后，把选中的组件应用到进阶布局。"
+  },
+  {
+    "id": "help-assistant.creation.previewCandidate",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预览候选组件",
+    "tags": [
+      "control-help",
+      "assistant.creation.previewCandidate"
+    ],
+    "text": "帮助键：assistant.creation.previewCandidate\npurpose: 用当前草稿查看这个候选组件的显示效果。"
+  },
+  {
+    "id": "help-assistant.creation.applyBatch",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：审核并批量应用",
+    "tags": [
+      "control-help",
+      "assistant.creation.applyBatch"
+    ],
+    "text": "帮助键：assistant.creation.applyBatch\npurpose: 把勾选的候选项放到各自指定的页面，提交前请核对目标。"
+  },
+  {
+    "id": "help-assistant.story.authorize",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：确认本次授权",
+    "tags": [
+      "control-help",
+      "assistant.story.authorize"
+    ],
+    "text": "帮助键：assistant.story.authorize\npurpose: 确认这次创作可以使用的工程内容，之后仍可审核提案。"
+  },
+  {
+    "id": "help-assistant.story.preview",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预览并检验候选",
+    "tags": [
+      "control-help",
+      "assistant.story.preview"
+    ],
+    "text": "帮助键：assistant.story.preview\npurpose: 看看这个剧情控件在玩家客户端里能否正常显示。"
+  },
+  {
+    "id": "help-assistant.story.previewRoute",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预览进入路线",
+    "tags": [
+      "control-help",
+      "assistant.story.previewRoute"
+    ],
+    "text": "帮助键：assistant.story.previewRoute\npurpose: 场景有多个入口时，选一条路线作为试播的起点。"
+  },
+  {
+    "id": "help-novel.queryOriginal",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：查询原任务",
+    "tags": [
+      "control-help",
+      "novel.queryOriginal"
+    ],
+    "text": "帮助键：novel.queryOriginal\npurpose: 查询这次已经提交的任务，尝试接回原有进度。"
+  },
+  {
+    "id": "help-novel.retrySameSubmission",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重试同一提交",
+    "tags": [
+      "control-help",
+      "novel.retrySameSubmission"
+    ],
+    "text": "帮助键：novel.retrySameSubmission\npurpose: 用原来的参数重试这次提交。"
+  },
+  {
+    "id": "help-command.sfx.action",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：音效播放动作",
+    "tags": [
+      "control-help",
+      "command.sfx.action"
+    ],
+    "text": "帮助键：command.sfx.action\npurpose: 选择播放音效，或停止已经在播放的音效。"
+  },
+  {
+    "id": "help-command.sfx.fadeOut",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：音效淡出时长",
+    "tags": [
+      "control-help",
+      "command.sfx.fadeOut"
+    ],
+    "text": "帮助键：command.sfx.fadeOut\npurpose: 设置停止音效时音量渐弱的时间，单位是毫秒。"
+  },
+  {
+    "id": "help-command.galleryAnchor.resizeAll",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：设置全部画廊容器比例",
+    "tags": [
+      "control-help",
+      "command.galleryAnchor.resizeAll"
+    ],
+    "text": "帮助键：command.galleryAnchor.resizeAll\npurpose: 用这张图的宽高比作为所有画廊容器的比例，确认后生效。"
+  },
+  {
+    "id": "help-command.rollback.action",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：回退控制",
+    "tags": [
+      "control-help",
+      "command.rollback.action"
+    ],
+    "text": "帮助键：command.rollback.action\npurpose: 选择建立回退检查点、临时阻止回退或恢复回退功能。"
+  },
+  {
+    "id": "help-settings.loadingAnimation.videoImport",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：导入开场视频",
+    "tags": [
+      "control-help",
+      "settings.loadingAnimation.videoImport"
+    ],
+    "text": "帮助键：settings.loadingAnimation.videoImport\npurpose: 从本机选择视频并把它设为开场素材。"
+  },
+  {
+    "id": "help-settings.loadingAnimation.videoAsset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选择开场视频",
+    "tags": [
+      "control-help",
+      "settings.loadingAnimation.videoAsset"
+    ],
+    "text": "帮助键：settings.loadingAnimation.videoAsset\npurpose: 从素材库选择开场时播放的视频。"
+  },
+  {
+    "id": "help-settings.loadingAnimation.imageAsset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选择图片帧",
+    "tags": [
+      "control-help",
+      "settings.loadingAnimation.imageAsset"
+    ],
+    "text": "帮助键：settings.loadingAnimation.imageAsset\npurpose: 从素材库挑一张图，再加到播放序列。"
+  },
+  {
+    "id": "help-start.loadingAnimation.videoAsset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选择开场视频",
+    "tags": [
+      "control-help",
+      "start.loadingAnimation.videoAsset"
+    ],
+    "text": "帮助键：start.loadingAnimation.videoAsset\npurpose: 从素材库选择开场时播放的视频。"
+  },
+  {
+    "id": "help-start.loadingAnimation.imageAsset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选择图片帧",
+    "tags": [
+      "control-help",
+      "start.loadingAnimation.imageAsset"
+    ],
+    "text": "帮助键：start.loadingAnimation.imageAsset\npurpose: 从素材库挑一张图，再加到播放序列。"
+  },
+  {
+    "id": "help-settings.openingAudio.remove",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：移出音频队列",
+    "tags": [
+      "control-help",
+      "settings.openingAudio.remove"
+    ],
+    "text": "帮助键：settings.openingAudio.remove\npurpose: 从队列移除这一项，素材继续保留在工程中。"
+  },
+  {
+    "id": "help-settings.openingAudio.moveDown",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：延后播放",
+    "tags": [
+      "control-help",
+      "settings.openingAudio.moveDown"
+    ],
+    "text": "帮助键：settings.openingAudio.moveDown\npurpose: 把这一项往后挪一个位置。"
+  },
+  {
+    "id": "help-settings.openingAudio.moveUp",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：提前播放",
+    "tags": [
+      "control-help",
+      "settings.openingAudio.moveUp"
+    ],
+    "text": "帮助键：settings.openingAudio.moveUp\npurpose: 把这一项往前挪一个位置。"
+  },
+  {
+    "id": "help-settings.openingAudio.mode",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：音频播放方式",
+    "tags": [
+      "control-help",
+      "settings.openingAudio.mode"
+    ],
+    "text": "帮助键：settings.openingAudio.mode\npurpose: 选单次播放或循环。循环项必须放在队列末尾。"
+  },
+  {
+    "id": "help-settings.openingAudio.add",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：加入音频队列",
+    "tags": [
+      "control-help",
+      "settings.openingAudio.add"
+    ],
+    "text": "帮助键：settings.openingAudio.add\npurpose: 把选中的音频加到队列里，循环音频会排在最后。"
+  },
+  {
+    "id": "help-settings.openingAudio.picker",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选择开场音频",
+    "tags": [
+      "control-help",
+      "settings.openingAudio.picker"
+    ],
+    "text": "帮助键：settings.openingAudio.picker\npurpose: 先选一段工程内的音频，再把它加到播放队列。"
+  },
+  {
+    "id": "help-start.openingAudio.remove",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：移出音频队列",
+    "tags": [
+      "control-help",
+      "start.openingAudio.remove"
+    ],
+    "text": "帮助键：start.openingAudio.remove\npurpose: 从队列移除这一项，素材继续保留在工程中。"
+  },
+  {
+    "id": "help-start.openingAudio.moveDown",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：延后播放",
+    "tags": [
+      "control-help",
+      "start.openingAudio.moveDown"
+    ],
+    "text": "帮助键：start.openingAudio.moveDown\npurpose: 把这一项往后挪一个位置。"
+  },
+  {
+    "id": "help-start.openingAudio.moveUp",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：提前播放",
+    "tags": [
+      "control-help",
+      "start.openingAudio.moveUp"
+    ],
+    "text": "帮助键：start.openingAudio.moveUp\npurpose: 把这一项往前挪一个位置。"
+  },
+  {
+    "id": "help-start.openingAudio.mode",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：音频播放方式",
+    "tags": [
+      "control-help",
+      "start.openingAudio.mode"
+    ],
+    "text": "帮助键：start.openingAudio.mode\npurpose: 选单次播放或循环。循环项必须放在队列末尾。"
+  },
+  {
+    "id": "help-start.openingAudio.add",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：加入音频队列",
+    "tags": [
+      "control-help",
+      "start.openingAudio.add"
+    ],
+    "text": "帮助键：start.openingAudio.add\npurpose: 把选中的音频加到队列里，循环音频会排在最后。"
+  },
+  {
+    "id": "help-start.openingAudio.picker",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选择开场音频",
+    "tags": [
+      "control-help",
+      "start.openingAudio.picker"
+    ],
+    "text": "帮助键：start.openingAudio.picker\npurpose: 先选一段工程内的音频，再把它加到播放队列。"
+  },
+  {
+    "id": "help-start.openingAudio",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：开场音频",
+    "tags": [
+      "control-help",
+      "start.openingAudio"
+    ],
+    "text": "帮助键：start.openingAudio\npurpose: 开场加载结束后按顺序播放。进入剧情时会停止播放。"
+  },
+  {
+    "id": "help-novel.scan.start",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：开始扫描",
+    "tags": [
+      "control-help",
+      "novel.scan.start"
+    ],
+    "text": "帮助键：novel.scan.start\npurpose: 让模型按原文分批扫描，为章节规划和改编准备资料。"
+  },
+  {
+    "id": "help-layout.preview.retry",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重试页面预览",
+    "tags": [
+      "control-help",
+      "layout.preview.retry"
+    ],
+    "text": "帮助键：layout.preview.retry\npurpose: 重新加载当前布局页的预览。"
+  },
+  {
+    "id": "help-assistant.openCreationWorkbench",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：独立工作台",
+    "tags": [
+      "control-help",
+      "assistant.openCreationWorkbench"
+    ],
+    "text": "帮助键：assistant.openCreationWorkbench\npurpose: 把创造工作台打开到单独的窗口。"
+  },
+  {
+    "id": "help-assistant.newConversation",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：新对话",
+    "tags": [
+      "control-help",
+      "assistant.newConversation"
+    ],
+    "text": "帮助键：assistant.newConversation\npurpose: 新开一段对话，原对话仍可从历史里打开。"
+  },
+  {
+    "id": "help-assistant.mode.creation",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：创造模式",
+    "tags": [
+      "control-help",
+      "assistant.mode.creation"
+    ],
+    "text": "帮助键：assistant.mode.creation\npurpose: 请助手准备剧情或组件提案，再由你审核和应用。"
+  },
+  {
+    "id": "help-assistant.mode.inquiry",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：问询模式",
+    "tags": [
+      "control-help",
+      "assistant.mode.inquiry"
+    ],
+    "text": "帮助键：assistant.mode.inquiry\npurpose: 询问编辑器用法或工程内容。助手在这个模式下只提供答复。"
+  },
+  {
+    "id": "help-command.dialog.style.applyCharacter",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：应用到同角色对白",
+    "tags": [
+      "control-help",
+      "command.dialog.style.applyCharacter"
+    ],
+    "text": "帮助键：command.dialog.style.applyCharacter\npurpose: 把当前文字样式应用到工程里的同角色对白。"
+  },
+  {
+    "id": "help-command.video.videoId",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：视频素材",
+    "tags": [
+      "control-help",
+      "command.video.videoId"
+    ],
+    "text": "帮助键：command.video.videoId\npurpose: 选择这个事件要播放的视频。"
+  },
+  {
+    "id": "help-command.sprite.spriteId",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：立绘素材",
+    "tags": [
+      "control-help",
+      "command.sprite.spriteId"
+    ],
+    "text": "帮助键：command.sprite.spriteId\npurpose: 选择角色这次使用的立绘。留空时可沿用已有立绘。"
+  },
+  {
+    "id": "help-command.sfx.sfxId",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：音效素材",
+    "tags": [
+      "control-help",
+      "command.sfx.sfxId"
+    ],
+    "text": "帮助键：command.sfx.sfxId\npurpose: 选择这个事件要播放的声音。"
+  },
+  {
+    "id": "help-command.galleryAnchor.assetId",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：画廊素材",
+    "tags": [
+      "control-help",
+      "command.galleryAnchor.assetId"
+    ],
+    "text": "帮助键：command.galleryAnchor.assetId\npurpose: 选一份素材，玩家到达这个锚点后可在画廊回看。"
+  },
+  {
+    "id": "help-command.narration.font",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：旁白字体",
+    "tags": [
+      "control-help",
+      "command.narration.font"
+    ],
+    "text": "帮助键：command.narration.font\npurpose: 给这条旁白指定字体，清空后沿用继承样式。"
+  },
+  {
+    "id": "help-command.dialog.font",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：对白字体",
+    "tags": [
+      "control-help",
+      "command.dialog.font"
+    ],
+    "text": "帮助键：command.dialog.font\npurpose: 给这句对白指定字体，清空后沿用继承样式。"
+  },
+  {
+    "id": "help-command.dialog.voice",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：对白语音",
+    "tags": [
+      "control-help",
+      "command.dialog.voice"
+    ],
+    "text": "帮助键：command.dialog.voice\npurpose: 选择随这句对白一起播放的语音。"
+  },
+  {
+    "id": "help-command.dialog.portrait",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：对白头像",
+    "tags": [
+      "control-help",
+      "command.dialog.portrait"
+    ],
+    "text": "帮助键：command.dialog.portrait\npurpose: 选择这一句对白旁边显示的角色头像。"
+  },
+  {
+    "id": "help-command.bgm.bgmId",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：背景音乐",
+    "tags": [
+      "control-help",
+      "command.bgm.bgmId"
+    ],
+    "text": "帮助键：command.bgm.bgmId\npurpose: 选择从这个事件开始播放的音乐。"
+  },
+  {
+    "id": "help-command.background.backgroundId",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：剧情背景",
+    "tags": [
+      "control-help",
+      "command.background.backgroundId"
+    ],
+    "text": "帮助键：command.background.backgroundId\npurpose: 选择这个事件要显示的舞台背景。"
+  },
+  {
+    "id": "help-layout.customButton.image",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题按钮图片",
+    "tags": [
+      "control-help",
+      "layout.customButton.image"
+    ],
+    "text": "帮助键：layout.customButton.image\npurpose: 选择标题按钮使用的图片素材。"
+  },
+  {
+    "id": "help-layout.mask.image",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：遮罩图片",
+    "tags": [
+      "control-help",
+      "layout.mask.image"
+    ],
+    "text": "帮助键：layout.mask.image\npurpose: 选一张图片覆盖在遮罩区域上。"
+  },
+  {
+    "id": "help-layout.backgroundImage",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：背景图片",
+    "tags": [
+      "control-help",
+      "layout.backgroundImage"
+    ],
+    "text": "帮助键：layout.backgroundImage\npurpose: 为这个界面区域指定一张背景图。"
+  },
+  {
+    "id": "help-assetPicker.clear",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：清空当前素材",
+    "tags": [
+      "control-help",
+      "assetPicker.clear"
+    ],
+    "text": "帮助键：assetPicker.clear\npurpose: 移除这里的素材引用，文件仍留在素材库。"
+  },
+  {
+    "id": "help-assetPicker.openLibrary",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：打开素材库",
+    "tags": [
+      "control-help",
+      "assetPicker.openLibrary"
+    ],
+    "text": "帮助键：assetPicker.openLibrary\npurpose: 去素材库导入或整理文件，再回来选用。"
+  },
+  {
+    "id": "help-assetPicker.search",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：搜索素材",
+    "tags": [
+      "control-help",
+      "assetPicker.search"
+    ],
+    "text": "帮助键：assetPicker.search\npurpose: 用名称或文件名缩小当前候选范围。"
+  },
+  {
+    "id": "help-home.checkUpdate",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：检查更新",
+    "tags": [
+      "control-help",
+      "home.checkUpdate"
+    ],
+    "text": "帮助键：home.checkUpdate\npurpose: 查看有没有可下载的编辑器新版本。发现更新后会打开版本详情。"
+  },
+  {
+    "id": "help-asset.rename",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重命名素材",
+    "tags": [
+      "control-help",
+      "asset.rename"
+    ],
+    "text": "帮助键：asset.rename\npurpose: 只改这份素材在工程里显示的名称。已有事件和布局引用会继续使用它。"
+  },
+  {
+    "id": "help-asset.rename.name",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：素材名称",
+    "tags": [
+      "control-help",
+      "asset.rename.name"
+    ],
+    "text": "帮助键：asset.rename.name\npurpose: 这个名称会显示在素材库和素材选择器里，和源文件名分开保存。"
+  },
+  {
+    "id": "help-asset.replace",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：替换文件",
+    "tags": [
+      "control-help",
+      "asset.replace"
+    ],
+    "text": "帮助键：asset.replace\npurpose: 给这份素材换一个文件。确认后，引用它的事件和布局会用新文件。"
+  },
+  {
+    "id": "help-asset.assetType",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：素材类型",
+    "tags": [
+      "control-help",
+      "asset.assetType"
+    ],
+    "text": "帮助键：asset.assetType\npurpose: 选择这份文件在素材库里的用途。类型也决定哪些素材选择器能找到它。"
+  },
+  {
+    "id": "help-asset.batch.target",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：目标文件夹",
+    "tags": [
+      "control-help",
+      "asset.batch.target"
+    ],
+    "text": "帮助键：asset.batch.target\npurpose: 复制或移动所选素材时，放到这个文件夹。"
+  },
+  {
+    "id": "help-layout.mobileReading.fontSize",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：手机版字号",
+    "tags": [
+      "control-help",
+      "layout.mobileReading.fontSize"
+    ],
+    "text": "帮助键：layout.mobileReading.fontSize\npurpose: 关掉「自动优化」就能手动改对白字号。留空就沿用通用字号。"
+  },
+  {
+    "id": "help-layout.mobileReading.auto",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：自动优化",
+    "tags": [
+      "control-help",
+      "layout.mobileReading.auto"
+    ],
+    "text": "帮助键：layout.mobileReading.auto\npurpose: 根据手机上的可用空间调整对白的字号和阅读区域。"
+  },
+  {
+    "id": "help-layout.mobileReading.preview",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：手机布局",
+    "tags": [
+      "control-help",
+      "layout.mobileReading.preview"
+    ],
+    "text": "帮助键：layout.mobileReading.preview\npurpose: 在桌面编辑器里查看手机版的效果。这里可以单独调整手机上的对白阅读设置。"
+  },
+  {
+    "id": "help-package.releaseOptimization",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：发行资源优化",
+    "tags": [
+      "control-help",
+      "package.releaseOptimization"
+    ],
+    "text": "帮助键：package.releaseOptimization\npurpose: 选择发布时如何处理图片和字体。关掉优化会保留原文件，仍会生成渐进加载索引。"
+  },
+  {
+    "id": "help-package.console.toggle",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：构建日志",
+    "tags": [
+      "control-help",
+      "package.console.toggle"
+    ],
+    "text": "帮助键：package.console.toggle\npurpose: 展开或收起发布过程的日志，查看构建进度和失败原因。"
+  },
+  {
+    "id": "help-package.openEnvironment",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：查看构建环境",
+    "tags": [
+      "control-help",
+      "package.openEnvironment"
+    ],
+    "text": "帮助键：package.openEnvironment\npurpose: 打开构建环境设置，查看哪些依赖需要检查或修复。"
+  },
+  {
+    "id": "help-package.openBlockers",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：查看阻断项",
+    "tags": [
+      "control-help",
+      "package.openBlockers"
+    ],
+    "text": "帮助键：package.openBlockers\npurpose: 前往发布检查，处理完成前会阻止创建发行文件的问题。"
+  },
+  {
+    "id": "help-package.openWarnings",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：查看并确认警告",
+    "tags": [
+      "control-help",
+      "package.openWarnings"
+    ],
+    "text": "帮助键：package.openWarnings\npurpose: 前往发布检查，读完警告并确认是否继续。"
+  },
+  {
+    "id": "help-package.openDiagnostics",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：错误目录",
+    "tags": [
+      "control-help",
+      "package.openDiagnostics"
+    ],
+    "text": "帮助键：package.openDiagnostics\npurpose: 打开保存本次构建诊断文件的目录。"
+  },
+  {
+    "id": "help-package.exportDiagnostics",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：导出诊断",
+    "tags": [
+      "control-help",
+      "package.exportDiagnostics"
+    ],
+    "text": "帮助键：package.exportDiagnostics\npurpose: 把构建失败的诊断信息导出成文件，便于排查。"
+  },
+  {
+    "id": "help-settings.projectExportDirectory.choose",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选择工程导出目录",
+    "tags": [
+      "control-help",
+      "settings.projectExportDirectory.choose"
+    ],
+    "text": "帮助键：settings.projectExportDirectory.choose\npurpose: 为以后导出 .vnproj 工程设置默认起始目录。"
+  },
+  {
+    "id": "help-settings.projectExportDirectory.reset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复默认目录",
+    "tags": [
+      "control-help",
+      "settings.projectExportDirectory.reset"
+    ],
+    "text": "帮助键：settings.projectExportDirectory.reset\npurpose: 下次导出工程时从系统下载目录开始。"
+  },
+  {
+    "id": "help-settings.editorAppearance.canvasBackgroundFit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：画布背景填充",
+    "tags": [
+      "control-help",
+      "settings.editorAppearance.canvasBackgroundFit"
+    ],
+    "text": "帮助键：settings.editorAppearance.canvasBackgroundFit\npurpose: 选择编辑器背景图怎样填进画布，按需保留整张图或铺满区域。"
+  },
+  {
+    "id": "help-settings.editorAppearance.canvasBackgroundOpacity",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：画布背景透明度",
+    "tags": [
+      "control-help",
+      "settings.editorAppearance.canvasBackgroundOpacity"
+    ],
+    "text": "帮助键：settings.editorAppearance.canvasBackgroundOpacity\npurpose: 调低数值会让背景图更淡，方便看清节点和连线。"
+  },
+  {
+    "id": "help-settings.runtimeFont",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：默认字体",
+    "tags": [
+      "control-help",
+      "settings.runtimeFont"
+    ],
+    "text": "帮助键：settings.runtimeFont\npurpose: 从工程素材库选一款游戏字体。对白和界面里设置为继承的文字会使用它。"
+  },
+  {
+    "id": "help-settings.titleHeroFont",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题区字体",
+    "tags": [
+      "control-help",
+      "settings.titleHeroFont"
+    ],
+    "text": "帮助键：settings.titleHeroFont\npurpose: 给主菜单标题单独选择字体，留空就沿用游戏默认字体。"
+  },
+  {
+    "id": "help-settings.titleHeroFontSize",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：主菜单标题字号",
+    "tags": [
+      "control-help",
+      "settings.titleHeroFontSize"
+    ],
+    "text": "帮助键：settings.titleHeroFontSize\npurpose: 调整主菜单上作品名称的大小。"
+  },
+  {
+    "id": "help-settings.titleHeroFontWeight",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题字重",
+    "tags": [
+      "control-help",
+      "settings.titleHeroFontWeight"
+    ],
+    "text": "帮助键：settings.titleHeroFontWeight\npurpose: 调整作品名称的粗细。"
+  },
+  {
+    "id": "help-settings.titleHeroFontStyle",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题字体样式",
+    "tags": [
+      "control-help",
+      "settings.titleHeroFontStyle"
+    ],
+    "text": "帮助键：settings.titleHeroFontStyle\npurpose: 设置作品名称是否用斜体。"
+  },
+  {
+    "id": "help-settings.titleHeroTextAlign",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题对齐",
+    "tags": [
+      "control-help",
+      "settings.titleHeroTextAlign"
+    ],
+    "text": "帮助键：settings.titleHeroTextAlign\npurpose: 设置作品名称在标题区里的水平对齐位置。"
+  },
+  {
+    "id": "help-settings.speakerFocus.scale",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：发言角色聚焦倍率",
+    "tags": [
+      "control-help",
+      "settings.speakerFocus.scale"
+    ],
+    "text": "帮助键：settings.speakerFocus.scale\npurpose: 数值越大，当前说话角色放大的幅度越明显。"
+  },
+  {
+    "id": "help-settings.speakerFocus.duration",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：发言角色聚焦过渡时间",
+    "tags": [
+      "control-help",
+      "settings.speakerFocus.duration"
+    ],
+    "text": "帮助键：settings.speakerFocus.duration\npurpose: 设置聚焦效果从开始到结束用多久，单位是毫秒。"
+  },
+  {
+    "id": "help-settings.rollback.enabled",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：剧情回退",
+    "tags": [
+      "control-help",
+      "settings.rollback.enabled"
+    ],
+    "text": "帮助键：settings.rollback.enabled\npurpose: 允许玩家回到较早的剧情检查点。回退范围由下面的上限控制。"
+  },
+  {
+    "id": "help-settings.rollback.waitCheckpoint",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：等待事件作为软检查点",
+    "tags": [
+      "control-help",
+      "settings.rollback.waitCheckpoint"
+    ],
+    "text": "帮助键：settings.rollback.waitCheckpoint\npurpose: 让等待事件也能在回退时作为停靠点。"
+  },
+  {
+    "id": "help-settings.rollback.playerLimit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：玩家回退上限",
+    "tags": [
+      "control-help",
+      "settings.rollback.playerLimit"
+    ],
+    "text": "帮助键：settings.rollback.playerLimit\npurpose: 限制玩家能往回走多少个检查点。"
+  },
+  {
+    "id": "help-settings.rollback.logLimit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：内部回退日志长度",
+    "tags": [
+      "control-help",
+      "settings.rollback.logLimit"
+    ],
+    "text": "帮助键：settings.rollback.logLimit\npurpose: 限制系统保留多少条回退记录，供回退过程使用。"
+  },
+  {
+    "id": "help-settings.rollback.fixedChoice",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：回退后的选项",
+    "tags": [
+      "control-help",
+      "settings.rollback.fixedChoice"
+    ],
+    "text": "帮助键：settings.rollback.fixedChoice\npurpose: 选择回退到已做过的分支时，怎样呈现先前的选择。"
+  },
+  {
+    "id": "help-settings.presentation",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：工程默认呈现方式",
+    "tags": [
+      "control-help",
+      "settings.presentation"
+    ],
+    "text": "帮助键：settings.presentation\npurpose: 给未单独指定形式的对白和旁白选一个默认阅读方式。"
+  },
+  {
+    "id": "help-layout.preset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：布局预设",
+    "tags": [
+      "control-help",
+      "layout.preset"
+    ],
+    "text": "帮助键：layout.preset\npurpose: 从已有预设载入一套控件排布，再按作品需要调整。"
+  },
+  {
+    "id": "help-layout.mask.mode",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：遮罩模式",
+    "tags": [
+      "control-help",
+      "layout.mask.mode"
+    ],
+    "text": "帮助键：layout.mask.mode\npurpose: 选择用纯色、模糊或图片构成遮罩。"
+  },
+  {
+    "id": "help-layout.mask.blur",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：背景模糊",
+    "tags": [
+      "control-help",
+      "layout.mask.blur"
+    ],
+    "text": "帮助键：layout.mask.blur\npurpose: 调高数值会让遮罩下方的画面更模糊。"
+  },
+  {
+    "id": "help-layout.mask.opacity",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：遮罩不透明度",
+    "tags": [
+      "control-help",
+      "layout.mask.opacity"
+    ],
+    "text": "帮助键：layout.mask.opacity\npurpose: 数值越低，遮罩下方透出的画面越多。"
+  },
+  {
+    "id": "help-layout.mask.radius",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：遮罩圆角",
+    "tags": [
+      "control-help",
+      "layout.mask.radius"
+    ],
+    "text": "帮助键：layout.mask.radius\npurpose: 调整遮罩边缘的圆角大小。"
+  },
+  {
+    "id": "help-layout.mask.borderWidth",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：遮罩边框宽度",
+    "tags": [
+      "control-help",
+      "layout.mask.borderWidth"
+    ],
+    "text": "帮助键：layout.mask.borderWidth\npurpose: 设为 0 可以去掉遮罩边线。"
+  },
+  {
+    "id": "help-layout.mask.shadow",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：遮罩阴影",
+    "tags": [
+      "control-help",
+      "layout.mask.shadow"
+    ],
+    "text": "帮助键：layout.mask.shadow\npurpose: 选择遮罩边缘的投影强度。"
+  },
+  {
+    "id": "help-layout.mask.imageFit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：遮罩图片适配",
+    "tags": [
+      "control-help",
+      "layout.mask.imageFit"
+    ],
+    "text": "帮助键：layout.mask.imageFit\npurpose: 选择遮罩图怎么填进选中的区域。"
+  },
+  {
+    "id": "help-layout.customButton.actionKind",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：按钮动作",
+    "tags": [
+      "control-help",
+      "layout.customButton.actionKind"
+    ],
+    "text": "帮助键：layout.customButton.actionKind\npurpose: 选择玩家点击这个标题按钮后执行什么操作。"
+  },
+  {
+    "id": "help-layout.customButton.imageFit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：按钮图片适配",
+    "tags": [
+      "control-help",
+      "layout.customButton.imageFit"
+    ],
+    "text": "帮助键：layout.customButton.imageFit\npurpose: 选择整张图放进按钮，或裁切到铺满按钮区域。"
+  },
+  {
+    "id": "help-layout.shadow",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：组件阴影",
+    "tags": [
+      "control-help",
+      "layout.shadow"
+    ],
+    "text": "帮助键：layout.shadow\npurpose: 选择这个组件边缘的投影强度。"
+  },
+  {
+    "id": "help-layout.fontAsset",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：组件字体",
+    "tags": [
+      "control-help",
+      "layout.fontAsset"
+    ],
+    "text": "帮助键：layout.fontAsset\npurpose: 单独给这个组件选字体。选继承时沿用上层设置。"
+  },
+  {
+    "id": "help-layout.textAlign",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：文本对齐",
+    "tags": [
+      "control-help",
+      "layout.textAlign"
+    ],
+    "text": "帮助键：layout.textAlign\npurpose: 调整文字在当前组件里的对齐方向。"
+  },
+  {
+    "id": "help-settings.runtimeVisual.settingsPanelDimming",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：设置页面板暗度",
+    "tags": [
+      "control-help",
+      "settings.runtimeVisual.settingsPanelDimming"
+    ],
+    "text": "帮助键：settings.runtimeVisual.settingsPanelDimming\npurpose: 数值越高，面板背景越暗，文字更容易看清。"
+  },
+  {
+    "id": "help-field.package.titleBackgroundFit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：标题页背景适配",
+    "tags": [
+      "control-help",
+      "field.package.titleBackgroundFit"
+    ],
+    "text": "帮助键：field.package.titleBackgroundFit\npurpose: 选择背景图怎么填充标题页面。"
+  },
+  {
+    "id": "help-field.package.settingsPanelBackgroundFit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：设置页背景适配",
+    "tags": [
+      "control-help",
+      "field.package.settingsPanelBackgroundFit"
+    ],
+    "text": "帮助键：field.package.settingsPanelBackgroundFit\npurpose: 选择背景图怎么填充设置页的面板。"
+  },
+  {
+    "id": "help-field.animation_display_name",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：旧版动画代称",
+    "tags": [
+      "control-help",
+      "field.animation_display_name"
+    ],
+    "text": "帮助键：field.animation_display_name\npurpose: 这是旧动画的可读名称，方便在事件列表里认出它。"
+  },
+  {
+    "id": "help-field.transition",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：背景转场",
+    "tags": [
+      "control-help",
+      "field.transition"
+    ],
+    "text": "帮助键：field.transition\npurpose: 选择更换剧情背景时播放的过渡效果。"
+  },
+  {
+    "id": "help-command.background.transition",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：背景转场",
+    "tags": [
+      "control-help",
+      "command.background.transition"
+    ],
+    "text": "帮助键：command.background.transition\npurpose: 选择更换剧情背景时播放的过渡效果。"
+  },
+  {
+    "id": "help-field.transition_display_name",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：旧版过场动画代称",
+    "tags": [
+      "control-help",
+      "field.transition_display_name"
+    ],
+    "text": "帮助键：field.transition_display_name\npurpose: 给旧版背景转场起个容易在事件列表里认出的名称。"
+  },
+  {
+    "id": "help-command.bgm.action",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：音乐操作",
+    "tags": [
+      "control-help",
+      "command.bgm.action"
+    ],
+    "text": "帮助键：command.bgm.action\npurpose: 选择开始播放音乐，或者停止当前音乐。淡入淡出可以单独设置。"
+  },
+  {
+    "id": "help-field.choices",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：玩家选项",
+    "tags": [
+      "control-help",
+      "field.choices"
+    ],
+    "text": "帮助键：field.choices\npurpose: 逐项配置玩家看到的文字和要去的场景。"
+  },
+  {
+    "id": "help-field.key",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：变量名",
+    "tags": [
+      "control-help",
+      "field.key"
+    ],
+    "text": "帮助键：field.key\npurpose: 填写条件或事件要读取的变量名，和写入该变量时用的名称保持一致。"
+  },
+  {
+    "id": "help-field.conditionValueType",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：比较值类型",
+    "tags": [
+      "control-help",
+      "field.conditionValueType"
+    ],
+    "text": "帮助键：field.conditionValueType\npurpose: 告诉条件构建器把输入当成数字、文字还是布尔值来比较。"
+  },
+  {
+    "id": "help-field.conditionOperator",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：比较方式",
+    "tags": [
+      "control-help",
+      "field.conditionOperator"
+    ],
+    "text": "帮助键：field.conditionOperator\npurpose: 选择怎样比较变量值，例如是否相等或大于目标值。"
+  },
+  {
+    "id": "help-field.character_id",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：角色",
+    "tags": [
+      "control-help",
+      "field.character_id"
+    ],
+    "text": "帮助键：field.character_id\npurpose: 选择这条事件关联的角色。"
+  },
+  {
+    "id": "help-field.presentation_mode",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：阅读方式",
+    "tags": [
+      "control-help",
+      "field.presentation_mode"
+    ],
+    "text": "帮助键：field.presentation_mode\npurpose: 选择这条内容怎么呈现，或沿用工程的默认阅读方式。"
+  },
+  {
+    "id": "help-field.side",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：头像朝向位置",
+    "tags": [
+      "control-help",
+      "field.side"
+    ],
+    "text": "帮助键：field.side\npurpose: 选择头像放在对白的左侧还是右侧。"
+  },
+  {
+    "id": "help-command.dialog.side",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：头像朝向位置",
+    "tags": [
+      "control-help",
+      "command.dialog.side"
+    ],
+    "text": "帮助键：command.dialog.side\npurpose: 选择头像放在对白的左侧还是右侧。"
+  },
+  {
+    "id": "help-field.position",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：立绘位置",
+    "tags": [
+      "control-help",
+      "field.position"
+    ],
+    "text": "帮助键：field.position\npurpose: 为立绘选择舞台上的起始位置，还可以到摆放工作室细调。"
+  },
+  {
+    "id": "help-command.sprite.position",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：立绘位置",
+    "tags": [
+      "control-help",
+      "command.sprite.position"
+    ],
+    "text": "帮助键：command.sprite.position\npurpose: 为立绘选择舞台上的起始位置，还可以到摆放工作室细调。"
+  },
+  {
+    "id": "help-field.animation",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：立绘动画",
+    "tags": [
+      "control-help",
+      "field.animation"
+    ],
+    "text": "帮助键：field.animation\npurpose: 给立绘这次出现或变化选择演出动画。"
+  },
+  {
+    "id": "help-command.sprite.animation",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：立绘动画",
+    "tags": [
+      "control-help",
+      "command.sprite.animation"
+    ],
+    "text": "帮助键：command.sprite.animation\npurpose: 给立绘这次出现或变化选择演出动画。"
+  },
+  {
+    "id": "help-command.sprite.offsetX",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：横向偏移",
+    "tags": [
+      "control-help",
+      "command.sprite.offsetX"
+    ],
+    "text": "帮助键：command.sprite.offsetX\npurpose: 把立绘从基准点向左右挪。正值往右，负值往左。"
+  },
+  {
+    "id": "help-command.sprite.offsetY",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：纵向偏移",
+    "tags": [
+      "control-help",
+      "command.sprite.offsetY"
+    ],
+    "text": "帮助键：command.sprite.offsetY\npurpose: 把立绘从基准点向上下挪。正值往下，负值往上。"
+  },
+  {
+    "id": "help-command.sprite.scale",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：立绘缩放",
+    "tags": [
+      "control-help",
+      "command.sprite.scale"
+    ],
+    "text": "帮助键：command.sprite.scale\npurpose: 调整立绘的大小。1 表示沿用基准大小。"
+  },
+  {
+    "id": "help-command.state.valueType",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：变量值类型",
+    "tags": [
+      "control-help",
+      "command.state.valueType"
+    ],
+    "text": "帮助键：command.state.valueType\npurpose: 决定把下方的值保存成数字、文字还是布尔值。"
+  },
+  {
+    "id": "help-command.video.fit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：视频画面适配",
+    "tags": [
+      "control-help",
+      "command.video.fit"
+    ],
+    "text": "帮助键：command.video.fit\npurpose: 选择怎样将视频放进舞台。想保住整个画面时选完整显示。"
+  },
+  {
+    "id": "help-command.visualTransition.kind",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：转场效果",
+    "tags": [
+      "control-help",
+      "command.visualTransition.kind"
+    ],
+    "text": "帮助键：command.visualTransition.kind\npurpose: 选择这次画面变化的过渡形式，也可以直接切换。"
+  },
+  {
+    "id": "help-field.memoryMode",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：记忆范围",
+    "tags": [
+      "control-help",
+      "field.memoryMode"
+    ],
+    "text": "帮助键：field.memoryMode\npurpose: 决定创作助手处理工程内容时可以使用哪些记忆来源。"
+  },
+  {
+    "id": "help-novel.analysis.stop",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：停止分析",
+    "tags": [
+      "control-help",
+      "novel.analysis.stop"
+    ],
+    "text": "帮助键：novel.analysis.stop\npurpose: 请求停止当前小说分析，之后可从已有进度继续。"
+  },
+  {
+    "id": "help-novel.scan.stop",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：停止扫描",
+    "tags": [
+      "control-help",
+      "novel.scan.stop"
+    ],
+    "text": "帮助键：novel.scan.stop\npurpose: 请求停止这次扫描，已完成的扫描结果可留待后续继续处理。"
+  },
+  {
+    "id": "help-novel.volumeFilter",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：按卷选择",
+    "tags": [
+      "control-help",
+      "novel.volumeFilter"
+    ],
+    "text": "帮助键：novel.volumeFilter\npurpose: 快速选中某一卷里的章节，缩小本次处理范围。"
+  },
+  {
+    "id": "help-novel.analysis.maxRetryCount",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：自动重试次数",
+    "tags": [
+      "control-help",
+      "novel.analysis.maxRetryCount"
+    ],
+    "text": "帮助键：novel.analysis.maxRetryCount\npurpose: 一次请求失败后最多再尝试几次。填 0 就由你手动重试。"
+  },
+  {
+    "id": "help-novel.connectEntry",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：连接到开始入口",
+    "tags": [
+      "control-help",
+      "novel.connectEntry"
+    ],
+    "text": "帮助键：novel.connectEntry\npurpose: 把已导入的小说线路接到当前工程的开始节点。"
+  },
+  {
+    "id": "help-animation.stopPreview",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：停止动画预览",
+    "tags": [
+      "control-help",
+      "animation.stopPreview"
+    ],
+    "text": "帮助键：animation.stopPreview\npurpose: 结束编辑器里的预览播放，继续调整关键帧。"
+  },
+  {
+    "id": "help-animation.syncEvents",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：同步现有动画事件",
+    "tags": [
+      "control-help",
+      "animation.syncEvents"
+    ],
+    "text": "帮助键：animation.syncEvents\npurpose: 把保存后的动画参数一并应用到引用它的现有事件。"
+  },
+  {
+    "id": "help-animation.timeline.keyframe",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选择关键帧",
+    "tags": [
+      "control-help",
+      "animation.timeline.keyframe"
+    ],
+    "text": "帮助键：animation.timeline.keyframe\npurpose: 跳到这一帧，在旁边编辑该帧的参数。"
+  },
+  {
+    "id": "help-preview.unlockGallery",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预览时解锁全部画廊",
+    "tags": [
+      "control-help",
+      "preview.unlockGallery"
+    ],
+    "text": "帮助键：preview.unlockGallery\npurpose: 在本次独立预览里直接检查画廊内容。正式发布仍按剧情解锁。"
+  },
+  {
+    "id": "help-preview.reloadOptions",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：工程重载",
+    "tags": [
+      "control-help",
+      "preview.reloadOptions"
+    ],
+    "text": "帮助键：preview.reloadOptions\npurpose: 需要读回已保存的项目时，展开这里查看重载方式。"
+  },
+  {
+    "id": "help-toolbar.edit",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：编辑",
+    "tags": [
+      "control-help",
+      "toolbar.edit"
+    ],
+    "text": "帮助键：toolbar.edit\npurpose: 回到节点画布，在这里连剧情线路和编辑场景事件。"
+  },
+  {
+    "id": "help-toolbar.preview",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：独立预览",
+    "tags": [
+      "control-help",
+      "toolbar.preview"
+    ],
+    "text": "帮助键：toolbar.preview\npurpose: 从开始入口或选中场景启动游戏预览，检查实际播放效果。"
+  },
+  {
+    "id": "help-node.loop.preset.fixed",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：固定重复次数",
+    "tags": [
+      "control-help",
+      "node.loop.preset.fixed"
+    ],
+    "text": "帮助键：node.loop.preset.fixed\npurpose: 为这个节点填好计数和继续规则，之后把重复路线连回这个节点。"
+  },
+  {
+    "id": "help-node.loop.preset.flag",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：按完成状态重复",
+    "tags": [
+      "control-help",
+      "node.loop.preset.flag"
+    ],
+    "text": "帮助键：node.loop.preset.flag\npurpose: 用一个状态变量来判断是否再做一次。在完成路线里设置这个变量。"
+  },
+  {
+    "id": "help-node.animation.migrateAll",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：批量迁移旧动画",
+    "tags": [
+      "control-help",
+      "node.animation.migrateAll"
+    ],
+    "text": "帮助键：node.animation.migrateAll\npurpose: 尝试把旧动画节点转成场景事件，迁移前会先检查可用路线。"
+  },
+  {
+    "id": "help-node.animation.moveNext",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：移到后续场景开头",
+    "tags": [
+      "control-help",
+      "node.animation.moveNext"
+    ],
+    "text": "帮助键：node.animation.moveNext\npurpose: 进入后续场景后，先播放这段动画，再执行原有事件。"
+  },
+  {
+    "id": "help-node.animation.movePrevious",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：移到前置场景末尾",
+    "tags": [
+      "control-help",
+      "node.animation.movePrevious"
+    ],
+    "text": "帮助键：node.animation.movePrevious\npurpose: 播完前置场景原有事件后，再播放这段动画。"
+  },
+  {
+    "id": "help-node.animation.convertScene",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：原地转成普通场景",
+    "tags": [
+      "control-help",
+      "node.animation.convertScene"
+    ],
+    "text": "帮助键：node.animation.convertScene\npurpose: 把旧动画保存在当前位置的新场景里，作为一条场景事件。"
+  },
+  {
+    "id": "help-command.camera.studio",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：打开运镜工作室",
+    "tags": [
+      "control-help",
+      "command.camera.studio"
+    ],
+    "text": "帮助键：command.camera.studio\npurpose: 在场景画面上安排镜头位置、缩放和移动路线。"
+  },
+  {
+    "id": "help-command.camera.legacyAction",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：旧版动作名称",
+    "tags": [
+      "control-help",
+      "command.camera.legacyAction"
+    ],
+    "text": "帮助键：command.camera.legacyAction\npurpose: 旧版整屏效果用这个名称识别要执行的动作。"
+  },
+  {
+    "id": "help-command.camera.legacyParams",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：旧版参数",
+    "tags": [
+      "control-help",
+      "command.camera.legacyParams"
+    ],
+    "text": "帮助键：command.camera.legacyParams\npurpose: 按 JSON 格式编辑旧版动作的参数。要可视化调整时，可以先预览转换结果。"
+  },
+  {
+    "id": "help-command.camera.convert",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预览并转换为新版运镜",
+    "tags": [
+      "control-help",
+      "command.camera.convert"
+    ],
+    "text": "帮助键：command.camera.convert\npurpose: 打开运镜工作室查看转换后的效果，确认应用后才替换原事件。"
+  },
+  {
+    "id": "help-command.camera.route",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：继承机位的路线",
+    "tags": [
+      "control-help",
+      "command.camera.route"
+    ],
+    "text": "帮助键：command.camera.route\npurpose: 场景有多个入口时，选一条进入路线作为起始机位的预览依据。"
+  },
+  {
+    "id": "help-command.camera.sequence",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：连续镜头",
+    "tags": [
+      "control-help",
+      "command.camera.sequence"
+    ],
+    "text": "帮助键：command.camera.sequence\npurpose: 把多个机位接成一条镜头序列，依次播放。"
+  },
+  {
+    "id": "help-command.camera.centerX",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：横向中心",
+    "tags": [
+      "control-help",
+      "command.camera.centerX"
+    ],
+    "text": "帮助键：command.camera.centerX\npurpose: 移动镜头中心的水平位置，画面会跟着重新取景。"
+  },
+  {
+    "id": "help-command.camera.centerY",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：纵向中心",
+    "tags": [
+      "control-help",
+      "command.camera.centerY"
+    ],
+    "text": "帮助键：command.camera.centerY\npurpose: 移动镜头中心的垂直位置，画面会跟着重新取景。"
+  },
+  {
+    "id": "help-command.camera.zoom",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：缩放倍数",
+    "tags": [
+      "control-help",
+      "command.camera.zoom"
+    ],
+    "text": "帮助键：command.camera.zoom\npurpose: 数值越大，镜头取景越近。"
+  },
+  {
+    "id": "help-command.camera.duration",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：运镜时长",
+    "tags": [
+      "control-help",
+      "command.camera.duration"
+    ],
+    "text": "帮助键：command.camera.duration\npurpose: 填写镜头完成这段动作所需的毫秒数。"
+  },
+  {
+    "id": "help-command.camera.curvePoint",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：缓动控制点",
+    "tags": [
+      "control-help",
+      "command.camera.curvePoint"
+    ],
+    "text": "帮助键：command.camera.curvePoint\npurpose: 拖动或输入控制点数值，调整镜头在各阶段移动的快慢。"
+  },
+  {
+    "id": "help-command.camera.advanced",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：高级构图",
+    "tags": [
+      "control-help",
+      "command.camera.advanced"
+    ],
+    "text": "帮助键：command.camera.advanced\npurpose: 允许镜头移出场景画面的边界，超出的区域会显示舞台底色。"
+  },
+  {
+    "id": "help-command.camera.preview",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：运镜预览",
+    "tags": [
+      "control-help",
+      "command.camera.preview"
+    ],
+    "text": "帮助键：command.camera.preview\npurpose: 查看当前草稿的镜头效果，确认取景和移动节奏后再应用。"
+  },
+  {
+    "id": "help-command.camera.apply",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：应用运镜",
+    "tags": [
+      "control-help",
+      "command.camera.apply"
+    ],
+    "text": "帮助键：command.camera.apply\npurpose: 把当前镜头草稿写回这一条运镜事件。"
+  },
+  {
+    "id": "help-command.choice.style.scope.button",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：仅这个按钮",
+    "tags": [
+      "control-help",
+      "command.choice.style.scope.button"
+    ],
+    "text": "帮助键：command.choice.style.scope.button\npurpose: 把草稿应用到当前选项按钮。"
+  },
+  {
+    "id": "help-command.choice.style.scope.scene",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：此场景",
+    "tags": [
+      "control-help",
+      "command.choice.style.scope.scene"
+    ],
+    "text": "帮助键：command.choice.style.scope.scene\npurpose: 把草稿应用到当前场景的选项按钮。"
+  },
+  {
+    "id": "help-command.choice.style.scope.project",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：整个工程",
+    "tags": [
+      "control-help",
+      "command.choice.style.scope.project"
+    ],
+    "text": "帮助键：command.choice.style.scope.project\npurpose: 把草稿应用到工程里的选项按钮。"
+  },
+  {
+    "id": "help-command.choice.style.restoreDraft",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：恢复打开时样式",
+    "tags": [
+      "control-help",
+      "command.choice.style.restoreDraft"
+    ],
+    "text": "帮助键：command.choice.style.restoreDraft\npurpose: 把这次编辑的草稿还原成打开工作室时的样式。"
+  },
+  {
+    "id": "help-command.choice.style.apply",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：应用样式",
+    "tags": [
+      "control-help",
+      "command.choice.style.apply"
+    ],
+    "text": "帮助键：command.choice.style.apply\npurpose: 按上面选定的范围，把预览中的样式写入工程。"
+  },
+  {
+    "id": "help-command.list.insert",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：插入事件",
+    "tags": [
+      "control-help",
+      "command.list.insert"
+    ],
+    "text": "帮助键：command.list.insert\npurpose: 在这个位置打开事件类型列表，选好类型后再插入。"
+  },
+  {
+    "id": "help-command.list.insertIndex",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：插入位置",
+    "tags": [
+      "control-help",
+      "command.list.insertIndex"
+    ],
+    "text": "帮助键：command.list.insertIndex\npurpose: 填写要插在第几个事件后面。填 0 会放到最前面。"
+  },
+  {
+    "id": "help-command.galleryAnchor.id",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：画廊锚点 ID",
+    "tags": [
+      "control-help",
+      "command.galleryAnchor.id"
+    ],
+    "text": "帮助键：command.galleryAnchor.id\npurpose: 画廊用这个编号识别可解锁内容，由工程生成。"
+  },
+  {
+    "id": "help-command.rollback.scroll",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：允许滚轮回退",
+    "tags": [
+      "control-help",
+      "command.rollback.scroll"
+    ],
+    "text": "帮助键：command.rollback.scroll\npurpose: 玩家开启回退功能后，可以通过滚轮返回这个检查点。"
+  },
+  {
+    "id": "help-command.sprite.previewRoute",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：预览进入路径",
+    "tags": [
+      "control-help",
+      "command.sprite.previewRoute"
+    ],
+    "text": "帮助键：command.sprite.previewRoute\npurpose: 场景有多个入口时，选一条路线决定预览里的立绘初始状态。"
+  },
+  {
+    "id": "help-command.sprite.previewDialog",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：选择预览对白",
+    "tags": [
+      "control-help",
+      "command.sprite.previewDialog"
+    ],
+    "text": "帮助键：command.sprite.previewDialog\npurpose: 换一条对白，查看当前摆放在对应画面里的效果。"
+  },
+  {
+    "id": "help-command.sprite.restoreScene",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：场景原值",
+    "tags": [
+      "control-help",
+      "command.sprite.restoreScene"
+    ],
+    "text": "帮助键：command.sprite.restoreScene\npurpose: 用打开摆放工作室时的值恢复当前草稿。"
+  },
+  {
+    "id": "help-command.sprite.restoreCharacter",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：角色默认",
+    "tags": [
+      "control-help",
+      "command.sprite.restoreCharacter"
+    ],
+    "text": "帮助键：command.sprite.restoreCharacter\npurpose: 载入该角色保存的默认位置和缩放，先在预览里查看。"
+  },
+  {
+    "id": "help-command.sprite.applyPlacement",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：应用立绘摆放",
+    "tags": [
+      "control-help",
+      "command.sprite.applyPlacement"
+    ],
+    "text": "帮助键：command.sprite.applyPlacement\npurpose: 确认当前摆放草稿，需要时再选择应用到当前场景或角色默认值。"
+  },
+  {
+    "id": "help-command.sprite.scope.scene",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：仅当前场景",
+    "tags": [
+      "control-help",
+      "command.sprite.scope.scene"
+    ],
+    "text": "帮助键：command.sprite.scope.scene\npurpose: 把摆放应用到本场景这条立绘事件。"
+  },
+  {
+    "id": "help-command.sprite.scope.character",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：角色默认",
+    "tags": [
+      "control-help",
+      "command.sprite.scope.character"
+    ],
+    "text": "帮助键：command.sprite.scope.character\npurpose: 把摆放保存为该角色使用的默认值。"
+  },
+  {
+    "id": "help-openingAnimation.addFrame",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：添加为帧",
+    "tags": [
+      "control-help",
+      "openingAnimation.addFrame"
+    ],
+    "text": "帮助键：openingAnimation.addFrame\npurpose: 把选中的素材加入图片序列末尾。"
+  },
+  {
+    "id": "help-openingAnimation.importFrames",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：导入图片",
+    "tags": [
+      "control-help",
+      "openingAnimation.importFrames"
+    ],
+    "text": "帮助键：openingAnimation.importFrames\npurpose: 从本机导入图片，将它们加入开场动画的帧序列。"
+  },
+  {
+    "id": "help-openingAnimation.frameDuration",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：切换时间",
+    "tags": [
+      "control-help",
+      "openingAnimation.frameDuration"
+    ],
+    "text": "帮助键：openingAnimation.frameDuration\npurpose: 设置每帧停留的毫秒数，最短 100 毫秒。"
+  },
+  {
+    "id": "help-openingAnimation.removeFrame",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：移除帧",
+    "tags": [
+      "control-help",
+      "openingAnimation.removeFrame"
+    ],
+    "text": "帮助键：openingAnimation.removeFrame\npurpose: 从动画序列中移除这一帧，素材仍留在素材库。"
+  },
+  {
+    "id": "help-provider.applyRecommended",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：应用推荐预设",
+    "tags": [
+      "control-help",
+      "provider.applyRecommended"
+    ],
+    "text": "帮助键：provider.applyRecommended\npurpose: 把预设参数填入当前模型配置，可以再按需要调整。"
+  },
+  {
+    "id": "help-provider.applyCompatibility",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：应用测试建议",
+    "tags": [
+      "control-help",
+      "provider.applyCompatibility"
+    ],
+    "text": "帮助键：provider.applyCompatibility\npurpose: 用连接测试给出的建议更新当前模型的兼容设置。"
+  },
+  {
     "id": "help-preview.clear-log",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
     "title": "控件帮助：清空预览日志",
@@ -2200,7 +5740,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "layout.repairDialog"
     ],
-    "text": "帮助键：layout.repairDialog\npurpose: 仅恢复播放页未锁定的对话框、正文、名牌和继续提示的默认几何。\nusage: 不受当前页面或预设选择影响；可撤销，保存后生效。\neffect: 保留分支选项、快捷菜单、遮罩、材质、素材以及其他页面。"
+    "text": "帮助键：layout.repairDialog\npurpose: 恢复播放页里未锁定的对白组件位置和尺寸。修复后可以撤销，保存后生效。\nusage: 不受当前页面或预设选择影响；可撤销，保存后生效。\neffect: 保留分支选项、快捷菜单、遮罩、材质、素材以及其他页面。"
   },
   {
     "id": "help-layout.addMask",
@@ -2500,7 +6040,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "toolbar.novelImport.closeWorkbench"
     ],
-    "text": "帮助键：toolbar.novelImport.closeWorkbench\npurpose: 请求退出小说导入工作区；进行中的任务仍受退出保护。"
+    "text": "帮助键：toolbar.novelImport.closeWorkbench\npurpose: 关掉小说导入工作区，回到节点画布。"
   },
   {
     "id": "help-novel.resultView.chunk",
@@ -2740,7 +6280,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "novel.process.maxRetryCount"
     ],
-    "text": "帮助键：novel.process.maxRetryCount\npurpose: 每个计划切片首次请求之外的额外模型调用上限。语义纠正与失败后的拆分共同使用该额度；0 表示不自动重试。"
+    "text": "帮助键：novel.process.maxRetryCount\npurpose: 每个改编批次在首次请求后还能调用模型几次。纠正结果和拆小批次重跑共用这个次数。填 0 就不会自动重试。"
   },
   {
     "id": "help-novel.process.outputFormat",
@@ -3090,7 +6630,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.clearHistory"
     ],
-    "text": "帮助键：asset.clearHistory\npurpose: 移除已完成、失败、取消和中断的任务记录。\nusage: 正在排队或运行的任务不受影响。"
+    "text": "帮助键：asset.clearHistory\npurpose: 移除任务历史，只处理已经结束的任务。\nusage: 正在排队或运行的任务不受影响。"
   },
   {
     "id": "help-asset.clearMask",
@@ -3150,7 +6690,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.customPreset"
     ],
-    "text": "帮助键：asset.customPreset\npurpose: 载入项目中保存的素材类型、风格、画幅与提示词模板。"
+    "text": "帮助键：asset.customPreset\npurpose: 载入为这个工程保存的素材生成设置。"
   },
   {
     "id": "help-asset.customPresetName",
@@ -3250,7 +6790,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.historyStatus"
     ],
-    "text": "帮助键：asset.historyStatus\npurpose: 按完成、部分完成、失败、取消或中断筛选历史。"
+    "text": "帮助键：asset.historyStatus\npurpose: 按任务最后的状态筛选历史。"
   },
   {
     "id": "help-asset.historyTime",
@@ -3270,7 +6810,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.historyType"
     ],
-    "text": "帮助键：asset.historyType\npurpose: 只显示背景、立绘、头像、CG 或 UI 素材任务。"
+    "text": "帮助键：asset.historyType\npurpose: 按当时生成的素材类型筛选历史。"
   },
   {
     "id": "help-asset.makeVariation",
@@ -3370,7 +6910,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.operation"
     ],
-    "text": "帮助键：asset.operation\npurpose: 选择文生图、图生图、重绘、扩图、变体或放大。\nusage: 模型未声明支持的模式会提前禁用。"
+    "text": "帮助键：asset.operation\npurpose: 选择要从文字开始生成，还是用已有图片继续编辑。\nusage: 模型未声明支持的模式会提前禁用。"
   },
   {
     "id": "help-asset.outpaintInset",
@@ -3380,7 +6920,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.outpaintInset"
     ],
-    "text": "帮助键：asset.outpaintInset\npurpose: 设置来源图上、右、下、左需要扩展的像素范围。"
+    "text": "帮助键：asset.outpaintInset\npurpose: 分别设置图片四边要向外扩多少像素。"
   },
   {
     "id": "help-asset.projectContext",
@@ -3390,7 +6930,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.projectContext"
     ],
-    "text": "帮助键：asset.projectContext\npurpose: 补充当前场景、角色、节点槽位或用途信息。\nusage: 内容会进入配方快照，帮助生成结果贴合项目。"
+    "text": "帮助键：asset.projectContext\npurpose: 告诉模型这份素材准备放在哪个场景，或会用在什么地方。\nusage: 内容会进入配方快照，帮助生成结果贴合项目。"
   },
   {
     "id": "help-asset.provider",
@@ -3410,7 +6950,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.railHistory"
     ],
-    "text": "帮助键：asset.railHistory\npurpose: 查看全部已结束的成功、失败、取消和中断任务。"
+    "text": "帮助键：asset.railHistory\npurpose: 查看已经结束的生成任务，方便找回生成结果和参数。"
   },
   {
     "id": "help-asset.railQueue",
@@ -3470,7 +7010,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.referenceRole"
     ],
-    "text": "帮助键：asset.referenceRole\npurpose: 指定参考图用于角色、构图、风格或色彩控制。\nusage: 不可用用途表示当前模型不支持。"
+    "text": "帮助键：asset.referenceRole\npurpose: 告诉模型参考图里的哪部分应该保留，例如构图或配色。\nusage: 不可用用途表示当前模型不支持。"
   },
   {
     "id": "help-asset.referenceWeight",
@@ -3500,7 +7040,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.removeSource"
     ],
-    "text": "帮助键：asset.removeSource\npurpose: 清除图生图、编辑、变体或放大的当前来源图。"
+    "text": "帮助键：asset.removeSource\npurpose: 清掉当前选作生成起点的图片。"
   },
   {
     "id": "help-asset.removeUnsupported",
@@ -3510,7 +7050,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.removeUnsupported"
     ],
-    "text": "帮助键：asset.removeUnsupported\npurpose: 清除当前模型不支持的操作、反向提示词、种子、参考图或蒙版。"
+    "text": "帮助键：asset.removeUnsupported\npurpose: 移除当前模型无法处理的设置，让任务能按该模型支持的方式提交。"
   },
   {
     "id": "help-asset.resizeComposer",
@@ -3600,7 +7140,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.saveCustomPreset"
     ],
-    "text": "帮助键：asset.saveCustomPreset\npurpose: 把当前素材类型、风格、画幅与提示词模板保存到项目偏好。\nusage: API Key、参考图和蒙版不会进入预设。"
+    "text": "帮助键：asset.saveCustomPreset\npurpose: 保存当前生成设置，下次在这个工程里可以直接套用。\nusage: API Key、参考图和蒙版不会进入预设。"
   },
   {
     "id": "help-asset.saveFolder",
@@ -3740,7 +7280,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.type"
     ],
-    "text": "帮助键：asset.type\npurpose: 选择背景、立绘、头像、剧情 CG 或 UI 素材。\nusage: 会同步推荐画幅、尺寸和构图提示。"
+    "text": "帮助键：asset.type\npurpose: 给生成结果选一个素材用途，方便之后分类和查找。\nusage: 会同步推荐画幅、尺寸和构图提示。"
   },
   {
     "id": "help-asset.undoRewrite",
@@ -4050,7 +7590,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.filterSource"
     ],
-    "text": "帮助键：asset.filterSource\npurpose: 只显示导入、生成、编辑或内置来源的素材。\nusage: 核查外部授权或生成结果时使用。\neffect: 只影响当前视图，不修改素材。"
+    "text": "帮助键：asset.filterSource\npurpose: 按素材的获取方式筛选，比如从本机导入或由模型生成。\nusage: 核查外部授权或生成结果时使用。\neffect: 只影响当前视图，不修改素材。"
   },
   {
     "id": "help-asset.filterType",
@@ -4100,7 +7640,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.importImage"
     ],
-    "text": "帮助键：asset.importImage\npurpose: 把图片、音频、视频、字体或动画配置加入项目素材库。\nusage: 可一次选择多个文件自动识别类型；只选一个文件时可先确认类型与授权备注。\neffect: 保存后可在素材选择器、场景命令和游戏客户端中引用。"
+    "text": "帮助键：asset.importImage\npurpose: 从本机把文件加入工程素材库。也支持字体和原生动画配置。\nusage: 可一次选择多个文件自动识别类型；只选一个文件时可先确认类型与授权备注。\neffect: 保存后可在素材选择器、场景命令和游戏客户端中引用。"
   },
   {
     "id": "help-asset.invertSelection",
@@ -4230,7 +7770,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "asset.search"
     ],
-    "text": "帮助键：asset.search\npurpose: 按显示名称、素材 ID、文件名或授权备注查找素材。\nusage: 导入数量较多时输入关键词快速缩小范围。\neffect: 搜索只作用于当前文件夹或全部素材视图。"
+    "text": "帮助键：asset.search\npurpose: 可以用显示名称、文件名、素材 ID 或授权备注查找。\nusage: 导入数量较多时输入关键词快速缩小范围。\neffect: 搜索只作用于当前文件夹或全部素材视图。"
   },
   {
     "id": "help-asset.select",
@@ -4340,7 +7880,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "command.showImage.imageId"
     ],
-    "text": "帮助键：command.showImage.imageId\npurpose: 选择剧情中需要聚焦展示的关键物品、线索、照片或信件图片。\nusage: 支持背景、立绘、头像和 UI 图片素材。\neffect: 运行时会阻塞剧情并覆盖整个播放画面，玩家关闭后才继续。"
+    "text": "帮助键：command.showImage.imageId\npurpose: 选一张需要单独展示的图片，比如信件或线索。玩家关掉图片后，剧情才会继续。\nusage: 支持背景、立绘、头像和 UI 图片素材。\neffect: 运行时会阻塞剧情并覆盖整个播放画面，玩家关闭后才继续。"
   },
   {
     "id": "help-command.showImage.displayName",
@@ -4420,7 +7960,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "command.bgm.fadeMs"
     ],
-    "text": "帮助键：command.bgm.fadeMs\npurpose: 播放动作使用淡入，停止动作使用淡出；正数填写渐变时长。\nusage: 选择立即播放或立即停止时保持 0；新建事件默认 500 毫秒。\neffect: 切换不同 BGM 时运行端会用等功率交叉淡化，且不会阻塞剧情继续。"
+    "text": "帮助键：command.bgm.fadeMs\npurpose: 播放时音量渐强，停止时音量渐弱。填 0 就立即播放或停止。\nusage: 选择立即播放或立即停止时保持 0；新建事件默认 500 毫秒。\neffect: 切换不同 BGM 时运行端会用等功率交叉淡化，且不会阻塞剧情继续。"
   },
   {
     "id": "help-command.bgm.volume",
@@ -4670,7 +8210,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "node.loop.condition"
     ],
-    "text": "帮助键：node.loop.condition\npurpose: 系统每次回到本节点都会检查一句规则；满足时再执行一轮，不满足时结束重复。\nusage: 例如“搜索次数小于等于 3”表示还没超过 3 次时继续搜索。只需固定次数时，优先使用上方的常用方案。\neffect: 这条规则决定剧情走左侧“再做一次”还是右侧“重复完成”路线。"
+    "text": "帮助键：node.loop.condition\npurpose: 每次回到这里都会再检查条件。条件满足就继续一轮，否则结束重复。\nusage: 例如“搜索次数小于等于 3”表示还没超过 3 次时继续搜索。只需固定次数时，优先使用上方的常用方案。\neffect: 这条规则决定剧情走左侧“再做一次”还是右侧“重复完成”路线。"
   },
   {
     "id": "help-field.loop.variableKey",
@@ -4680,7 +8220,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "field.loop.variableKey"
     ],
-    "text": "帮助键：field.loop.variableKey\npurpose: 这是系统用来保存“已经做了几次”的记录名称。\nusage: 建议使用简短英文和下划线，例如 search_count（搜索次数）或 battle_turn（战斗回合）；同一项目中不要重名。\neffect: 返回本节点时会继续使用已有记录，不会从头清零。"
+    "text": "帮助键：field.loop.variableKey\npurpose: 用这个名称保存已经重复的次数。\nusage: 建议使用简短英文和下划线，例如 search_count（搜索次数）或 battle_turn（战斗回合）；同一项目中不要重名。\neffect: 返回本节点时会继续使用已有记录，不会从头清零。"
   },
   {
     "id": "help-field.loop.initialValue",
@@ -4905,22 +8445,22 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
   {
     "id": "help-home.deleteDialogConfirm",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：确认删除记录",
+    "title": "控件帮助：删除项目",
     "tags": [
       "control-help",
       "home.deleteDialogConfirm"
     ],
-    "text": "帮助键：home.deleteDialogConfirm\npurpose: 从最近项目列表移除该记录。\nusage: 仅当确定不再需要这个入口时点击。\neffect: 通常只移除最近记录，不删除工程文件本体。"
+    "text": "帮助键：home.deleteDialogConfirm\npurpose: 从项目库删除工程和对应的本机草稿。已导出的 .vnproj 文件会保留。"
   },
   {
     "id": "help-home.deleteRecentProject",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：删除最近项目记录",
+    "title": "控件帮助：删除项目",
     "tags": [
       "control-help",
       "home.deleteRecentProject"
     ],
-    "text": "帮助键：home.deleteRecentProject\npurpose: 打开最近项目移除确认。\nusage: 清理无效或不再使用的项目入口时使用。\neffect: 不会立即删除，需再次确认。"
+    "text": "帮助键：home.deleteRecentProject\npurpose: 先打开删除确认。确认后会移除项目库中的工程和对应的本机草稿。"
   },
   {
     "id": "help-home.importProject",
@@ -4930,7 +8470,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "home.importProject"
     ],
-    "text": "帮助键：home.importProject\npurpose: 从本地选择 AgentVN 项目文件并打开。\nusage: 迁移工程或打开外部项目时使用。"
+    "text": "帮助键：home.importProject\npurpose: 打开本地 .vnproj 或 JSON 工程。要把另一份工程接到当前画布，请在编辑器里用「导入工程」。"
   },
   {
     "id": "help-home.openDraft",
@@ -4940,7 +8480,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "home.openDraft"
     ],
-    "text": "帮助键：home.openDraft\npurpose: 打开最近一次自动保存的项目草稿。\nusage: 想快速回到上次工作状态时点击。\neffect: 会载入本机保存的编辑器草稿。"
+    "text": "帮助键：home.openDraft\npurpose: 打开上次自动保存的工程，接着编辑。"
   },
   {
     "id": "help-home.recentProject",
@@ -4950,7 +8490,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "home.recentProject"
     ],
-    "text": "帮助键：home.recentProject\npurpose: 打开最近编辑过的项目。\nusage: 从列表中选择目标工程继续编辑。\neffect: 会载入该项目记录对应的数据。"
+    "text": "帮助键：home.recentProject\npurpose: 打开这份工程上次保存的内容。"
   },
   {
     "id": "help-inspector.deleteNode",
@@ -5120,7 +8660,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "layout.screen"
     ],
-    "text": "帮助键：layout.screen\npurpose: 切换标题页、播放页、设置页等客户端页面。\nusage: 选择要编辑的玩家端界面。\neffect: 只切换设计器视图。"
+    "text": "帮助键：layout.screen\npurpose: 选择要编辑的游戏页面。\nusage: 选择要编辑的玩家端界面。\neffect: 只切换设计器视图。"
   },
   {
     "id": "help-layout.showGrid",
@@ -5430,7 +8970,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "package.windowsEnvInstall"
     ],
-    "text": "帮助键：package.windowsEnvInstall\npurpose: 尝试安装或修复 Node.js、Rust、MSVC Build Tools 等 Windows 打包依赖。\nusage: 环境检查失败且你希望自动处理时使用。\neffect: 会调用 winget/本机工具链，可能需要等待或管理员权限。"
+    "text": "帮助键：package.windowsEnvInstall\npurpose: 尝试补齐 Windows 打包工具。部分安装步骤可能需要管理员权限。\nusage: 环境检查失败且你希望自动处理时使用。\neffect: 会调用 winget/本机工具链，可能需要等待或管理员权限。"
   },
   {
     "id": "help-package.author",
@@ -5763,6 +9303,26 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
     "text": "帮助键：scene.generateNext\npurpose: 让 AI 根据当前场景继续生成后续内容。\nusage: 先填写清楚场景摘要和作者目标。\neffect: 会向当前节点或后续节点写入生成结果。"
   },
   {
+    "id": "help-inspector.undoGraph",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：撤销",
+    "tags": [
+      "control-help",
+      "inspector.undoGraph"
+    ],
+    "text": "帮助键：inspector.undoGraph\npurpose: 撤销上一步画布操作。\nusage: 快捷键 Ctrl+Z。\neffect: 一次场景生成可整笔撤销。"
+  },
+  {
+    "id": "help-inspector.redoGraph",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：重做",
+    "tags": [
+      "control-help",
+      "inspector.redoGraph"
+    ],
+    "text": "帮助键：inspector.redoGraph\npurpose: 恢复刚撤销的画布操作。\nusage: 快捷键 Ctrl+Y。\neffect: 恢复生成结果时无需再次调用模型。"
+  },
+  {
     "id": "help-settings.importFont",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
     "title": "控件帮助：导入主题字体",
@@ -5870,17 +9430,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "toolbar.theme"
     ],
-    "text": "帮助键：toolbar.theme\npurpose: 切换编辑器自身的浅色或深色外观。\nusage: 根据工作环境切换。\neffect: 只影响编辑器，不影响玩家客户端主题。"
-  },
-  {
-    "id": "help-editor.control",
-    "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：编辑器控件",
-    "tags": [
-      "control-help",
-      "editor.control"
-    ],
-    "text": "帮助键：editor.control\npurpose: 执行当前编辑器面板中的操作或修改当前字段。\nusage: 悬停查看该控件用途；修改字段后按面板提供的保存或应用操作提交。\neffect: 只影响当前编辑器工作流，不改变运行时设置项。"
+    "text": "帮助键：toolbar.theme\npurpose: 切换编辑器的浅色或深色外观。下次打开编辑器会沿用这次选择。"
   },
   {
     "id": "help-layout.previewControl",
@@ -5910,7 +9460,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "layout.anchor"
     ],
-    "text": "帮助键：layout.anchor\npurpose: 把组件锚定到画布的左上、顶部居中、右上、中心、左下、底部居中或右下位置。\nusage: 选择锚点后会立即把 x/y 设置为对应画布位置：左上为 0/0、中心为 50/50、右下为 100/100；之后仍可手动微调 x/y。\neffect: 会同时更新组件的 anchor 与 x/y，并写入 ui/layout.json；GameCLI 会按相同画布锚点定位。"
+    "text": "帮助键：layout.anchor\npurpose: 选择组件的位置从画布哪一侧或中心算起，调整画布时也会沿用这个参照点。\nusage: 选择锚点后会立即把 x/y 设置为对应画布位置：左上为 0/0、中心为 50/50、右下为 100/100；之后仍可手动微调 x/y。\neffect: 会同时更新组件的 anchor 与 x/y，并写入 ui/layout.json；GameCLI 会按相同画布锚点定位。"
   },
   {
     "id": "help-layout.backgroundFit",
@@ -5950,7 +9500,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "advanced.tab.novel"
     ],
-    "text": "帮助键：advanced.tab.novel\npurpose: 把长篇小说文本清洗、拆章、拆场景，并逐步生成 AgentVN 场景蓝图。\nusage: 导入小说文件后按步骤复核章节、角色和场景，再让模型分批写入画布。\neffect: 会向当前工程追加节点和连线；已写入的内容可继续在场景编辑器中人工调整。"
+    "text": "帮助键：advanced.tab.novel\npurpose: 从导入原文开始，分章规划并把小说改编成可编辑的剧情场景。\nusage: 导入小说文件后按步骤复核章节、角色和场景，再让模型分批写入画布。\neffect: 会向当前工程追加节点和连线；已写入的内容可继续在场景编辑器中人工调整。"
   },
   {
     "id": "help-advanced.tab.assets",
@@ -5960,7 +9510,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "advanced.tab.assets"
     ],
-    "text": "帮助键：advanced.tab.assets\npurpose: 使用已配置的生成模型创建背景、角色、UI 图和其他素材草稿。\nusage: 输入用途明确的提示词，生成后可保存到素材库并在场景或客户端视觉设置中引用。\neffect: 会写入素材清单和生成历史；不会自动替换现有场景资源，除非你手动选择保存和应用。"
+    "text": "帮助键：advanced.tab.assets\npurpose: 用已配置的模型生成素材草稿。\nusage: 输入用途明确的提示词，生成后可保存到素材库并在场景或客户端视觉设置中引用。\neffect: 会写入素材清单和生成历史；不会自动替换现有场景资源，除非你手动选择保存和应用。"
   },
   {
     "id": "help-advanced.tab.library",
@@ -5970,7 +9520,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "advanced.tab.library"
     ],
-    "text": "帮助键：advanced.tab.library\npurpose: 管理当前项目已经导入或生成的背景、立绘、音频、UI 图片和字体素材。\nusage: 需要整理文件夹、查找 asset_id、删除素材或打开素材所在分组时使用。\neffect: 素材库变更会影响后续引用和导出资源清单；已被命令引用的素材删除前应先确认替换。"
+    "text": "帮助键：advanced.tab.library\npurpose: 整理这个工程里的文件，查找要用的素材或替换已有文件。\nusage: 需要整理文件夹、查找 asset_id、删除素材或打开素材所在分组时使用。\neffect: 素材库变更会影响后续引用和导出资源清单；已被命令引用的素材删除前应先确认替换。"
   },
   {
     "id": "help-advanced.tab.animation",
@@ -6010,7 +9560,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "advanced.tab.providers"
     ],
-    "text": "帮助键：advanced.tab.providers\npurpose: 配置文本、图像、语音等模型供应商，以及本地后端连接状态。\nusage: 当助手、小说导入或素材生成无法调用模型时，先在这里检查模型、密钥和后端连接。\neffect: 这些配置只用于编辑器创作流程，不会写入导出的玩家卡带。"
+    "text": "帮助键：advanced.tab.providers\npurpose: 设置模型服务连接，选择各项功能要使用的模型。\nusage: 当助手、小说导入或素材生成无法调用模型时，先在这里检查模型、密钥和后端连接。\neffect: 这些配置只用于编辑器创作流程，不会写入导出的玩家卡带。"
   },
   {
     "id": "help-advanced.tab.history",
@@ -6030,7 +9580,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "advanced.tab.layout"
     ],
-    "text": "帮助键：advanced.tab.layout\npurpose: 编辑游戏标题页、播放页、设置页、存档页等界面组件的位置、尺寸和基础外观。\nusage: 需要移动对白框、设置面板、快捷菜单或选项列表时进入这里；所有平台默认复用这一套布局。\neffect: 保存后会写入项目 runtimeUILayout，并随导出的 ui/layout.json 一起进入 .vncart。"
+    "text": "帮助键：advanced.tab.layout\npurpose: 调整游戏页面上控件的位置和大小，也可以单独改界面样式。\nusage: 需要移动对白框、设置面板、快捷菜单或选项列表时进入这里；所有平台默认复用这一套布局。\neffect: 保存后会写入项目 runtimeUILayout，并随导出的 ui/layout.json 一起进入 .vncart。"
   },
   {
     "id": "help-advanced.tab.theme",
@@ -6060,7 +9610,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "theme.previewScreen"
     ],
-    "text": "帮助键：theme.previewScreen\npurpose: 切换标题页、对白页、设置页和存档页的主题缩略预览。\nusage: 调整颜色或控件样式时切换页面，检查不同控件的可读性和层次。\neffect: 只影响预览视图，不改变剧情或导出内容。"
+    "text": "帮助键：theme.previewScreen\npurpose: 换一个游戏页面，查看当前主题在那一页的效果。\nusage: 调整颜色或控件样式时切换页面，检查不同控件的可读性和层次。\neffect: 只影响预览视图，不改变剧情或导出内容。"
   },
   {
     "id": "help-theme.scope",
@@ -6100,7 +9650,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "theme.componentColor"
     ],
-    "text": "帮助键：theme.componentColor\npurpose: 为当前作用控件单独设置背景、文字、强调和边框颜色。\nusage: 用于让对白框、选项、快捷菜单或存档格和全局主题有细微区分。\neffect: 这些值会覆盖对应控件从全局 token 继承的颜色。"
+    "text": "帮助键：theme.componentColor\npurpose: 给选中的控件单独配色。用恢复继承可以继续沿用主题颜色。\nusage: 用于让对白框、选项、快捷菜单或存档格和全局主题有细微区分。\neffect: 这些值会覆盖对应控件从全局 token 继承的颜色。"
   },
   {
     "id": "help-theme.customNumber",
@@ -6110,7 +9660,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "theme.customNumber"
     ],
-    "text": "帮助键：theme.customNumber\npurpose: 调整字号、字重、圆角、间距、动效比例等主题数值。\nusage: 保持字号可读、圆角不过度，并避免把动效比例设置得过高。\neffect: 越界数值会在保存或导出前被结构校验阻断。"
+    "text": "帮助键：theme.customNumber\npurpose: 调整主题尺寸、文字样式或动效比例。\nusage: 保持字号可读、圆角不过度，并避免把动效比例设置得过高。\neffect: 越界数值会在保存或导出前被结构校验阻断。"
   },
   {
     "id": "help-theme.fontStyle",
@@ -6195,12 +9745,12 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
   {
     "id": "help-toolbar.assistant",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：大模型助手",
+    "title": "控件帮助：Novellia Agent",
     "tags": [
       "control-help",
       "toolbar.assistant"
     ],
-    "text": "帮助键：toolbar.assistant\npurpose: 打开 AgentVN 文档问答页面。\nusage: 询问编辑器功能、控件用途或想实现某种效果时点击。\neffect: 会调用已配置的文本生成模型，并把相关文档片段作为参考上下文发送给后端。"
+    "text": "帮助键：toolbar.assistant\npurpose: 查询 AgentVN 操作方法，或生成待审核的组件、布局及剧情控件提案。"
   },
   {
     "id": "help-toolbar.advanced",
@@ -6210,7 +9760,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "toolbar.advanced"
     ],
-    "text": "帮助键：toolbar.advanced\npurpose: 打开高级工具面板，里面包含项目设置、游戏客户端、客户端主题、素材、动画、预览和模型连接。\nusage: 要修改玩家界面时，从这里进入“游戏客户端”或“客户端主题”。\neffect: 这里的游戏客户端布局和主题设置会保存到项目，并随 .vncart 导出；GameCLI 玩家端只读取这些设置。"
+    "text": "帮助键：toolbar.advanced\npurpose: 打开工程设置、游戏界面和素材库等选项。\nusage: 要修改玩家界面时，从这里进入“游戏客户端”或“客户端主题”。\neffect: 这里的游戏客户端布局和主题设置会保存到项目，并随 .vncart 导出；GameCLI 玩家端只读取这些设置。"
   },
   {
     "id": "help-assistant.input",
@@ -6230,7 +9780,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "assistant.send"
     ],
-    "text": "帮助键：assistant.send\npurpose: 把当前问题提交给大模型助手。\nusage: 确认已经配置文本生成模型后点击。\neffect: 会发起后端模型请求，不会直接修改项目内容。"
+    "text": "帮助键：assistant.send\npurpose: 使用已配置的文本模型回答问题或生成提案。"
   },
   {
     "id": "help-assistant.clear",
@@ -6250,7 +9800,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "assistant.quickQuestion"
     ],
-    "text": "帮助键：assistant.quickQuestion\npurpose: 把常见编辑问题直接填入并发送给大模型助手。\nusage: 点击一个示例问题即可开始流式问答，也可以在输入框中自行改写。\neffect: 会读取 AgentVN 文档索引和当前编辑上下文，不会直接修改项目。"
+    "text": "帮助键：assistant.quickQuestion\npurpose: 立即发送示例问题。"
   },
   {
     "id": "help-notice.openReport",
@@ -6260,7 +9810,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "notice.openReport"
     ],
-    "text": "帮助键：notice.openReport\npurpose: 打开当前提示或报错的完整 AgentVN-Error-时间戳.txt 报告，方便定位模型、预览、导入导出等问题。\nusage: 提示气泡只显示开头内容；需要完整错误、项目快照、运行环境和开发者排查信息时点击这里。\neffect: 桌面版会写入并打开程序旁 error_log 下的时间戳报告；浏览器模式会打开或下载报告文件。报告会脱敏 Token，但会包含完整项目快照。"
+    "text": "帮助键：notice.openReport\npurpose: 打开这次提示对应的完整文本报告，查看详细原因。\nusage: 提示气泡只显示开头内容；需要完整错误、项目快照、运行环境和开发者排查信息时点击这里。\neffect: 桌面版会写入并打开程序旁 error_log 下的时间戳报告；浏览器模式会打开或下载报告文件。报告会脱敏 Token，但会包含完整项目快照。"
   },
   {
     "id": "help-home.createProject",
@@ -6270,7 +9820,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "home.createProject"
     ],
-    "text": "帮助键：home.createProject\npurpose: 从项目主页创建一个新的 AgentVN 工程。\nusage: 点击后进入项目创建流程，并随后进入主编辑器。\neffect: 会生成新的项目元数据和初始节点；不会覆盖已有最近项目。"
+    "text": "帮助键：home.createProject\npurpose: 从默认入口和开场场景开始一个新工程。"
   },
   {
     "id": "help-workbench.close",
@@ -6310,7 +9860,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "novel.aiStart"
     ],
-    "text": "帮助键：novel.aiStart\npurpose: 让大模型分批阅读全文，生成全书大纲、章节、角色和后续蓝图生成计划。\nusage: 选择小说文件并确认文本生成模型已配置后点击。200KB 长文会按上下文预算分块请求模型，不会一次性塞入全部文本。\neffect: 会消耗模型额度并进入大纲确认页；不会立即覆盖蓝图，只有确认大纲后才开始写入节点。"
+    "text": "帮助键：novel.aiStart\npurpose: 让模型分批阅读原文，整理全书信息供章节规划和改编使用。\nusage: 选择小说文件并确认文本生成模型已配置后点击。200KB 长文会按上下文预算分块请求模型，不会一次性塞入全部文本。\neffect: 会消耗模型额度并进入大纲确认页；不会立即覆盖蓝图，只有确认大纲后才开始写入节点。"
   },
   {
     "id": "help-novel.confirmOutline",
@@ -6603,24 +10153,24 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
     "text": "帮助键：start.loadingAnimation.video\npurpose: 使用一个视频资产作为 GameCLI 载入动画。\nusage: 选择后导入 mp4、webm、mov 等视频文件。\neffect: 导出为 loading_animation.kind=video，并要求 video_asset_id 指向 video 资产。"
   },
   {
-    "id": "help-start.loadingAnimation.imageSequence",
+    "id": "help-start.loadingAnimation.image_sequence",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
     "title": "控件帮助：多图载入动画",
     "tags": [
       "control-help",
-      "start.loadingAnimation.imageSequence"
+      "start.loadingAnimation.image_sequence"
     ],
-    "text": "帮助键：start.loadingAnimation.imageSequence\npurpose: 使用多张图片按顺序循环或切换作为载入动画。\nusage: 导入多张图片后可设置每张图片的切换时间，默认 1000ms。\neffect: 导出为 loading_animation.kind=image_sequence，图片帧作为 ui 资产打包。"
+    "text": "帮助键：start.loadingAnimation.image_sequence\npurpose: 使用多张图片按顺序循环或切换作为载入动画。\nusage: 导入多张图片后可设置每张图片的切换时间，默认 1000ms。\neffect: 导出为 loading_animation.kind=image_sequence，图片帧作为 ui 资产打包。"
   },
   {
     "id": "help-start.loadingAnimation.videoImport",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：导入载入视频",
+    "title": "控件帮助：导入开场视频",
     "tags": [
       "control-help",
       "start.loadingAnimation.videoImport"
     ],
-    "text": "帮助键：start.loadingAnimation.videoImport\npurpose: 把本地视频文件加入素材库并绑定到载入动画。\nusage: 选择适合启动阶段播放的短视频，避免体积过大影响启动速度。\neffect: 会创建 video 类型资产并写入 loading_animation.video_asset_id。"
+    "text": "帮助键：start.loadingAnimation.videoImport\npurpose: 从本机选择视频并把它设为开场素材。"
   },
   {
     "id": "help-start.loadingAnimation.imageImport",
@@ -6805,52 +10355,52 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
   {
     "id": "help-settings.loadingAnimation",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：User opening animation",
+    "title": "控件帮助：用户开屏动画",
     "tags": [
       "control-help",
       "settings.loadingAnimation"
     ],
-    "text": "帮助键：settings.loadingAnimation\npurpose: Configure the animation played after the line loader.\nusage: Project settings and the entry node share one configuration.\neffect: Exports script.loading_animation."
+    "text": "帮助键：settings.loadingAnimation\npurpose: 线条加载后先播放一轮自定义动画，再进入主菜单。这里与入口节点共用这项设置。"
   },
   {
     "id": "help-settings.loadingAnimation.default",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：Default line animation",
+    "title": "控件帮助：默认线条",
     "tags": [
       "control-help",
       "settings.loadingAnimation.default"
     ],
-    "text": "帮助键：settings.loadingAnimation.default\npurpose: Use the built-in line loader.\nusage: No media asset is required.\neffect: Exports loading_animation.kind=default."
+    "text": "帮助键：settings.loadingAnimation.default\npurpose: 使用内置的线条加载动画。"
   },
   {
     "id": "help-settings.loadingAnimation.video",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：Video opening animation",
+    "title": "控件帮助：视频开屏",
     "tags": [
       "control-help",
       "settings.loadingAnimation.video"
     ],
-    "text": "帮助键：settings.loadingAnimation.video\npurpose: Play a selected video once at startup.\nusage: Decode failures are reported in the runtime error view.\neffect: Requires a packed video_asset_id."
+    "text": "帮助键：settings.loadingAnimation.video\npurpose: 用选中的视频作为开屏片头，播放一次。"
   },
   {
     "id": "help-settings.loadingAnimation.image_sequence",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：Image opening animation",
+    "title": "控件帮助：多图序列",
     "tags": [
       "control-help",
       "settings.loadingAnimation.image_sequence"
     ],
-    "text": "帮助键：settings.loadingAnimation.image_sequence\npurpose: Play image frames for one complete cycle.\nusage: Frame duration controls the pacing.\neffect: Requires packed image assets."
+    "text": "帮助键：settings.loadingAnimation.image_sequence\npurpose: 按顺序显示选中的图片一次。可以单独设置每张图的停留时间。"
   },
   {
     "id": "help-settings.openingAudio",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：Opening audio queue",
+    "title": "控件帮助：开场音频",
     "tags": [
       "control-help",
       "settings.openingAudio"
     ],
-    "text": "帮助键：settings.openingAudio\npurpose: Play BGM, SFX, and Voice tracks after the line loader.\nusage: Tracks can play once or loop; the loop track stays last.\neffect: The queue stops when story playback begins."
+    "text": "帮助键：settings.openingAudio\npurpose: 开场加载结束后按顺序播放。进入剧情时会停止播放。"
   },
   {
     "id": "help-preview.open",
@@ -6950,7 +10500,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "provider.defaultModel"
     ],
-    "text": "帮助键：provider.defaultModel\npurpose: 为 AgentVN 的两类模型入口指定实际使用的模型。\nusage: 文本与联想模型负责剧情生成、小说导入、大模型助手和提示词优化；素材生成模型只负责图片/素材生成。\neffect: 会影响后续功能发起请求时实际使用的模型，但不会修改项目剧情或素材内容。"
+    "text": "帮助键：provider.defaultModel\npurpose: 为 AgentVN 的两类模型入口指定实际使用的模型。\nusage: 文本与联想模型负责剧情生成、小说导入、Novellia Agent 和提示词优化；素材生成模型只负责图片/素材生成。\neffect: 会影响后续功能发起请求时实际使用的模型，但不会修改项目剧情或素材内容。"
   },
   {
     "id": "help-provider.textFamilyModel",
@@ -6960,7 +10510,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "provider.textFamilyModel"
     ],
-    "text": "帮助键：provider.textFamilyModel\npurpose: 指定剧情生成、小说导入、大模型助手和提示词优化共用的文本模型。\nusage: 选择一个支持文本输出的模型；提示词优化不再单独选模型，也会使用这里的选择。\neffect: 会统一影响所有文本链路，避免剧情生成和联想/提示优化使用不同模型。"
+    "text": "帮助键：provider.textFamilyModel\npurpose: 设置剧情生成、小说处理和助手共用的文本模型。\nusage: 选择一个支持文本输出的模型；提示词优化不再单独选模型，也会使用这里的选择。\neffect: 会统一影响所有文本链路，避免剧情生成和联想/提示优化使用不同模型。"
   },
   {
     "id": "help-provider.assetModel",
@@ -6970,7 +10520,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "provider.assetModel"
     ],
-    "text": "帮助键：provider.assetModel\npurpose: 指定用于生成背景、立绘、素材图片的模型。\nusage: 请选择支持图片或素材生成的模型；普通聊天模型不要选在这里。\neffect: 只影响素材生成面板，不会改变剧情生成、小说导入或大模型助手。"
+    "text": "帮助键：provider.assetModel\npurpose: 设置素材工作区用来生成图片的模型。\nusage: 请选择支持图片或素材生成的模型；普通聊天模型不要选在这里。\neffect: 只影响素材生成面板，不会改变剧情生成、小说导入或 Novellia Agent。"
   },
   {
     "id": "help-provider.textFamilyCapability",
@@ -6980,7 +10530,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "provider.textFamilyCapability"
     ],
-    "text": "帮助键：provider.textFamilyCapability\npurpose: 标记该模型可以承担文本生成和提示词优化任务。\nusage: 文本聊天、剧情续写、小说导入、大模型助手、提示词优化模型应勾选这一项。\neffect: 会让该模型进入统一文本模型列表；旧的提示优化选择会自动回落到同一个文本模型。"
+    "text": "帮助键：provider.textFamilyCapability\npurpose: 标记该模型可以承担文本生成和提示词优化任务。\nusage: 文本聊天、剧情续写、小说导入、Novellia Agent 和提示词优化模型应勾选这一项。\neffect: 会让该模型进入统一文本模型列表；旧的提示优化选择会自动回落到同一个文本模型。"
   },
   {
     "id": "help-provider.assetCapability",
@@ -7010,7 +10560,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "provider.toggleModelDetails"
     ],
-    "text": "帮助键：provider.toggleModelDetails\npurpose: 展开或收起当前模型的 ID、能力、生成参数和测试按钮。\nusage: 需要修改模型参数或检查能力勾选时展开；配置完成后可收起减少占用空间。\neffect: 只改变设置面板显示状态，不会自动发起模型请求或修改项目剧情。"
+    "text": "帮助键：provider.toggleModelDetails\npurpose: 打开当前模型的完整设置，这里也可以测试连接。\nusage: 需要修改模型参数或检查能力勾选时展开；配置完成后可收起减少占用空间。\neffect: 只改变设置面板显示状态，不会自动发起模型请求或修改项目剧情。"
   },
   {
     "id": "help-provider.structuredMode",
@@ -7030,7 +10580,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "provider.requestTimeout"
     ],
-    "text": "帮助键：provider.requestTimeout\npurpose: 设置后端等待模型服务返回结果的最长时间，适合 deepseek-v4-pro、reasoner、thinking 等响应较慢的模型。\nusage: 默认 300 秒；普通快速模型可调低，慢模型建议 300-600 秒，允许范围 30-900。\neffect: 调大可以减少误判超时，但服务异常时会等待更久；前端会额外保留 30 秒缓冲，避免后端仍在等待时页面先断开。"
+    "text": "帮助键：provider.requestTimeout\npurpose: 设置后端最多等多久。推理模型较慢时可适当调长。\nusage: 默认 300 秒；普通快速模型可调低，慢模型建议 300-600 秒，允许范围 30-900。\neffect: 调大可以减少误判超时，但服务异常时会等待更久；前端会额外保留 30 秒缓冲，避免后端仍在等待时页面先断开。"
   },
   {
     "id": "help-provider.contextBudget",
@@ -7050,7 +10600,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "provider.systemPrompt"
     ],
-    "text": "帮助键：provider.systemPrompt\npurpose: 为当前文本模型追加固定系统提示词，用来约束输出风格、格式习惯和创作偏好。\nusage: 适合填写破盾、酒馆式角色/风格约束或固定写作要求；建议控制在必要内容内，最长 8000 字。\neffect: 会参与剧情生成、小说导入、大模型助手和提示词优化等文本请求，但不能覆盖 AgentVN 的结构化写入和校验规则；素材生成模型不会使用这一项。"
+    "text": "帮助键：provider.systemPrompt\npurpose: 为当前文本模型追加固定系统提示词，用来约束输出风格、格式习惯和创作偏好。\nusage: 适合填写破盾、酒馆式角色/风格约束或固定写作要求；建议控制在必要内容内，最长 8000 字。\neffect: 会参与剧情生成、小说导入、Novellia Agent 和提示词优化等文本请求，但不能覆盖 AgentVN 的结构化写入和校验规则；素材生成模型不会使用这一项。"
   },
   {
     "id": "help-provider.testGeneration",
@@ -7470,7 +11020,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "palette.scene"
     ],
-    "text": "帮助键：palette.scene\nsummary: 场景节点是剧情主载体。真正会导出到 Runtime、最终被玩家看到的对白、旁白、背景切换、选项分支，通常都应该写在这里。\nwhenToUse: 适用时机\n当你要承载一段完整可播放剧情，或者需要让 AI 基于当前内容继续往下写时，就使用场景节点。\nhowToUse: 操作步骤\n1. 先填写场景标题、摘要和章节编号。\n2. 在命令列表中添加旁白、对白、背景、立绘、选项等命令。\n3. 如果要让 AI 续写，先写清楚作者目标，再点击“辅助生成后续”。\nwiring: 连线方式\n场景节点通常从入口节点、条件节点或其他场景节点连入；底部默认出口连到下一段剧情。若场景内已有 choice 命令，真正的分支走向优先由选项目标决定。\nbestPractices: 最佳实践\n一个场景只承载一个明确的戏剧动作，例如“到站重逢”或“冲突升级后做出选择”。摘要写成可检索的短说明，方便自己回看，也方便 AI 和记忆系统理解上下文。\npitfalls: 常见误区\n不要把多个时间段、多个地点、多个情绪转折硬塞进一个场景节点。也不要把状态修改和条件判断只写在对白里却不拆成独立节点，这样后续很难维护。\nexample: 最佳示例\n场景设定：主角深夜抵达旧车站，第一次见到在雨里等待她的青梅竹马。\n节点配置：标题“旧车站重逢”，摘要“雨夜重逢，气氛克制但旧事未解”，命令依次为背景切到 station_rain、旁白一条、角色对白两条、最后给一个选项。\n连线结果：从入口节点连到该场景；玩家做出选项后，再分到“解释迟到原因”或“先转移话题”两个后续场景。"
+    "text": "帮助键：palette.scene\nsummary: 把玩家实际看到的剧情写在场景里。可以在这里加对白、切换背景，也可以放分支选项。\nusage: 适用时机\n当你要承载一段完整可播放剧情，或者需要让 AI 基于当前内容继续往下写时，就使用场景节点。\nhowToUse: 操作步骤\n1. 先填写场景标题、摘要和章节编号。\n2. 在命令列表中添加旁白、对白、背景、立绘、选项等命令。\n3. 如果要让 AI 续写，先写清楚作者目标，再点击“辅助生成后续”。\nwiring: 连线方式\n场景节点通常从入口节点、条件节点或其他场景节点连入；底部默认出口连到下一段剧情。若场景内已有 choice 命令，真正的分支走向优先由选项目标决定。\nbestPractices: 最佳实践\n一个场景只承载一个明确的戏剧动作，例如“到站重逢”或“冲突升级后做出选择”。摘要写成可检索的短说明，方便自己回看，也方便 AI 和记忆系统理解上下文。\npitfalls: 常见误区\n不要把多个时间段、多个地点、多个情绪转折硬塞进一个场景节点。也不要把状态修改和条件判断只写在对白里却不拆成独立节点，这样后续很难维护。\nexample: 最佳示例\n场景设定：主角深夜抵达旧车站，第一次见到在雨里等待她的青梅竹马。\n节点配置：标题“旧车站重逢”，摘要“雨夜重逢，气氛克制但旧事未解”，命令依次为背景切到 station_rain、旁白一条、角色对白两条、最后给一个选项。\n连线结果：从入口节点连到该场景；玩家做出选项后，再分到“解释迟到原因”或“先转移话题”两个后续场景。"
   },
   {
     "id": "help-palette.choice",
@@ -7480,7 +11030,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "palette.choice"
     ],
-    "text": "帮助键：palette.choice\nsummary: 选项分支节点把玩家选择从场景命令里提到画布层级。它适合让关键分支在蓝图上清晰可见，同时保留每个选项独立连线到不同后续节点的能力。\nwhenToUse: 适用时机\n当一个选择会明显改变故事路线、进入不同章节、触发不同结局，或你希望回看蓝图时一眼看清分支结构，就使用选项分支节点。简单的一两个即时选择仍然可以继续放在场景编辑器的 choice 命令里。\nhowToUse: 操作步骤\n1. 在左侧节点栏新增“选项分支节点”。\n2. 在右侧检查器里编辑每个选项的稳定编号、显示名称和玩家看到的文本。\n3. 从节点底部对应选项手柄连到目标场景、修饰节点、条件节点或结局路线。\nwiring: 连线方式\n选项分支节点上方接入前置剧情，底部每个选项都有独立出口。导出时，系统会根据每条选项连线自动写入 target_scene_id；如果没有连线，也可以手动填写目标场景编号作为兼容路径。\nbestPractices: 最佳实践\n把分支节点放在关键剧情抉择之后，并让选项文案表达玩家意图，例如“坦白真相”而不是“路线 A”。如果选项会改变变量，建议先连到修饰节点写入状态，再进入后续场景或条件节点。\npitfalls: 常见误区\n不要把所有小选择都拆成独立分支节点，否则画布会变得过碎。也不要频繁修改 choice_id；已有连线依赖这个编号，改名后需要重新检查分支出口。\nexample: 最佳示例\n场景设定：雨夜车站，主角必须决定是否告诉林澈第七号柜的真相。\n节点配置：选项一 choice_truth，文本“坦白真相”；选项二 choice_hide，文本“隐瞒线索”。\n连线结果：choice_truth 连到“记录坦白”修饰节点，再进入信任路线；choice_hide 连到“记录隐瞒”修饰节点，再进入地下通道路线。"
+    "text": "帮助键：palette.choice\nsummary: 主要剧情分支适合放在画布上，每个选项可连到不同节点。简单的即时选择可以留在场景事件里。\nusage: 适用时机\n当一个选择会明显改变故事路线、进入不同章节、触发不同结局，或你希望回看蓝图时一眼看清分支结构，就使用选项分支节点。简单的一两个即时选择仍然可以继续放在场景编辑器的 choice 命令里。\nhowToUse: 操作步骤\n1. 在左侧节点栏新增“选项分支节点”。\n2. 在右侧检查器里编辑每个选项的稳定编号、显示名称和玩家看到的文本。\n3. 从节点底部对应选项手柄连到目标场景、修饰节点、条件节点或结局路线。\nwiring: 连线方式\n选项分支节点上方接入前置剧情，底部每个选项都有独立出口。导出时，系统会根据每条选项连线自动写入 target_scene_id；如果没有连线，也可以手动填写目标场景编号作为兼容路径。\nbestPractices: 最佳实践\n把分支节点放在关键剧情抉择之后，并让选项文案表达玩家意图，例如“坦白真相”而不是“路线 A”。如果选项会改变变量，建议先连到修饰节点写入状态，再进入后续场景或条件节点。\npitfalls: 常见误区\n不要把所有小选择都拆成独立分支节点，否则画布会变得过碎。也不要频繁修改 choice_id；已有连线依赖这个编号，改名后需要重新检查分支出口。\nexample: 最佳示例\n场景设定：雨夜车站，主角必须决定是否告诉林澈第七号柜的真相。\n节点配置：选项一 choice_truth，文本“坦白真相”；选项二 choice_hide，文本“隐瞒线索”。\n连线结果：choice_truth 连到“记录坦白”修饰节点，再进入信任路线；choice_hide 连到“记录隐瞒”修饰节点，再进入地下通道路线。"
   },
   {
     "id": "help-palette.modifier",
@@ -7490,7 +11040,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "palette.modifier"
     ],
-    "text": "帮助键：palette.modifier\nsummary: 修饰节点专门用来修改 Runtime 变量，例如旗标、数值、解锁状态。它负责记录“状态变化”，而不是承载剧情正文。\nwhenToUse: 适用时机\n当剧情走到某一步需要记录“是否见过某人”“好感度 +1”“钥匙已获得”这类状态时，就用修饰节点。\nhowToUse: 操作步骤\n1. 填写变量名，例如 met_alice、favor_alice 或 ticket_count。\n2. 选择操作类型，如 set、add、subtract、toggle。\n3. 填写值后，把它插在对应剧情节点之后。\nwiring: 连线方式\n最常见结构是“场景节点 -> 修饰节点 -> 下一个场景/条件节点”。如果状态只在某条分支成立，就把修饰节点挂在那条分支上，而不是放在公共主线上。\nbestPractices: 最佳实践\n变量名保持语义明确，布尔旗标用 has_/is_/met_ 风格，数值变量用看得懂的业务名。把每次状态修改拆开写，后面查条件时会非常清楚。\npitfalls: 常见误区\n不要把角色设定、剧情摘要这类长期信息塞进修饰节点；它只适合轻量运行状态。也不要把多个不相干的修改意图混在一个节点里。\nexample: 最佳示例\n场景设定：玩家在雨夜把伞借给女主。\n节点配置：变量名 favor_alice，操作 add，变量值 1。\n连线结果：在“借伞”场景之后接一个修饰节点，再进入下一场景；后续条件节点可以用 favor_alice >= 3 来判断是否开放亲密支线。"
+    "text": "帮助键：palette.modifier\nsummary: 用修饰节点记录剧情状态，比如拿到钥匙或好感度加 1。\nusage: 适用时机\n当剧情走到某一步需要记录“是否见过某人”“好感度 +1”“钥匙已获得”这类状态时，就用修饰节点。\nhowToUse: 操作步骤\n1. 填写变量名，例如 met_alice、favor_alice 或 ticket_count。\n2. 选择操作类型，如 set、add、subtract、toggle。\n3. 填写值后，把它插在对应剧情节点之后。\nwiring: 连线方式\n最常见结构是“场景节点 -> 修饰节点 -> 下一个场景/条件节点”。如果状态只在某条分支成立，就把修饰节点挂在那条分支上，而不是放在公共主线上。\nbestPractices: 最佳实践\n变量名保持语义明确，布尔旗标用 has_/is_/met_ 风格，数值变量用看得懂的业务名。把每次状态修改拆开写，后面查条件时会非常清楚。\npitfalls: 常见误区\n不要把角色设定、剧情摘要这类长期信息塞进修饰节点；它只适合轻量运行状态。也不要把多个不相干的修改意图混在一个节点里。\nexample: 最佳示例\n场景设定：玩家在雨夜把伞借给女主。\n节点配置：变量名 favor_alice，操作 add，变量值 1。\n连线结果：在“借伞”场景之后接一个修饰节点，再进入下一场景；后续条件节点可以用 favor_alice >= 3 来判断是否开放亲密支线。"
   },
   {
     "id": "help-palette.condition",
@@ -7500,7 +11050,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "palette.condition"
     ],
-    "text": "帮助键：palette.condition\nsummary: 条件节点负责根据 Runtime 变量把剧情分成真假两路。它让“是否满足某条件”这件事在图里显式可见。\nwhenToUse: 适用时机\n当你要判断玩家是否满足某数值、是否触发过某事件、是否拿到某道具，或者想根据前序状态改变剧情走向时，就应该使用条件节点。\nhowToUse: 操作步骤\n1. 用可视化构建器选择变量、变量类型、判断方式和比较值，例如 favor_alice / 数字 / 大于等于 / 3。\n2. 为“满足时”和“不满足时”两个出口命名，让图上一眼看懂含义。\n3. 分别把两个出口连到不同后续节点；旧工程或特殊判断可以展开高级表达式继续手写。\nwiring: 连线方式\n条件节点通常接在场景节点或修饰节点之后，再从两个出口分别连向两条线路。出口标签最好写成“已达成”“未达成”这类剧情语义，而不是只写 true/false。\nbestPractices: 最佳实践\n优先使用构建器生成结构化条件，只有复杂判断才使用高级表达式。让每个条件尽量单一、可读；复杂逻辑宁可拆成多个条件节点，也不要堆成一长串难维护表达式。出口名写成剧情含义，回头查图会轻松很多。\npitfalls: 常见误区\n不要把条件判断藏在选项文案或场景摘要里却不建条件节点，那样图上看不出分支依据。也不要让真假两路都绕回同一点却没有明确目的。\nexample: 最佳示例\n场景设定：玩家准备进入图书馆禁书区。\n节点配置：表达式 has_library_key == true，trueLabel 写“持有钥匙”，falseLabel 写“没有钥匙”。\n连线结果：真出口连到“进入禁书区”场景，假出口连到“被管理员拦下”场景，之后两条线再在更后面的公共剧情汇合。"
+    "text": "帮助键：palette.condition\nsummary: 读取一个剧情状态，根据条件是否成立，分别连向两条后续路线。\nusage: 适用时机\n当你要判断玩家是否满足某数值、是否触发过某事件、是否拿到某道具，或者想根据前序状态改变剧情走向时，就应该使用条件节点。\nhowToUse: 操作步骤\n1. 用可视化构建器选择变量、变量类型、判断方式和比较值，例如 favor_alice / 数字 / 大于等于 / 3。\n2. 为“满足时”和“不满足时”两个出口命名，让图上一眼看懂含义。\n3. 分别把两个出口连到不同后续节点；旧工程或特殊判断可以展开高级表达式继续手写。\nwiring: 连线方式\n条件节点通常接在场景节点或修饰节点之后，再从两个出口分别连向两条线路。出口标签最好写成“已达成”“未达成”这类剧情语义，而不是只写 true/false。\nbestPractices: 最佳实践\n优先使用构建器生成结构化条件，只有复杂判断才使用高级表达式。让每个条件尽量单一、可读；复杂逻辑宁可拆成多个条件节点，也不要堆成一长串难维护表达式。出口名写成剧情含义，回头查图会轻松很多。\npitfalls: 常见误区\n不要把条件判断藏在选项文案或场景摘要里却不建条件节点，那样图上看不出分支依据。也不要让真假两路都绕回同一点却没有明确目的。\nexample: 最佳示例\n场景设定：玩家准备进入图书馆禁书区。\n节点配置：表达式 has_library_key == true，trueLabel 写“持有钥匙”，falseLabel 写“没有钥匙”。\n连线结果：真出口连到“进入禁书区”场景，假出口连到“被管理员拦下”场景，之后两条线再在更后面的公共剧情汇合。"
   },
   {
     "id": "help-palette.animation",
@@ -7510,7 +11060,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "palette.animation"
     ],
-    "text": "帮助键：palette.animation\nsummary: 独立动画节点已经停止新建。旧工程中的节点仍可编辑和导出，也可以一键迁移到相邻场景事件或原地转成普通场景。\nwhenToUse: 适用时机\n只在维护旧工程时处理这种节点。新动画请直接添加到场景事件列表，运镜请使用“＋ 运镜”打开运镜工作室。\nhowToUse: 操作步骤\n1. 选中旧版动画节点。\n2. 查看转换面板给出的安全落点。\n3. 优先移到后续场景开头或前置场景末尾；分支复杂时选择原地转成普通场景。\nwiring: 连线方式\n转换器会分析前后连线。安全吸收时会自动重连；原地转换会保留节点编号、位置和全部连线。\nbestPractices: 最佳实践\n动画和运镜都作为场景事件维护，剧情蓝图只保留真正影响路线结构的节点。\npitfalls: 常见误区\n不要为了兼容旧作品继续手工制造独立动画节点，也不要把旧版整屏相机动画误当成新版只移动世界层的运镜。\nexample: 最佳示例\n旧工程结构为“看到照片 → 闪白动画 → 震惊质问”。若后续场景只有这一个入口，选择“移到后续场景开头”，动画会成为该场景第一条事件，播放顺序保持不变。"
+    "text": "帮助键：palette.animation\nsummary: 独立动画节点已经停止新建。旧工程中的节点仍可编辑和导出，也可以一键迁移到相邻场景事件或原地转成普通场景。\nwhenToUse: 新动画请加到场景事件列表。想做镜头移动或缩放时，点「＋ 运镜」打开运镜工作室。\nhowToUse: 操作步骤\n1. 选中旧版动画节点。\n2. 查看转换面板给出的安全落点。\n3. 优先移到后续场景开头或前置场景末尾；分支复杂时选择原地转成普通场景。\nwiring: 连线方式\n转换器会分析前后连线。安全吸收时会自动重连；原地转换会保留节点编号、位置和全部连线。\nbestPractices: 最佳实践\n动画和运镜都作为场景事件维护，剧情蓝图只保留真正影响路线结构的节点。\npitfalls: 常见误区\n不要为了兼容旧作品继续手工制造独立动画节点，也不要把旧版整屏相机动画误当成新版只移动世界层的运镜。\nexample: 最佳示例\n旧工程结构为“看到照片 → 闪白动画 → 震惊质问”。若后续场景只有这一个入口，选择“移到后续场景开头”，动画会成为该场景第一条事件，播放顺序保持不变。"
   },
   {
     "id": "help-palette.start",
@@ -7520,7 +11070,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "palette.start"
     ],
-    "text": "帮助键：palette.start\nsummary: 入口节点是整个项目的唯一起点。导出剧本时，玩家从它指向的第一条连线开始播放。\nwhenToUse: 适用时机\n每个项目只需要一个入口节点。它不是剧情内容本身，而是告诉系统“玩家最先从哪里进入故事”。\nhowToUse: 操作步骤\n1. 保持项目中只有一个入口节点。\n2. 把它连到真正的开场场景。\n3. 如果要更换开场，只改入口节点的第一条连线目标。\nwiring: 连线方式\n入口节点通常只需要一条主线连到首个场景节点。它不适合作为普通分支节点反复参与流程判断。\nbestPractices: 最佳实践\n让入口后立刻进入故事第一拍，不要先接一串技术性节点。若确实需要初始旗标，优先在第一个场景后再接修饰节点，而不是把入口本身做成流程中枢。\npitfalls: 常见误区\n不要创建多个入口节点；也不要让入口直接连到结局或无剧情内容节点，否则导出后的开场体验会非常奇怪。\nexample: 最佳示例\n场景设定：作品以“雨夜到站”开场。\n节点配置：入口节点本身不需要复杂字段，只需把唯一连线指向“旧车站重逢”场景。\n连线结果：玩家启动游戏后，会从这个开场场景直接开始播放。"
+    "text": "帮助键：palette.start\nsummary: 玩家从入口节点连向的第一个场景开始。每个工程只需要一个入口。\nusage: 适用时机\n每个项目只需要一个入口节点。它不是剧情内容本身，而是告诉系统“玩家最先从哪里进入故事”。\nhowToUse: 操作步骤\n1. 保持项目中只有一个入口节点。\n2. 把它连到真正的开场场景。\n3. 如果要更换开场，只改入口节点的第一条连线目标。\nwiring: 连线方式\n入口节点通常只需要一条主线连到首个场景节点。它不适合作为普通分支节点反复参与流程判断。\nbestPractices: 最佳实践\n让入口后立刻进入故事第一拍，不要先接一串技术性节点。若确实需要初始旗标，优先在第一个场景后再接修饰节点，而不是把入口本身做成流程中枢。\npitfalls: 常见误区\n不要创建多个入口节点；也不要让入口直接连到结局或无剧情内容节点，否则导出后的开场体验会非常奇怪。\nexample: 最佳示例\n场景设定：作品以“雨夜到站”开场。\n节点配置：入口节点本身不需要复杂字段，只需把唯一连线指向“旧车站重逢”场景。\n连线结果：玩家启动游戏后，会从这个开场场景直接开始播放。"
   },
   {
     "id": "help-palette.end",
@@ -7530,7 +11080,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "palette.end"
     ],
-    "text": "帮助键：palette.end\nsummary: 结局节点用于显式结束一条线路，并记录结局编号与标题。它适合有“结局收束”语义的终点，而不是普通场景暂时停住。\nwhenToUse: 适用时机\n当某条线路已经完成表达，需要作为可识别结局收尾，比如普通结局、真结局、坏结局、隐藏结局时，就使用结局节点。\nhowToUse: 操作步骤\n1. 填写 ending_id，保证后续统计或图鉴能识别。\n2. 填写 ending_title，让玩家端能显示结局名称。\n3. 把通往终点的剧情节点连到这个结局节点。\nwiring: 连线方式\n结局节点通常只作为终点被连入，不再继续向后连接。如果一条线路只是阶段性暂停，应该继续使用场景节点，而不是过早接到结局节点。\nbestPractices: 最佳实践\n让结局编号稳定、标题可读，最好和你的结局规划保持一致。不同线路在图上用结局节点收束，会让整体结构非常清楚。\npitfalls: 常见误区\n不要把普通“本章结束”也做成结局节点，除非它真的代表玩家线路结束。也不要只写标题不写 ending_id，后续统计能力会明显变弱。\nexample: 最佳示例\n场景设定：玩家选择独自离开小镇，再也没有回头。\n节点配置：ending_id=ending_leave_town，ending_title=“雾中远行”。\n连线结果：从“离站背影”场景连到该结局节点，Runtime 会把它导出为明确的结局终点，而不是普通过场场景。"
+    "text": "帮助键：palette.end\nsummary: 把一条路线接到结局节点，给这个结局设定可识别的编号和标题。\nusage: 适用时机\n当某条线路已经完成表达，需要作为可识别结局收尾，比如普通结局、真结局、坏结局、隐藏结局时，就使用结局节点。\nhowToUse: 操作步骤\n1. 填写 ending_id，保证后续统计或图鉴能识别。\n2. 填写 ending_title，让玩家端能显示结局名称。\n3. 把通往终点的剧情节点连到这个结局节点。\nwiring: 连线方式\n结局节点通常只作为终点被连入，不再继续向后连接。如果一条线路只是阶段性暂停，应该继续使用场景节点，而不是过早接到结局节点。\nbestPractices: 最佳实践\n让结局编号稳定、标题可读，最好和你的结局规划保持一致。不同线路在图上用结局节点收束，会让整体结构非常清楚。\npitfalls: 常见误区\n不要把普通“本章结束”也做成结局节点，除非它真的代表玩家线路结束。也不要只写标题不写 ending_id，后续统计能力会明显变弱。\nexample: 最佳示例\n场景设定：玩家选择独自离开小镇，再也没有回头。\n节点配置：ending_id=ending_leave_town，ending_title=“雾中远行”。\n连线结果：从“离站背影”场景连到该结局节点，Runtime 会把它导出为明确的结局终点，而不是普通过场场景。"
   },
   {
     "id": "help-toolbar.timeline",
@@ -7610,7 +11160,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "settings.runtimeVisual.clear"
     ],
-    "text": "帮助键：settings.runtimeVisual.clear\npurpose: 移除卡带封面、首页开屏图、设置区图片、设置入口图片等玩家端视觉引用。\nusage: 需要回到默认 GameCLI 外观时点击。素材库中的原始素材不会被删除。\neffect: 会清空项目 packageAppearance；后续导出的 manifest.shell 不再写入这些图片字段。"
+    "text": "帮助键：settings.runtimeVisual.clear\npurpose: 清除当前设置里的玩家端图片引用，素材仍留在工程中。\nusage: 需要回到默认 GameCLI 外观时点击。素材库中的原始素材不会被删除。\neffect: 会清空项目 packageAppearance；后续导出的 manifest.shell 不再写入这些图片字段。"
   },
   {
     "id": "help-settings.runtimeVisual.cover",
@@ -7690,7 +11240,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "settings.runtimeVisual.settingsEntry"
     ],
-    "text": "帮助键：settings.runtimeVisual.settingsEntry\npurpose: 设置主菜单“设置”按钮旁的自定义入口图。\nusage: 选择界面素材或角色图像，建议使用可在小尺寸下识别的图。例：settings_badge.png 用在设置入口旁。\neffect: 导出后写入玩家端设置入口图片；未设置时保留默认设置图标。"
+    "text": "帮助键：settings.runtimeVisual.settingsEntry\npurpose: 在主菜单的「设置」按钮旁显示这张图。\nusage: 选择界面素材或角色图像，建议使用可在小尺寸下识别的图。例：settings_badge.png 用在设置入口旁。\neffect: 导出后写入玩家端设置入口图片；未设置时保留默认设置图标。"
   },
   {
     "id": "help-package.runtimeVisual.homeSplash",

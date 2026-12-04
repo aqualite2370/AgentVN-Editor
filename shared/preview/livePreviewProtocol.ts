@@ -55,6 +55,13 @@ interface LivePreviewMessageIdentity {
   runId: string;
 }
 
+/** Read-only handshake. Without a request identity the listener announces its boot. */
+export type LivePreviewStatusQuery = {
+  type: "agentvn.live-preview.status";
+  protocolVersion: typeof LIVE_PREVIEW_PROTOCOL_VERSION;
+  init?: LivePreviewMessageIdentity;
+};
+
 export interface LivePreviewInitMessage extends LivePreviewMessageIdentity {
   type: "agentvn.live-preview.init";
   manifest: GameManifest;

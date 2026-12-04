@@ -53,16 +53,57 @@ class AssistantElementEditProposal(StrictBaseModel):
         return self
 
 
+class AssistantStoryPlacement(StrictBaseModel):
+    x: float = Field(ge=-20, le=120)
+    y: float = Field(ge=-20, le=120)
+    width: float = Field(ge=2, le=120)
+    height: float = Field(ge=2, le=120)
+
+
+class AssistantStoryEvent(StrictBaseModel):
+    anchor: str = Field(pattern=r"^anchor-[1-9][0-9]?$")
+    action: Literal["show", "hide", "switch_group", "initialize", "branch"]
+    current_bgm: bool = False
+    hold_ms: int | None = Field(default=None, ge=1, le=86_400_000)
+    text_effect: Literal["instant", "typewriter", "fade"] = "instant"
+    text_ms: int = Field(default=220, ge=0, le=10_000)
+    image_ms: int = Field(default=0, ge=0, le=10_000)
+    fade_ms: int = Field(default=0, ge=0, le=10_000)
+    target: str | None = Field(default=None, pattern=r"^scene-[1-9][0-9]?$")
+    fallback: str | None = Field(default=None, pattern=r"^scene-[1-9][0-9]?$")
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        if (self.action == "branch") != (self.target is not None) or (self.fallback and self.action != "branch"):
+            raise ValueError("A branch requires an authorized target. Only branches accept targets.")
+        return self
+
+
+class AssistantStoryControlProposal(StrictBaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    text: str = Field(default="", max_length=4000)
+    image: str | None = Field(default=None, max_length=160)
+    background: str | None = Field(default=None, max_length=160)
+    group_mode: Literal["exclusive", "overlay"]
+    agentvn: AssistantStoryPlacement
+    renpy: AssistantStoryPlacement
+    click_value: str | bool | float | None = None
+    events: list[AssistantStoryEvent] = Field(min_length=1, max_length=12)
+
+
 class AssistantComponentDraftBatch(StrictBaseModel):
     """Bounded component and existing-element proposals; never writes to a project."""
 
     components: list[AssistantComponentDraft] = Field(default_factory=list, max_length=16)
     edits: list[AssistantElementEditProposal] = Field(default_factory=list, max_length=8)
+    story_controls: list[AssistantStoryControlProposal] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def require_bounded_proposal(self):
-        if not self.components and not self.edits:
+        if not self.components and not self.edits and not self.story_controls:
             raise ValueError("At least one component or element edit proposal is required.")
+        if self.story_controls and (self.components or self.edits):
+            raise ValueError("Use a separate proposal for story controls.")
         if len(self.components) + len(self.edits) > 16:
             raise ValueError("A proposal may contain no more than 16 total items.")
         target_ids = [edit.target_id for edit in self.edits]

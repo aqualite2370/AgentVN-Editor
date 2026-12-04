@@ -4,7 +4,9 @@ import { CheckCircle2, Circle, Copy, Film, HelpCircle, ImagePlus, Repeat2, Spark
 import { backendClient } from "../../api/backendClient";
 import { requestAdvancedTools } from "../advanced/advancedToolsBridge";
 import { getProviderSelectionPayload } from "../../providers/providerRegistry";
-import { useEditorStore } from "../../store/editorStore";
+import { captureGenerationTarget, useSceneGenerationConfirmation } from "./SceneGenerationConfirmation";
+import { GraphHistoryButtons } from "./GraphHistoryShortcuts";
+import { createSceneGenerationDraft, useEditorStore } from "../../store/editorStore";
 import { useProjectStore } from "../../store/projectStore";
 import { useSelectedNode } from "../../store/selectors";
 import type { AnimationCommand, GameCommandType, StateUpdateCommand } from "../../types/commands";
@@ -12,7 +14,6 @@ import type { AssetRef, AssetType, PendingVisualAsset } from "../../types/assets
 import type { LoadingAnimationConfig } from "../../../../shared/cartridge/types";
 import { assetTypeDisplayLabel } from "../../../../shared/cartridge/assetTaxonomy";
 import type { EditorNode, LoopData } from "../../types/nodes";
-import { EmptyState } from "../common/EmptyState";
 import { AssetPicker } from "../common/AssetPicker";
 import { OpeningAudioQueueEditor } from "../common/OpeningAudioQueueEditor";
 import { OpeningAnimationEditor } from "../common/OpeningAnimationEditor";
@@ -41,7 +42,7 @@ import { workspaceGenerationEventName, pendingAssetLocationEventName, type Pendi
 
 const inspectorExitDurationMs = 220;
 
-type InspectorExitReason = "selection-clear" | "workbench-close";
+type InspectorExitReason = "selection-clear" | "workbench-close" | "workbench-camera";
 type SceneAssetAudit = ReturnType<typeof buildSceneAssetAudit>;
 
 function scheduleInspectorDerivedWork(callback: () => void, timeout = 180): () => void {
@@ -286,7 +287,7 @@ export function InspectorPanel() {
   const [loadingImageToAddId, setLoadingImageToAddId] = useState("");
   const [displayNode, setDisplayNode] = useState<EditorNode | undefined>();
   const [panelPhase, setPanelPhase] = useState<"idle" | "closing">("idle");
-  const [isEnrichingCurrentScene, setIsEnrichingCurrentScene] = useState(false);
+  const [enrichingToken, setEnrichingToken] = useState<string>();
   const [isBatchMigratingAnimations, setIsBatchMigratingAnimations] = useState(false);
   const node = useSelectedNode();
   const nodes = useEditorStore((state) => state.nodes);
@@ -302,15 +303,17 @@ export function InspectorPanel() {
   const duplicateNode = useEditorStore((state) => state.duplicateNode);
   const assetManifest = useProjectStore((state) => state.assetManifest);
   const activeGeneration = useEditorStore((state) => state.activeGeneration);
+  const isEnrichingCurrentScene = !!enrichingToken && activeGeneration?.token === enrichingToken;
   const beginGeneration = useEditorStore((state) => state.beginGeneration);
   const endGeneration = useEditorStore((state) => state.endGeneration);
   const setGenerationDebugStatus = useEditorStore((state) => state.setGenerationDebugStatus);
   const appendGenerationDecisionDelta = useEditorStore((state) => state.appendGenerationDecisionDelta);
   const addGenerationTrace = useEditorStore((state) => state.addGenerationTrace);
-  const applyGeneratedSceneToNode = useEditorStore((state) => state.applyGeneratedSceneToNode);
+  const confirmSceneGeneration = useSceneGenerationConfirmation();
   const setNotice = useEditorStore((state) => state.setNotice);
   const setAssetManifest = useProjectStore((state) => state.setAssetManifest);
   const closeTimerRef = useRef<number | undefined>(undefined);
+  const workbenchLauncherRef = useRef<HTMLButtonElement>(null);
   const lastNodeRef = useRef<EditorNode | undefined>(undefined);
   const exitReasonRef = useRef<InspectorExitReason | null>(null);
 
@@ -329,6 +332,13 @@ export function InspectorPanel() {
     if (reason === "workbench-close") {
       return;
     }
+    if (reason === "workbench-camera") {
+      const current = useEditorStore.getState();
+      if (node && current.projectLoadGeneration === projectLoadGeneration && current.selectedNodeId === node.id) {
+        setWorkbenchCameraOpen(true);
+      }
+      return;
+    }
     setDisplayNode(undefined);
     lastNodeRef.current = undefined;
   }
@@ -341,17 +351,24 @@ export function InspectorPanel() {
     }
     clearCloseTimer();
     exitReasonRef.current = reason;
+    if (reason !== "selection-clear" && document.activeElement?.closest(".floating-command-workbench")) {
+      workbenchLauncherRef.current?.focus({ preventScroll: true });
+    }
     setPanelPhase("closing");
-    closeTimerRef.current = window.setTimeout(() => {
-      finishClosing(reason);
-    }, inspectorExitDurationMs);
+    if (!workbenchOpen) {
+      closeTimerRef.current = window.setTimeout(() => finishClosing(reason), inspectorExitDurationMs);
+    }
   }
 
-  function handleWorkbenchMinimize() {
+  function toggleWorkbench() {
+    if (workbenchOpen && panelPhase !== "closing") {
+      startClosing("workbench-close");
+      return;
+    }
     clearCloseTimer();
     exitReasonRef.current = null;
     setPanelPhase("idle");
-    setWorkbenchOpen(false);
+    setWorkbenchOpen(true);
   }
 
   useEffect(() => {
@@ -365,7 +382,7 @@ export function InspectorPanel() {
 
   useEffect(() => {
     setWorkbenchCameraOpen(false);
-  }, [node?.id]);
+  }, [node?.id, projectLoadGeneration]);
 
   useEffect(() => {
     const openWorkbenchForNodeClick = (event: Event) => {
@@ -391,10 +408,8 @@ export function InspectorPanel() {
       setDisplayNode(fallbackNode);
     }
 
-    if (exitReasonRef.current === "workbench-close") {
-      setDisplayNode(undefined);
-      setPanelPhase("idle");
-      exitReasonRef.current = null;
+    if (panelPhase === "closing" && exitReasonRef.current !== "selection-clear") {
+      exitReasonRef.current = "selection-clear";
       return;
     }
 
@@ -568,7 +583,10 @@ export function InspectorPanel() {
   if (!activeNode) {
     return (
       <aside className="inspector-panel">
-        <EmptyState title="未选择节点" description="选择画布上的节点以编辑属性。" />
+        <header className="inspector-history-header">
+          <strong>未选择节点</strong>
+          <div className="row-actions"><GraphHistoryButtons /></div>
+        </header>
       </aside>
     );
   }
@@ -646,13 +664,27 @@ export function InspectorPanel() {
       return false;
     }
 
+    const targetIsCurrent = captureGenerationTarget();
+    const projectId = useProjectStore.getState().projectId;
+    if (!await confirmSceneGeneration({
+      title: "根据大纲丰富当前场景？",
+      detail: `将更新「${scene.title || activeNode.data.label}」的内容。`,
+    })) return false;
+    const currentProvider = getProviderSelectionPayload("text_generation");
+    if (!targetIsCurrent() || !currentProvider || currentProvider.model_id !== providerSelection.model_id
+      || currentProvider.connection_id !== providerSelection.connection_id) {
+      setNotice("场景或模型已变化，请重新发起生成。", "warning");
+      return false;
+    }
     const generationLock = beginGeneration(activeNode.id);
     if (!generationLock.ok) {
       setNotice(generationLock.activeNodeId === activeNode.id ? "当前节点正在生成，请等待完成后再点击。" : "已有场景正在生成，请等待当前生成完成后再点击。", "warning");
       return false;
     }
+    const draft = createSceneGenerationDraft(generationLock.token, [activeNode.id]);
+    const sessionMatches = () => draft.currentSession() && useProjectStore.getState().projectId === projectId;
 
-    setIsEnrichingCurrentScene(true);
+    setEnrichingToken(generationLock.token);
     try {
       const memoryMode = activeNode.data.memoryMode ?? globalMemoryMode;
       const editorContextPackage = buildEditorGenerationContextPackage({
@@ -680,6 +712,7 @@ export function InspectorPanel() {
       }
       const generated = await backendClient.generateSceneStream(
         {
+          project_id: projectId,
           current_scene: JSON.stringify(scene),
           target_scene_stub: JSON.stringify({
             ...scene,
@@ -696,16 +729,21 @@ export function InspectorPanel() {
           editor_context: editorContextPackage.context,
           memory_mode: memoryMode,
           chapter: scene.chapter,
-          provider_selection: providerSelection,
+          provider_selection: currentProvider,
         },
         {
-          onStatus: setGenerationDebugStatus,
-          onDelta: appendGenerationDecisionDelta,
-          onTrace: addGenerationTrace,
+          onStatus: (status) => { if (sessionMatches()) setGenerationDebugStatus(status); },
+          onDelta: (delta) => { if (sessionMatches()) appendGenerationDecisionDelta(delta); },
+          onTrace: (trace) => { if (sessionMatches()) addGenerationTrace(trace); },
         },
       );
-      const sanitizedGenerated = sanitizeGeneratedSceneAssetReferences(generated, assetManifest);
-      const applied = applyGeneratedSceneToNode(activeNode.id, sanitizedGenerated.scene, { preserveSceneId: true, preserveChapter: true, generatedFromNodeId: activeNode.id });
+      if (!sessionMatches()) return false;
+      const sanitizedGenerated = sanitizeGeneratedSceneAssetReferences(generated, useProjectStore.getState().assetManifest);
+      const applied = draft.read().applyGeneratedSceneToNode(activeNode.id, sanitizedGenerated.scene, { preserveSceneId: true, preserveChapter: true, generatedFromNodeId: activeNode.id });
+      if (draft.commit(`场景「${scene.title || activeNode.data.label}」。`) === "conflict") {
+        setNotice("生成期间场景已变化，结果未写入。", "warning");
+        return false;
+      }
       if (applied.replaced && sanitizedGenerated.removed.length > 0) {
         const ignoredAssetIds = [...new Set(sanitizedGenerated.removed.map((reference) => reference.asset_id))];
         setNotice({
@@ -726,6 +764,7 @@ export function InspectorPanel() {
       }
       return applied.replaced;
     } catch (error) {
+      if (!sessionMatches()) return false;
       reportFrontendError("editor.scene-generation", error, {
         operation: "enrich-current-scene",
         sceneId: activeNode.id,
@@ -741,7 +780,7 @@ export function InspectorPanel() {
       return false;
     } finally {
       endGeneration(generationLock.token);
-      setIsEnrichingCurrentScene(false);
+      setEnrichingToken((token) => token === generationLock.token ? undefined : token);
     }
   }
 
@@ -864,13 +903,14 @@ export function InspectorPanel() {
   }
 
   return (
-    <aside className={`inspector-panel${panelPhase === "closing" ? " is-node-closing" : ""}`}>
-      <header>
+    <aside className={`inspector-panel${panelPhase === "closing" && exitReasonRef.current !== "workbench-close" ? " is-node-closing" : ""}`}>
+      <header className="inspector-history-header">
         <div>
           <span className="panel-kicker">{nodeKindLabels[activeNode.data.nodeKind] ?? "节点"}</span>
           <strong>{activeNode.data.label}</strong>
         </div>
         <div className="row-actions">
+          <GraphHistoryButtons />
           <button type="button" aria-label="节点说明" title="节点说明" data-help-key={nodeHelpKey}>
             <HelpCircle size={14} />
           </button>
@@ -1029,8 +1069,9 @@ export function InspectorPanel() {
             <div>
               <strong>事件工作台</strong>
             </div>
-            <button type="button" data-help-key="workbench.commandType" onClick={() => setWorkbenchOpen((current) => !current)}>
-              {workbenchOpen ? "隐藏工作台" : "打开工作台"}
+            <button ref={workbenchLauncherRef} type="button" data-help-key="workbench.commandType"
+              aria-expanded={workbenchOpen && panelPhase !== "closing"} onClick={toggleWorkbench}>
+              {workbenchOpen && panelPhase !== "closing" ? "隐藏工作台" : "打开工作台"}
             </button>
           </section>
           {workbenchOpen && (
@@ -1047,13 +1088,14 @@ export function InspectorPanel() {
                   ...activeNode.data.scene!.commands.slice(afterIndex),
                 ])
               }
-              onOpenCameraStudio={() => {
-                setWorkbenchOpen(false);
-                setWorkbenchCameraOpen(true);
-              }}
+              onOpenCameraStudio={() => startClosing("workbench-camera")}
               onClose={() => startClosing("workbench-close")}
-              onMinimize={handleWorkbenchMinimize}
+              onMinimize={() => startClosing("workbench-close")}
               isClosing={panelPhase === "closing"}
+              getTrigger={() => workbenchLauncherRef.current}
+              onCloseMotionEnd={() => {
+                if (exitReasonRef.current) finishClosing(exitReasonRef.current);
+              }}
             />
           )}
           <CommandListEditor
@@ -1179,9 +1221,9 @@ export function InspectorPanel() {
               </div>
             </div>
             <div className="loop-preset-actions" role="group" aria-label="选择剧情重复方式">
-              <button data-help-key="editor.control" type="button" onClick={() => applyFixedLoopPreset(3)}>重复 3 次（推荐）</button>
-              <button data-help-key="editor.control" type="button" onClick={() => applyFixedLoopPreset(5)}>重复 5 次</button>
-              <button data-help-key="editor.control" type="button" onClick={applyFlagLoopPreset}>直到某件事完成</button>
+              <button data-help-key="node.loop.preset.fixed" type="button" onClick={() => applyFixedLoopPreset(3)}>重复 3 次（推荐）</button>
+              <button data-help-key="node.loop.preset.fixed" type="button" onClick={() => applyFixedLoopPreset(5)}>重复 5 次</button>
+              <button data-help-key="node.loop.preset.flag" type="button" onClick={applyFlagLoopPreset}>直到某件事完成</button>
             </div>
           </section>
 
@@ -1275,7 +1317,7 @@ export function InspectorPanel() {
                   当前工程共有 {legacyAnimationNodeCount} 个旧版动画节点。
                   批量转换前会先创建项目时间线备份，整次操作只占用一个撤销记录。
                 </p>
-                <button data-help-key="editor.control"
+                <button data-help-key="node.animation.migrateAll"
                   type="button"
                   disabled={isBatchMigratingAnimations}
                   onClick={() => void migrateAllLegacyAnimationNodes()}
@@ -1291,7 +1333,7 @@ export function InspectorPanel() {
                   {animationMigration.bypassPathCount > 0 ? `，另有 ${animationMigration.bypassPathCount} 条路线会绕过这个动画` : ""}。
                 </p>
                 <div>
-                  <button data-help-key="editor.control"
+                  <button data-help-key="node.animation.moveNext"
                     type="button"
                     disabled={!animationMigration.canPrepend}
                     onClick={() => {
@@ -1309,7 +1351,7 @@ export function InspectorPanel() {
                       ? `（影响 ${animationMigration.prependAffectedPathCount} 条路线）`
                       : ""}
                   </button>
-                  <button data-help-key="editor.control"
+                  <button data-help-key="node.animation.movePrevious"
                     type="button"
                     disabled={!animationMigration.canAppend}
                     onClick={() => {
@@ -1327,7 +1369,7 @@ export function InspectorPanel() {
                       ? `（影响 ${animationMigration.appendAffectedPathCount} 条路线）`
                       : ""}
                   </button>
-                  <button data-help-key="editor.control" type="button" onClick={() => migrateAnimationNode(activeNode.id, "convert_scene")}>
+                  <button data-help-key="node.animation.convertScene" type="button" onClick={() => migrateAnimationNode(activeNode.id, "convert_scene")}>
                     原地转成普通场景
                   </button>
                 </div>

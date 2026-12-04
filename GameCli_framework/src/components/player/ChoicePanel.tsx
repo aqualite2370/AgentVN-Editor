@@ -98,6 +98,7 @@ function ChoiceOptionButton({
     <Button
       variant="primary"
       className={`choice-option${selected ? " is-rollback-selected" : ""}${roleStyle.enabled ? " renpy-role-custom-control" : ""}`}
+      data-choice-id={choice.choice_id}
       disabled={Boolean(exitingChoiceId) || !introReady || (fixed && !selected)}
       aria-current={selected ? "true" : undefined}
       data-renpy-button-frame={usesNineSlice ? "nine-slice" : undefined}

@@ -1,5 +1,5 @@
 import { NumberInput } from "../common/NumberInput";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type MouseEventHandler } from "react";
 import { RenpyTitleView } from "../../../../GameCli_framework/src/components/shell/RenpyTitleView";
 import { fontFamilyForAsset } from "../../../../GameCli_framework/src/uiSkin/uiSkinRuntime";
 import { runtimeFontFaceRule } from "../../../../GameCli_framework/src/uiSkin/runtimeFont";
@@ -95,7 +95,7 @@ const regionLabels: Record<string, string> = {
 };
 
 export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCoverageText, page, backgroundUrl, backgroundFit, backgroundDimming,
-  previewMode, onPreviewMode, onChange, onAssets, onPage, onOtherPages, onConfirmation, assets, onApplyGuiImport }: {
+  previewMode, onPreviewMode, onChange, onAssets, onPage, onOtherPages, onAddStoryControl, storyControlLimitMessage, onConfirmation, assets, onApplyGuiImport }: {
   draft: UISkinLayout;
   previewDraft?: UISkinLayout;
   title: string;
@@ -110,6 +110,8 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
   onAssets?: (assets: AssetRef[]) => void;
   onPage: (page: RenpyNavigationPage) => void;
   onOtherPages: () => void;
+  onAddStoryControl?: MouseEventHandler<HTMLButtonElement>;
+  storyControlLimitMessage?: string;
   onConfirmation?: () => void;
   assets: AssetRef[];
   onApplyGuiImport: (nextLayout: UISkinLayout, nextAssets: AssetRef[]) => void;
@@ -400,7 +402,10 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
           onClick={() => { setResetPending(false); onPage(id); }}>{pageLabels[id]}</button>)}
       </nav>
       <button type="button" data-testid="renpy-player-layout-entry" onClick={onOtherPages}>剧情与快捷栏布局</button>
-      {onConfirmation && <button type="button" data-testid="renpy-confirmation-layout-entry" onClick={onConfirmation}>确认提示</button>}
+      {onAddStoryControl && <button data-help-key="layout.storyControl.add" type="button" disabled={Boolean(storyControlLimitMessage)}
+        onClick={onAddStoryControl}>添加自定义控件</button>}
+      {onAddStoryControl && storyControlLimitMessage && <small role="status">{storyControlLimitMessage}</small>}
+      {onConfirmation && <button data-help-key="layout.confirmation.open" type="button" data-testid="renpy-confirmation-layout-entry" onClick={onConfirmation}>确认提示</button>}
       <RenpyGuiImportWorkbench layout={draft} existingAssets={assets} onApply={onApplyGuiImport} />
       <details className="renpy-personal-component-library">
         <summary>个人组件库</summary>
@@ -415,7 +420,7 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
             <legend>{component.label}</legend>
             {(["x", "y", "width", "height"] as const).map((field) => (
               <label key={field}>{field}
-                <NumberInput type="number" min={field === "x" || field === "y" ? 0 : 2} max={100}
+                <NumberInput data-help-key="layout.renpy.controlRect" type="number" min={field === "x" || field === "y" ? 0 : 2} max={100}
                   value={component.rect?.[field] ?? 0}
                   onChange={(event) => updateProjectComponentRect(component.component_id, field, Number(event.currentTarget.value))} />
               </label>
@@ -426,7 +431,7 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
       <details className="renpy-shared-typography">
         <summary>共享字体与导航</summary>
       <label>全局界面字体
-        <RichSelect ariaLabel="Ren'Py（进阶）全局界面字体" value={draft.tokens.fontAssetId ?? ""}
+        <RichSelect helpKey="layout.renpy.interfaceFont" ariaLabel="Ren'Py（进阶）全局界面字体" value={draft.tokens.fontAssetId ?? ""}
           onChange={updateInterfaceFont} options={[
             { value: "", label: "主题默认 / 系统字体回退" },
             ...assets.filter((asset) => asset.asset_type === "font").map((asset) => ({
@@ -471,7 +476,7 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
       </details>
       {page !== "title" && <details className="renpy-menu-frame-fields" data-testid="renpy-menu-frame-shared">
         <summary>共享菜单框架</summary>
-        <p>{design.width}×{design.height} 逻辑画面；标题、内容和返回统一缩放，页面可单独覆盖。</p>
+        <p>{design.width}×{design.height} 逻辑画面，页面可单独覆盖。</p>
         {RENPY_MENU_FRAME_PROPERTIES.map(([key, label]) => field("shared", key, `共享菜单${label}`))}
       </details>}
       <details className="renpy-shared-save-grid">
@@ -492,7 +497,7 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
             aria-pressed={!titleRuntimePreview} onClick={() => setTitleRuntimePreview(false)}>
             布局编辑
           </button>
-          <button type="button" data-testid="renpy-title-runtime-preview-toggle"
+          <button data-help-key="layout.preview.runtime" type="button" data-testid="renpy-title-runtime-preview-toggle"
             aria-pressed={titleRuntimePreview} onClick={() => setTitleRuntimePreview(true)}>
             实际 Runtime
           </button>
@@ -561,7 +566,7 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
             || ["menu_button", "main_menu_exit_button", "main_menu_custom_button"].includes(selectedRegion.component_type)) &&
             <section className="renpy-property" aria-label="菜单文字">
               <label>菜单按钮文字
-                <input type="text" aria-label="菜单按钮文字" maxLength={160}
+                <input data-help-key="layout.renpy.navigationLabel" type="text" aria-label="菜单按钮文字" maxLength={160}
                   disabled={selectedRegion.locked} value={selectedRegion.label ?? ""}
                   onChange={event => {
                     const next = structuredClone(draft);
@@ -585,7 +590,7 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
               ["height", "区域高度"],
             ] as const).map(([fieldName, label]) => (
               <label key={fieldName}>{label}
-                <NumberInput type="number" min={fieldName === "x" || fieldName === "y" ? 0 : 2}
+                <NumberInput data-help-key="layout.renpy.controlRect" type="number" min={fieldName === "x" || fieldName === "y" ? 0 : 2}
                   max={100} step={0.5} disabled={selectedRegion.locked}
                   aria-label={label} value={selectedRegion.rect![fieldName]}
                   onChange={(event) => {
@@ -651,7 +656,7 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
                 <output data-testid={`renpy-page-style-${property.key}-source`}>
                   {value === undefined ? "主题继承" : "覆盖"}
                 </output>
-                {value !== undefined && <button type="button" disabled={selectedRegion.locked}
+                {value !== undefined && <button data-help-key="layout.restoreProperty" type="button" disabled={selectedRegion.locked}
                   onClick={() => updateRegionStyle(property.key)}>
                   恢复主题继承
                 </button>}
@@ -668,8 +673,8 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
             {overridden ? "覆盖" : "继承"}</output></div>
           {overridden ? <>
             {field(page, key, `${pageLabel}导航${label}`)}
-            <button type="button" onClick={() => update(page, key)}>{key === "fontSize" ? "恢复继承" : `恢复${label}继承`}</button>
-          </> : <button type="button" onClick={() => update(page, key,
+            <button data-help-key="layout.renpy.inheritPage" type="button" onClick={() => update(page, key)}>{key === "fontSize" ? "恢复继承" : `恢复${label}继承`}</button>
+          </> : <button data-help-key="layout.renpy.overridePage" type="button" onClick={() => update(page, key,
             draft.renpy?.shared?.[key] ?? RENPY_GUI_DEFAULTS[key])}>覆盖{pageLabel}{label}</button>}
         </div>;
       })}</details>
@@ -682,10 +687,10 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
               {overridden ? "覆盖" : "继承"}</output></div>
             {overridden ? <>
               {field(page, key, `${pageLabel}菜单${label}`)}
-              <button type="button" onClick={() => update(page, key)}>{`恢复${label}继承`}</button>
+              <button data-help-key="layout.renpy.inheritPage" type="button" onClick={() => update(page, key)}>{`恢复${label}继承`}</button>
             </> : <>
               <output aria-label={`${label}继承值`}>{draft.renpy?.shared?.[key] ?? RENPY_GUI_DEFAULTS[key]}</output>
-              <button type="button" onClick={() => update(page, key,
+              <button data-help-key="layout.renpy.overridePage" type="button" onClick={() => update(page, key,
                 draft.renpy?.shared?.[key] ?? RENPY_GUI_DEFAULTS[key])}>{`覆盖${pageLabel}${label}`}</button>
             </>}
           </div>;
@@ -705,8 +710,8 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
             {!overridden && <output aria-label={`${label}继承值`}>{inheritedGrid[key]}</output>}
             {overridden ? <>
               {field(page, key, inputName)}
-              <button type="button" onClick={() => update(page, key)}>{restoreName}</button>
-            </> : <button type="button" onClick={() => update(page, key,
+              <button data-help-key="layout.renpy.inheritPage" type="button" onClick={() => update(page, key)}>{restoreName}</button>
+            </> : <button data-help-key="layout.renpy.overridePage" type="button" onClick={() => update(page, key,
               inheritedGrid[key])}>{overrideName}</button>}
           </div>;
         })}
@@ -714,7 +719,7 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
       <details><summary>按钮角色与状态 · 批量样式</summary>
         <RenpyButtonRoleEditor draft={draft} page={page} onChange={onChange} />
       </details>
-      <button type="button" onClick={() => setResetPending(true)}>重置当前页布局</button>
+      <button data-help-key="layout.renpy.resetPage" type="button" onClick={() => setResetPending(true)}>重置当前页布局</button>
       {page === "help" && helpPanel && <section className="renpy-property">
         <h4>帮助内容样式</h4>
         {(["color", "backgroundColor"] as const).map((key) => {
@@ -725,7 +730,7 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
             <label>{label}<input aria-label={`帮助${label}`} type="color"
               value={typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : key === "color" ? "#ffffff" : "#111111"}
               onChange={(event) => updateHelpPanelStyle(key, event.currentTarget.value)} /></label>
-            {value && <button type="button" onClick={() => updateHelpPanelStyle(key)}>恢复主题继承</button>}
+            {value && <button data-help-key="layout.restoreProperty" type="button" onClick={() => updateHelpPanelStyle(key)}>恢复主题继承</button>}
           </div>;
         })}
       </section>}

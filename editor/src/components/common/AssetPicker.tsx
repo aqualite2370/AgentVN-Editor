@@ -236,6 +236,7 @@ export function AssetPicker({
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
         closePopover(true);
       }
     }
@@ -327,7 +328,7 @@ export function AssetPicker({
           ref={triggerRef}
           type="button"
           className={`asset-picker-selected asset-picker-selected-button asset-picker-trigger${popoverOpen ? " is-open" : ""}`}
-          data-help-key={`${helpKey}.openPicker`}
+          data-help-key={helpKey}
           aria-haspopup="dialog"
           aria-expanded={popoverOpen}
           disabled={disabled}
@@ -351,7 +352,6 @@ export function AssetPicker({
             type="button"
             className={assetTypeMatchesExpected(activeType, assetType) ? "is-active" : ""}
             data-glass-selected={assetTypeMatchesExpected(activeType, assetType)}
-            data-help-key={`${helpKey}.type`}
             data-asset-type={assetType}
             role="tab"
             aria-selected={assetTypeMatchesExpected(activeType, assetType)}
@@ -372,7 +372,7 @@ export function AssetPicker({
         <input
           value={query}
           placeholder={`搜索${activeLabel}素材、文件名、角色名或备注`}
-          data-help-key={`${helpKey}.search`}
+          data-help-key="assetPicker.search"
           disabled={disabled}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -412,7 +412,6 @@ export function AssetPicker({
               <button
                 type="button"
                 className="asset-picker-card-main"
-                data-help-key={`${helpKey}.select`}
                 data-asset-id={asset.asset_id}
                 data-asset-type={asset.asset_type}
                 aria-pressed={selected}
@@ -439,7 +438,7 @@ export function AssetPicker({
           <div className="asset-picker-empty">
             <strong>{emptyLabel ?? `暂无可选${activeLabel}`}</strong>
             <span>{assetCategoryHint(activeType)} 可以先到素材库导入或修改素材类型，再回到这里选择。</span>
-            <button type="button" disabled={disabled} data-help-key={`${helpKey}.emptyOpenLibrary`} onClick={() => openLibrary("打开素材库", "导入对应类型素材后，再回到当前编辑器选择。")}>
+            <button type="button" disabled={disabled} data-help-key="assetPicker.openLibrary" onClick={() => openLibrary("打开素材库", "导入对应类型素材后，再回到当前编辑器选择。")}>
               <FolderOpen size={14} /> 去素材库
             </button>
           </div>
@@ -492,7 +491,7 @@ export function AssetPicker({
     <div className="asset-picker-heading">
       <span className="asset-picker-heading-copy">
         <span className="asset-picker-label-text">
-          {label} <FieldHelp field={field} />
+          {label} <FieldHelp field={field} helpKey={helpKey} />
         </span>
         {guidance && <small className="asset-picker-guidance" data-testid="asset-slot-guidance">推荐 {guidance.recommended}</small>}
       </span>
@@ -522,7 +521,7 @@ export function AssetPicker({
         <button
           type="button"
           disabled={disabled || !value}
-          data-help-key={`${helpKey}.clear`}
+          data-help-key="assetPicker.clear"
           aria-label={`清空${label}`}
           title="清空当前素材"
           onClick={() => onChange("")}
@@ -532,7 +531,7 @@ export function AssetPicker({
         <button
           type="button"
           disabled={disabled}
-          data-help-key={`${helpKey}.openLibrary`}
+          data-help-key="assetPicker.openLibrary"
           title="打开素材库导入素材"
           onClick={() => openLibrary("打开素材库", "先导入或整理素材，再回到这里选择。")}
         >

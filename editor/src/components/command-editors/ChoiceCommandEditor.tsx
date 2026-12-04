@@ -202,7 +202,7 @@ export function ChoiceCommandEditor({
               删除
             </button>
             <details className="choice-condition-panel">
-              <summary>显示条件 {choice.conditions.length > 0 ? `(${choice.conditions.length})` : ""}</summary>
+              <summary data-help-key="command.choice.visibilityConditions">显示条件 {choice.conditions.length > 0 ? `(${choice.conditions.length})` : ""}</summary>
               <div className="choice-condition-list">
                 {choice.conditions.map((condition, conditionIndex) => (
                   <section className="choice-condition-item" key={`${choice.choice_id}-${conditionIndex}`}>

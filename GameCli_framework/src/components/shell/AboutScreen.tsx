@@ -1,7 +1,6 @@
 import { useRuntimeStore } from "../../store/runtimeStore";
 import { useUILayoutStyle } from "../../uiSkin/uiSkinRuntime";
 import { UILayoutOpacitySurface } from "../../uiSkin/UILayoutOpacitySurface";
-import { ScreenBackButton } from "./ScreenBackButton";
 import { RenpyMenuFrame } from "./RenpyMenuFrame";
 
 function textOrFallback(value: string | undefined, fallback: string): string {
@@ -21,9 +20,6 @@ export function AboutScreen() {
 
   return (
     <RenpyMenuFrame activeScreen="about" className="screen-panel about-screen-shell" aria-label={title} data-testid="about-screen" data-runtime-screen="about" data-presentation-mode={presentationMode}>
-      <header>
-        <ScreenBackButton label="返回主菜单" testId="back-to-main-menu" onClick={() => useRuntimeStore.getState().closeMenu()} />
-      </header>
       <UILayoutOpacitySurface as="section" className="about-card ui-layouted" style={aboutLayout.style} presentationComponent={aboutLayout.component}>
         <div className="about-card-content">
           <h2 className="about-page-title">{title}</h2>

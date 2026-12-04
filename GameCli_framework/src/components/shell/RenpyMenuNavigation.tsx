@@ -58,38 +58,37 @@ export function RenpyMenuNavigation({ activeScreen, presentedScreen = activeScre
   };
 
   return (
-    <>
-    <PresentedControl layout={skin} component={navigationLayout.component}
-      assetUrls={currentGame?.assetUrls} applyBaseStyle={false}>
-    <nav className="renpy-menu-navigation" aria-label="进阶页面导航" data-testid="renpy-menu-navigation"
-      style={navigationStyle}>
-      {actions
-        .filter((action) => action.screen !== "gallery" || Boolean(currentGame?.gallery.length))
-        .map((action) => (
-          <RenpyNavigationButton
-            key={action.screen}
-            action={action}
-            page={page}
-            buttonStateStyle={buttonStateStyle}
+    <nav className="renpy-menu-navigation" aria-label="进阶页面导航" data-testid="renpy-menu-navigation">
+      <PresentedControl layout={skin} component={navigationLayout.component}
+        assetUrls={currentGame?.assetUrls} applyBaseStyle={false}>
+        <div className="renpy-menu-navigation-list" style={navigationStyle}>
+          {actions
+            .filter((action) => action.screen !== "gallery" || Boolean(currentGame?.gallery.length))
+            .map((action) => (
+              <RenpyNavigationButton
+                key={action.screen}
+                action={action}
+                page={page}
+                buttonStateStyle={buttonStateStyle}
+                usesNineSlice={usesNineSlice}
+                aria-current={activeScreen === action.screen ? "page" : undefined}
+                disabled={disabled}
+                onClick={navigate[action.screen]}
+              />
+            ))}
+          <RenpyNavigationButton action={{ screen: activeScreen, label: "退出", testId: "renpy-menu-exit" }}
+            page={page} buttonStateStyle={buttonStateStyle}
             usesNineSlice={usesNineSlice}
-            aria-current={activeScreen === action.screen ? "page" : undefined}
-            disabled={disabled}
-            onClick={navigate[action.screen]}
-          />
-        ))}
-      <RenpyNavigationButton action={{ screen: activeScreen, label: "退出", testId: "renpy-menu-exit" }}
-        page={page} buttonStateStyle={buttonStateStyle}
-        usesNineSlice={usesNineSlice}
-        disabled={launchTransition !== "idle"} onClick={openExitConfirmation} />
+            disabled={launchTransition !== "idle"} onClick={openExitConfirmation} />
+        </div>
+      </PresentedControl>
+      <div className="renpy-menu-navigation-footer">
+        <RenpyNavigationButton action={{ screen: activeScreen, label: "返回", testId: "renpy-menu-return" }}
+          page={page} buttonStateStyle={buttonStateStyle}
+          usesNineSlice={usesNineSlice}
+          disabled={launchTransition !== "idle"} onClick={closeMenu} />
+      </div>
     </nav>
-    </PresentedControl>
-    <div className="renpy-menu-return" data-return-placement={presentedScreen === "settings" ? "bottom" : "top"}>
-      <RenpyNavigationButton action={{ screen: activeScreen, label: "返回", testId: "renpy-menu-return" }}
-        page={page} buttonStateStyle={buttonStateStyle}
-        usesNineSlice={usesNineSlice}
-        disabled={launchTransition !== "idle"} onClick={closeMenu} />
-    </div>
-    </>
   );
 }
 

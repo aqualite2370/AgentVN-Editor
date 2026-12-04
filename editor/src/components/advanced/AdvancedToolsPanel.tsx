@@ -1,4 +1,4 @@
-import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { Suspense, lazy, memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import type { GeneratedAssetRecord } from "../../providers/types";
 import { useProjectStore } from "../../store/projectStore";
 import type { AssetRef } from "../../types/assets";
@@ -99,9 +99,9 @@ function shouldKeepWarmTab(candidate: AdvancedToolsTab, activeTab: AdvancedTools
   );
 }
 
-function mountedTabsForSettledTab(nextTab: AdvancedToolsTab): Set<AdvancedToolsTab> {
+function mountedTabsForSettledTab(nextTab: AdvancedToolsTab, mounted: Set<AdvancedToolsTab>): Set<AdvancedToolsTab> {
   const next = new Set<AdvancedToolsTab>([nextTab]);
-  if (nextTab !== "layout") next.add("layout");
+  if (mounted.has("layout")) next.add("layout");
   return next;
 }
 
@@ -114,6 +114,7 @@ function AdvancedTabLoading({ tab }: { tab: AdvancedToolsTab }) {
 }
 
 function useAdvancedTabTransition(
+  entrySettled: boolean,
   onLayoutModeChange?: (isLayoutMode: boolean, options?: AdvancedLayoutModeOptions) => number,
 ) {
   const [activeTab, setActiveTab] = useState<AdvancedToolsTab>("settings");
@@ -123,7 +124,7 @@ function useAdvancedTabTransition(
   const [transitionPhase, setTransitionPhase] = useState<TabTransitionPhase>("idle");
   const [viewportHeight, setViewportHeight] = useState<number>();
   const [mountedTabs, setMountedTabs] = useState<Set<AdvancedToolsTab>>(
-    () => new Set(["settings", "layout"]),
+    () => new Set(["settings"]),
   );
   const [layerStartOpacities, setLayerStartOpacities] = useState<Partial<Record<AdvancedToolsTab, number>>>({});
   const [loadError, setLoadError] = useState<{ tab: AdvancedToolsTab; message: string }>();
@@ -154,7 +155,7 @@ function useAdvancedTabTransition(
     setEnteringTab(undefined);
     setPresentedTabs(new Set([nextTab]));
     setTransitionPhase("idle");
-    setMountedTabs(mountedTabsForSettledTab(nextTab));
+    setMountedTabs(current => mountedTabsForSettledTab(nextTab, current));
     if (!isWideModeTab(nextTab)) {
       window.requestAnimationFrame(() => {
         if (token === transitionTokenRef.current) measureActiveHeight();
@@ -185,6 +186,20 @@ function useAdvancedTabTransition(
       return next;
     });
   }
+
+  const layoutMounted = mountedTabs.has("layout");
+  useEffect(() => {
+    if (!entrySettled || layoutMounted || transitionPhase !== "idle") return;
+    // Keep the designer warm for later navigation, outside the entry animation.
+    // Explicit navigation still mounts it immediately via requestTabSwitch.
+    const warm = () => startTransition(() => ensureMountedTab("layout"));
+    if (typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(warm);
+      return () => window.cancelIdleCallback(handle);
+    }
+    const handle = window.setTimeout(warm, 0);
+    return () => window.clearTimeout(handle);
+  }, [entrySettled, layoutMounted, transitionPhase]);
 
   async function waitForAdvancedTabReady(token: number, targetTab: AdvancedToolsTab): Promise<boolean> {
     const deadline = performance.now() + 30_000;
@@ -428,7 +443,7 @@ function useAdvancedTabTransition(
   };
 }
 
-export function AdvancedToolsPanel({ request, onLayoutModeChange }: { request?: AdvancedToolsRequest; onLayoutModeChange?: (isLayoutMode: boolean, options?: AdvancedLayoutModeOptions) => number }) {
+export function AdvancedToolsPanel({ request, onLayoutModeChange, entrySettled = true }: { request?: AdvancedToolsRequest; onLayoutModeChange?: (isLayoutMode: boolean, options?: AdvancedLayoutModeOptions) => number; entrySettled?: boolean }) {
   const [notice, setNotice] = useState<AdvancedToolsRequest | undefined>();
   const runtimeLayoutSessionRef = useRef<RuntimeLayoutDesignerSession>({});
   const projectId = useProjectStore((state) => state.projectId);
@@ -452,7 +467,7 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange }: { request?: 
     contentRefFor,
     requestTabSwitch,
     measureActiveHeight,
-  } = useAdvancedTabTransition(onLayoutModeChange);
+  } = useAdvancedTabTransition(entrySettled, onLayoutModeChange);
   const visibleTabs = visibleAdvancedTabs;
 
   useEffect(() => {
@@ -601,6 +616,17 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange }: { request?: 
     setAssetManifest(currentManifest.map((asset) => updatesById.get(asset.asset_id) ?? asset));
   }, [projectId, setAssetManifest]);
 
+  const renameLibraryAsset = useCallback((assetId: string, name: string) => {
+    const current = useProjectStore.getState();
+    if (current.projectId !== projectId) return false;
+    const asset = current.assetManifest.find((item) => item.asset_id === assetId);
+    if (!asset) return false;
+    if (asset.metadata.display_name !== name) {
+      updateLibraryAssets([{ ...asset, metadata: { ...asset.metadata, display_name: name } }]);
+    }
+    return true;
+  }, [projectId, updateLibraryAssets]);
+
   const deleteLibraryAssets = useCallback((assetIds: string[]) => {
     if (assetIds.length === 0) return;
     const deletedIds = new Set(assetIds);
@@ -619,7 +645,8 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange }: { request?: 
 
   function renderTabContent(activeTab: AdvancedToolsTab, interactive: boolean) {
     if (activeTab === "settings") return <ProjectSettingsPanel />;
-    if (activeTab === "layout") return <RuntimeLayoutDesigner sessionRef={runtimeLayoutSessionRef} />;
+    if (activeTab === "layout") return <RuntimeLayoutDesigner sessionRef={runtimeLayoutSessionRef}
+      storySelection={request?.tab === "layout" && request.storyControlId ? request : undefined} />;
     if (activeTab === "theme") return <RuntimeThemeDesigner />;
     if (activeTab === "assets") {
       return (
@@ -639,6 +666,7 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange }: { request?: 
           onAssetLibraryChange={setAssetLibrary}
           onImportMany={importAssetsToLibrary}
           onUpdateMany={updateLibraryAssets}
+          onRename={renameLibraryAsset}
           onDeleteMany={deleteLibraryAssets}
         />
       );
@@ -710,7 +738,7 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange }: { request?: 
         </div>}
         {loadError && <div className="advanced-tab-load-error" role="alert">
           <span>{tabLabels[loadError.tab]}：{loadError.message}</span>
-          <button type="button" onClick={() => void requestTabSwitch(loadError.tab)}>重试载入</button>
+          <button data-help-key="advanced.retryWorkspace" type="button" onClick={() => void requestTabSwitch(loadError.tab)}>重试载入</button>
         </div>}
         {[...mountedTabs].map((item) => {
           const isActive = item === activeTab;

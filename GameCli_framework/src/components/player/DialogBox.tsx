@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { DialogState } from "../../types/settings";
 import { isTextRead } from "../../engine/readProgress";
 import { useRuntimeStore } from "../../store/runtimeStore";
@@ -14,7 +14,7 @@ import {
   useDialogueModeLayoutStyle,
   useRenpyButtonRoleStyle,
   useRuntimeUILayout,
-  useUILayoutFrameSize,
+  useUILayoutFrameSize, useUILayoutFormFactor,
   useUILayoutSafeBounds,
   useUILayoutStyle,
 } from "../../uiSkin/uiSkinRuntime";
@@ -80,6 +80,108 @@ interface DialogTextMeasurement {
 interface DialogTextMeasureBounds {
   width: number;
   height: number;
+}
+
+const MOBILE_READING_TOP_DELTA = "--mobile-reading-top-delta";
+const MOBILE_READING_EXTRA_DOWN = "--mobile-reading-extra-down";
+const MOBILE_READING_SPEAKER_LIFT = "--mobile-reading-speaker-lift";
+
+function resetMobileReadingGeometry(element: HTMLElement) {
+  element.style.removeProperty(MOBILE_READING_TOP_DELTA);
+  element.style.removeProperty(MOBILE_READING_EXTRA_DOWN);
+  const speaker = element.closest(".dialog-box")?.querySelector<HTMLElement>(".speaker");
+  speaker?.style.removeProperty(MOBILE_READING_SPEAKER_LIFT);
+  return speaker;
+}
+
+function optimizeMobileReadingRow(
+  element: HTMLParagraphElement,
+  targetFontSize: number,
+  safeTopPercent: number, safeBottomPercent: number,
+) {
+  const speaker = resetMobileReadingGeometry(element);
+  const panel = element.closest<HTMLElement>(".dialog-box");
+  const frame = panel?.closest<HTMLElement>(".runtime-layout-frame");
+  const body = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  const font = parseFloat(style.fontSize);
+  const line = parseFloat(style.lineHeight);
+  const cssHeight = parseFloat(style.height);
+  if (!panel || !frame || !targetFontSize || !font || !line || !cssHeight || !body.height) return;
+  const scaleY = body.height / cssHeight;
+  const verticalInsets = [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth]
+    .reduce((sum, inset) => sum + (parseFloat(inset) || 0), 0);
+  const growth = Math.ceil(line / font * targetFontSize + verticalInsets) - Math.floor(cssHeight);
+  if (growth <= 0) return;
+  const frameRect = frame.getBoundingClientRect();
+  const safeTop = frameRect.top + frameRect.height * safeTopPercent / 100;
+  const proposedTop = body.top - growth * scaleY;
+  const obstacles = [...panel.querySelectorAll<HTMLElement>('.speaker, .dialog-portrait, .continue-indicator'),
+    ...frame.querySelectorAll<HTMLElement>('.renpy-quick-bar, .quick-menu-toggle')]
+    .filter(node => getComputedStyle(node).visibility !== 'hidden')
+    .map(node => ({ node, rect: node.getBoundingClientRect() }))
+    .filter(({ rect }) => rect.height > 0 && rect.width > 0);
+  const horizontal = (rect: DOMRect, other: DOMRect) => rect.right > other.left && rect.left < other.right;
+  let ceiling = safeTop;
+  for (const { node, rect } of obstacles) {
+    if (node === speaker || !horizontal(rect, body) || rect.bottom <= proposedTop || rect.top >= body.top) continue;
+    ceiling = Math.max(ceiling, rect.bottom + 1);
+  }
+  const nameRect = obstacles.find(({node}) => node === speaker)?.rect;
+  if (speaker && nameRect && horizontal(nameRect, body) && nameRect.top < body.top && nameRect.bottom > proposedTop) {
+    const destination = Math.max(ceiling, proposedTop);
+    const lift = Math.ceil((nameRect.bottom - destination) / scaleY);
+    const liftedTop = nameRect.top - lift * scaleY;
+    const sweptCollision = obstacles.some(({node, rect}) => node !== speaker && horizontal(rect, nameRect)
+      && rect.bottom > liftedTop && rect.top < nameRect.top);
+    if (lift > 0 && liftedTop >= safeTop && !sweptCollision) {
+      speaker.style.setProperty(MOBILE_READING_SPEAKER_LIFT, `${lift}px`);
+    } else {
+      ceiling = Math.max(ceiling, nameRect.bottom);
+    }
+  }
+  const topClearance = Math.max(0, Math.ceil((ceiling - body.top) / scaleY));
+  const availableGrowth = Math.max(0, Math.floor((body.top - ceiling) / scaleY));
+  const appliedGrowth = Math.min(growth, availableGrowth);
+  if (appliedGrowth > 0 || topClearance > 0)
+    element.style.setProperty(MOBILE_READING_TOP_DELTA, `${appliedGrowth - topClearance}px`);
+  const minimumLine = Math.ceil(line / font * Math.min(targetFontSize, DIALOG_TEXT_MIN_AUTO_FONT_SIZE_PX) + verticalInsets);
+  if (cssHeight + appliedGrowth - topClearance < minimumLine) {
+    let floor = frameRect.top + frameRect.height * safeBottomPercent / 100;
+    for (const { rect } of obstacles) {
+      if (horizontal(rect, body) && rect.top >= body.bottom) floor = Math.min(floor, rect.top - 1);
+    }
+    const availableDown = Math.max(0, Math.floor((floor - body.bottom) / scaleY));
+    const down = Math.min(growth - appliedGrowth + topClearance, availableDown);
+    if (down > 0) element.style.setProperty(MOBILE_READING_EXTRA_DOWN, `${down}px`);
+    if (cssHeight + appliedGrowth - topClearance + down < minimumLine) {
+      speaker?.style.removeProperty(MOBILE_READING_SPEAKER_LIFT);
+      const safeBottom = frameRect.top + frameRect.height * safeBottomPercent / 100;
+      const occupied = obstacles.filter(({rect}) => horizontal(rect, body))
+        .map(({rect}) => ({ top: rect.top - 1, bottom: rect.bottom + 1 }))
+        .sort((a, b) => a.top - b.top);
+      const openings = [];
+      let cursor = safeTop;
+      for (const obstacle of occupied) {
+        if (obstacle.bottom <= cursor || obstacle.top >= safeBottom) continue;
+        if (obstacle.top > cursor) openings.push({top: cursor, bottom: obstacle.top});
+        cursor = Math.max(cursor, obstacle.bottom);
+      }
+      if (cursor < safeBottom) openings.push({top: cursor, bottom: safeBottom});
+      const need = Math.ceil(line / font * targetFontSize + verticalInsets);
+      const best = openings.flatMap(({top, bottom}) => {
+        const height = Math.min(need, Math.floor((bottom - top) / scaleY));
+        if (height < minimumLine) return [];
+        const finalTop = Math.max(top, Math.min(body.top, bottom - height * scaleY));
+        return [{height, finalTop, distance: Math.abs(finalTop - body.top)}];
+      }).sort((a,b) => b.height - a.height || a.distance - b.distance)[0];
+      if (best) {
+        const movedUp = (body.top - best.finalTop) / scaleY;
+        element.style.setProperty(MOBILE_READING_TOP_DELTA, `${movedUp}px`);
+        element.style.setProperty(MOBILE_READING_EXTRA_DOWN, `${best.height - cssHeight - movedUp}px`);
+      }
+    }
+  }
 }
 
 function createDialogTextMeasurer(
@@ -199,6 +301,7 @@ function measureDialogText(
   bounds?: DialogTextMeasureBounds,
   targetFontSize?: CSSProperties["fontSize"],
   preserveConfiguredSize = false,
+  visibleRowProbe = false,
 ): DialogTextMeasurement {
   const measurer = createDialogTextMeasurer(element, bounds, targetFontSize);
   if (!measurer) {
@@ -213,8 +316,9 @@ function measureDialogText(
   const configuredFontSize = measurer.baseFontSize;
   const minimumFontSize = Math.min(configuredFontSize, DIALOG_TEXT_MIN_AUTO_FONT_SIZE_PX);
   // On Android only a panel too small for a single line can limit the font.
-  // Use the same one-em probe for every line, independently of its content.
-  const fitProbe = preserveConfiguredSize ? "\u3000" : text;
+  const fitProbe = preserveConfiguredSize
+    ? visibleRowProbe ? (Array.from(text).find(character => /\S/u.test(character)) ?? "M") : "\u3000"
+    : text;
   let fontSize = configuredFontSize;
   let fontMode: DialogFontMode = "configured";
   if (!measurer.fits(fitProbe, configuredFontSize)) {
@@ -347,9 +451,10 @@ function preventDialogTextIndicatorOverlap(
 
 interface DialogBoxProps {
   onStoryInteraction?: () => void;
+  readerInput?: Ref<() => void>;
 }
 
-export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
+export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
   const dialog = useRuntimeStore((state) => state.engineState.dialog);
   const dialogPageIndex = useRuntimeStore((state) => state.engineState.dialogPageIndex);
   const setDialogPagePosition = useRuntimeStore((state) => state.setDialogPagePosition);
@@ -378,9 +483,7 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
   const layout = useUILayoutStyle("player", "dialog_panel");
   const speakerLayout = useUILayoutStyle("player", "speaker_label");
   const textLayout = useUILayoutStyle("player", "dialog_text");
-  // Android paginates at the reading size so consecutive lines with the same
-  // authored style and player preferences keep the same size as text varies.
-  const preserveConfiguredSize = textLayout.textScale.platform === "android";
+  const handheldReading = useUILayoutFormFactor() === "handheld";
   const continueLayout = useUILayoutStyle("player", "continue_indicator");
   const runtimeUILayout = useRuntimeUILayout();
   const frameSize = useUILayoutFrameSize();
@@ -437,9 +540,28 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
   const mobileDialogFontCap = typeof window !== "undefined" && (window.innerWidth <= 600 || window.innerHeight <= 520)
     ? Math.max(DIALOG_TEXT_MIN_AUTO_FONT_SIZE_PX, Math.min(20, window.innerWidth * 0.052))
     : undefined;
+  const usesSharedBodySize = !isNvlPresentation && !isBubblePresentation && !isCenteredNarration;
+  const autoOptimizeReadingRow = usesSharedBodySize && handheldReading
+    && runtimeUILayout.mobileReading?.autoOptimize === true && Boolean(textLayout.component);
+  const manualMobileSize = usesSharedBodySize && handheldReading && runtimeUILayout.mobileReading?.autoOptimize !== true
+    ? runtimeUILayout.mobileReading?.fontSize : undefined;
+  const useVisibleRowProbe = autoOptimizeReadingRow || manualMobileSize !== undefined;
+  // Android and explicit mobile reading settings paginate at the requested
+  // size when at least one line fits.
+  const preserveConfiguredSize = textLayout.textScale.platform === "android" || useVisibleRowProbe;
+  const authoredBodySize = manualMobileSize ?? dialogTextFontSize ?? textLayout.component?.style?.fontSize
+    ?? 22 * (runtimeUILayout.tokens.fontScale ?? 1);
+  // Plain dialogue and inline narration follow the contained game canvas.
+  // Keep a readable floor on small frames without a platform-specific cap
+  // that collapses different authored sizes into the same size.
+  const scaledBodySize = Math.max(Math.min(authoredBodySize, DIALOG_TEXT_MIN_AUTO_FONT_SIZE_PX),
+    authoredBodySize * frameSize.width / 1280);
+  const roundedBodySize = Math.round(scaledBodySize * 100) / 100;
   // Scale the authored target before fitting, not the fitted inline result:
   // the latter would either defeat the preference or overflow a measured page.
-  const baseDialogTextFontSize: CSSProperties["fontSize"] | undefined = dialogTextFontSize
+  const baseDialogTextFontSize: CSSProperties["fontSize"] | undefined = usesSharedBodySize
+    ? `${roundedBodySize}px`
+    : dialogTextFontSize
     ? `${Math.min(Math.round(dialogTextFontSize * textLayout.textScale.dialogFontScale), mobileDialogFontCap ?? Number.POSITIVE_INFINITY)}px`
     : !isCenteredNarration && dialogueModeLayout.textStyle.fontSize
       ? dialogueModeLayout.textStyle.fontSize
@@ -691,9 +813,14 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
       : textRef.current;
     if (!text || !textElement) return;
     let animationFrame = 0;
+    let active = true;
     const measure = () => {
       if (!isNvlPresentation && configuredDialogTextFontSize === undefined) {
         applyConfiguredFontSize(textElement, configuredDialogTextFontSize);
+      }
+      if (autoOptimizeReadingRow && textElement instanceof HTMLParagraphElement) {
+        applyConfiguredFontSize(textElement, configuredDialogTextFontSize);
+        optimizeMobileReadingRow(textElement, roundedBodySize * settings.fontScale, safeBounds.y, safeBounds.y + safeBounds.height);
       }
       const pageElement = nvlPageRef.current;
       const bubbleElement = isBubblePresentation ? ref.current : null;
@@ -747,21 +874,24 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
         : runtimeUILayout.layout_type === "renpy" && !isCenteredNarration
         ? {
             width: textElement.clientWidth,
-            height: Math.min(textElement.clientHeight || renpyDialogTextMaxHeight, renpyDialogTextMaxHeight),
+            height: autoOptimizeReadingRow ? textElement.clientHeight
+              : Math.min(textElement.clientHeight || renpyDialogTextMaxHeight, renpyDialogTextMaxHeight),
           }
-        : undefined;
+        : autoOptimizeReadingRow ? { width: textElement.clientWidth, height: textElement.clientHeight } : undefined;
       const measurement = measureDialogText(text, textElement, bounds,
-        isNvlPresentation ? undefined : configuredDialogTextFontSize, preserveConfiguredSize);
+        isNvlPresentation ? undefined : configuredDialogTextFontSize, preserveConfiguredSize, useVisibleRowProbe);
+      const current = useRuntimeStore.getState().engineState;
+      if (current.dialog !== dialog) return;
+      const nextIndex = isNvlPresentation || isBubblePresentation
+        ? Math.min(current.dialogPageIndex, Math.max(0, measurement.pages.length - 1))
+        : useRuntimeStore.getState().resolveDialogReadingPage(measurement.pages, settings.fontScale, settings.lineSpacing);
       const previousPages = measuredDialogPagesRef.current;
       const pagesChanged = previousPages.length !== measurement.pages.length
         || previousPages.some((page, index) => page !== measurement.pages[index]);
       if (pagesChanged) {
         measuredDialogPagesRef.current = measurement.pages;
         setDialogPages(measurement.pages);
-        setDialogPagePosition(
-          Math.min(dialogPageIndex, Math.max(0, measurement.pages.length - 1)),
-          measurement.pages.length,
-        );
+        setDialogPagePosition(nextIndex, measurement.pages.length);
         // Late font/layout measurement can refine page boundaries after a menu
         // return. Preserve the engine's completed line instead of resetting only
         // the local done flag (the unchanged typewriter key may not emit again).
@@ -785,6 +915,7 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
       }
     };
     const scheduleMeasure = () => {
+      if (!active) return;
       window.cancelAnimationFrame(animationFrame);
       animationFrame = window.requestAnimationFrame(measure);
     };
@@ -796,15 +927,19 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
     window.addEventListener("resize", scheduleMeasure);
     void document.fonts?.ready.then(scheduleMeasure);
     return () => {
+      active = false;
       window.cancelAnimationFrame(animationFrame);
       resizeObserver?.disconnect();
       window.removeEventListener("resize", scheduleMeasure);
+      if (autoOptimizeReadingRow) resetMobileReadingGeometry(textElement);
     };
   }, [configuredDialogTextFontSize, dialog?.text, dialog?.text_key, dialogMeasureKey, dialogPageIndex,
     isNvlPresentation, isBubblePresentation, nvlPage, setDialogPagePosition, textLayout.component, dialogueModeLayoutKey,
     runtimeUILayout.layout_type, renpyDialogTextMaxHeight, nvlReadingMaxHeight, choices,
-    settings.fontScale, settings.lineSpacing, preserveConfiguredSize]);
+    settings.fontScale, settings.lineSpacing, preserveConfiguredSize, useVisibleRowProbe, autoOptimizeReadingRow,
+    roundedBodySize, safeBounds.y, safeBounds.height]);
 
+  useImperativeHandle(readerInput, () => activeDialog ? advanceReading : next);
   if (!activeDialog) return null;
 
   const progressGameId = currentGame?.install_id ?? currentGame?.game_id;
@@ -960,9 +1095,20 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
           : {}),
       }
       : undefined;
-  const safeDialogTextStyle = isCenteredNarration || isBubblePresentation
+  const anchoredDialogTextStyle = isCenteredNarration || isBubblePresentation
     ? dialogTextStyle
     : preventDialogTextIndicatorOverlap(dialogTextStyle, textLayout.rect, continueLayout.rect);
+  const safeDialogTextStyle = autoOptimizeReadingRow && anchoredDialogTextStyle
+    && typeof anchoredDialogTextStyle.top === "string" && typeof anchoredDialogTextStyle.height === "string"
+    ? {
+        ...anchoredDialogTextStyle,
+        top: `calc(${anchoredDialogTextStyle.top} - var(${MOBILE_READING_TOP_DELTA}, 0px))`,
+        height: `calc(${anchoredDialogTextStyle.height} + var(${MOBILE_READING_TOP_DELTA}, 0px) + var(${MOBILE_READING_EXTRA_DOWN}, 0px))`,
+        ...(runtimeUILayout.layout_type === 'renpy' ? {
+          maxHeight: `calc(${renpyDialogTextMaxHeight}px + var(${MOBILE_READING_TOP_DELTA}, 0px) + var(${MOBILE_READING_EXTRA_DOWN}, 0px))`,
+        } : {}),
+      }
+    : anchoredDialogTextStyle;
   const showSpeaker = !activeDialog.isNarration && Boolean(activeDialog.speaker);
 
   function stopPlayerAdvance(event: ReactPointerEvent<HTMLElement>) {
@@ -1032,9 +1178,12 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
       if (rippleTimerRef.current) window.clearTimeout(rippleTimerRef.current);
       rippleTimerRef.current = window.setTimeout(() => target.classList.remove("is-rippling"), 460);
     }
+    advanceReading();
+  }
+
+  function advanceReading() {
     if (isPaginated) {
       if (!isDialogPageDone) {
-        if (isTyping) next();
         setForceRevealPage(true);
         return;
       }
@@ -1147,10 +1296,12 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
       data-dialog-character-id={activeDialog.character_id ?? ""}
       data-dialog-bubble-anchor={isBubblePresentation ? bubblePlacement?.anchor ?? "pending" : undefined}
       data-dialog-bubble-tail={isBubblePresentation ? bubblePlacement?.tail ?? "pending" : undefined}
-      data-ui-text-scale={textLayout.textScale.dialogFontScale}
+      data-ui-text-scale={usesSharedBodySize ? frameSize.width / 1280 : textLayout.textScale.dialogFontScale}
       data-dialog-layout-mode="fixed"
       data-dialog-overflow={dialogPhysicallyOverflows ? "scroll" : "none"}
       data-dialog-font-mode={dialogFontMode}
+      data-dialog-font-target={useVisibleRowProbe ? roundedBodySize * settings.fontScale : undefined}
+      data-dialog-font-constraint={autoOptimizeReadingRow && dialogFontMode === "adaptive" ? "reading-region" : undefined}
       data-dialog-font-scale={dialogFontScale.toFixed(4)}
       data-centered-narration-ready={isCenteredNarration ? (centeredNarrationContentReady ? "true" : "false") : undefined}
       data-dialog-page={safePageIndex + 1}
@@ -1214,7 +1365,7 @@ export function DialogBox({ onStoryInteraction }: DialogBoxProps) {
         <span
           ref={speakerRef}
           className={`${childGeometryEnabled && speakerLayout.component ? "speaker ui-layouted has-layout-style" : "speaker"}`}
-          style={speakerStyle}
+          style={autoOptimizeReadingRow ? { ...speakerStyle, translate: `0 calc(-1 * var(${MOBILE_READING_SPEAKER_LIFT}, 0px))` } : speakerStyle}
           title={activeDialog.speaker}
         >
           {activeDialog.speaker}

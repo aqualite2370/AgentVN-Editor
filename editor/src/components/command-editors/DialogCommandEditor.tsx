@@ -92,7 +92,7 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
       <DialogPresentationControls command={command} onChange={patch => onChange({ ...command, ...patch })} />
       <label>角色编号 <FieldHelp field="character_id" /><input value={command.character_id} data-help-key="command.dialog.characterId" onChange={(e) => onChange({ ...command, character_id: e.target.value })} /></label>
       <label className="dialog-text-input">
-        <span>台词文本 <FieldHelp field="text" /></span>
+        <span>台词文本 <FieldHelp field="text" helpKey="command.dialog.text" /></span>
         <textarea
           value={command.text}
           data-help-key="command.dialog.text"
@@ -101,7 +101,7 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
         />
         <DialogTextLengthHint id={textLengthHintId} text={command.text} />
       </label>
-      <label>情绪 / 表情 <FieldHelp field="emotion" /><input value={command.emotion ?? ""} data-help-key="command.dialog.emotion" onChange={(e) => onChange({ ...command, emotion: e.target.value })} /></label>
+      <label>情绪 / 表情 <FieldHelp field="emotion" helpKey="command.dialog.emotion" /><input value={command.emotion ?? ""} data-help-key="command.dialog.emotion" onChange={(e) => onChange({ ...command, emotion: e.target.value })} /></label>
       <AssetPicker
         label="头像素材"
         field="portrait"
@@ -208,7 +208,7 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
           <button type="button" data-help-key="command.dialog.style.clearDefault" disabled={!characterId || !characterDefaultStyle} onClick={clearCharacterDefault}>
             清除角色默认
           </button>
-          <button type="button" data-help-key="command.dialog.style.manual" disabled={!characterId} onClick={applyTextStyleToCharacterDialogs}>
+          <button type="button" data-help-key="command.dialog.style.applyCharacter" disabled={!characterId} onClick={applyTextStyleToCharacterDialogs}>
             <Users size={15} />
             {"\u5e94\u7528\u6587\u5b57\u6837\u5f0f\u5230\u8be5\u89d2\u8272\u5168\u90e8\u5bf9\u767d"}
           </button>

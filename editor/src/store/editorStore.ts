@@ -1,7 +1,7 @@
 ﻿import { addEdge, applyEdgeChanges, applyNodeChanges, type Connection, type EdgeChange, type NodeChange, type Viewport } from "@xyflow/react";
-import { create } from "zustand";
+import { create, createStore, type StateCreator } from "zustand";
 import { nanoid } from "nanoid";
-import type { GenerationTraceEvent } from "../api/types";
+import type { GenerationTraceEvent, SceneMemoryOperation } from "../api/types";
 import type { DialogCommand, GameCommand, NarrationCommand } from "../types/commands";
 import type { MemoryMode } from "../types/memory";
 import type { EditorEdge, EditorNode, EditorNodeData, EditorProjectFile, RuntimeScript } from "../types/nodes";
@@ -28,6 +28,8 @@ const EDITOR_GRAPH_HISTORY_LIMIT = 50;
 type EditorGraphHistoryBatch = "node-drag" | "graph-delete";
 
 interface EditorGraphHistorySnapshot {
+  sceneGeneration?: string;
+  sceneMemory?: SceneMemoryOperation;
   nodes: EditorNode[];
   edges: EditorEdge[];
   viewport: Viewport;
@@ -125,8 +127,8 @@ interface EditorStoreActions {
   recordGraphHistory: () => void;
   beginGraphHistoryBatch: (batch: EditorGraphHistoryBatch) => void;
   endGraphHistoryBatch: (batch: EditorGraphHistoryBatch) => void;
-  undoGraphChange: () => boolean;
-  redoGraphChange: () => boolean;
+  undoGraphChange: (memoryRevision?: number) => boolean;
+  redoGraphChange: (memoryRevision?: number) => boolean;
   importProject: (project: EditorProjectFile) => void;
   importProjectAsRoute: (project: EditorProjectFile) => { nodes: number; edges: number; selectedNodeId?: string };
   resetGraph: () => void;
@@ -786,7 +788,9 @@ function logStoreNotice(notice: EditorNotice | undefined): void {
   });
 }
 
-export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
+type EditorStore = EditorStoreState & EditorStoreActions;
+
+const createEditorState = (draft: boolean): StateCreator<EditorStore> =>
   (set, get) => ({
       nodes: initialNodes,
       edges: initialEdges,
@@ -940,7 +944,9 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
             );
             connectedCount += 1;
           }
-          return connectedCount > 0 ? withGraphHistory(state, { edges: nextEdges, dirty: true }) : {};
+          return connectedCount > 0
+            ? (draft ? { edges: nextEdges, dirty: true } : withGraphHistory(state, { edges: nextEdges, dirty: true }))
+            : {};
         });
         return connectedCount;
       },
@@ -1155,15 +1161,18 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
           generatedAt: new Date().toISOString(),
           generatedFromNodeId: sourceNodeId,
         };
-        set((state) => withGraphHistory(state, {
+        set((state) => {
+          const patch = {
           nodes: [...state.nodes, node],
           edges: hasDefaultSuccessor
             ? state.edges
             : [...state.edges, { id: `edge_${nanoid(8)}`, source: sourceNodeId, target: node.id, sourceHandle: "default" }],
           dirty: true,
-        }));
+          };
+          return draft ? patch : withGraphHistory(state, patch);
+        });
         get().declutterNodesAround([node.id]);
-        get().registerNewNodeEffect(node.id, "ai");
+        if (!draft) get().registerNewNodeEffect(node.id, "ai");
         return { node, linked: !hasDefaultSuccessor };
       },
       applyGeneratedBranchScene: (sourceNodeId, choiceId, scene, options = {}) => {
@@ -1191,14 +1200,15 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
             return (edge.sourceHandle ?? "default") !== choiceId;
           });
           const nodesWithBranch = [...state.nodes, node];
-          return withGraphHistory(state, {
+          const patch = {
             nodes: syncChoiceTargetForConnection(nodesWithBranch, connection),
             edges: addEdge({ ...connection, id: `edge_${nanoid(8)}` }, nextEdges),
             dirty: true,
-          });
+          };
+          return draft ? patch : withGraphHistory(state, patch);
         });
         get().declutterNodesAround([node.id]);
-        get().registerNewNodeEffect(node.id, "ai");
+        if (!draft) get().registerNewNodeEffect(node.id, "ai");
         return { node, linked: true };
       },
       applyGeneratedSceneToNode: (nodeId, scene, options = {}) => {
@@ -1229,9 +1239,9 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
             };
             return replacedNode;
           });
-          return replacedNode
-            ? withGraphHistory(state, { nodes, dirty: true })
-            : {};
+          if (!replacedNode) return {};
+          const patch = { nodes, dirty: true };
+          return draft ? patch : withGraphHistory(state, patch);
         });
         return { node: replacedNode, replaced: Boolean(replacedNode) };
       },
@@ -1281,6 +1291,10 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
         if (focusIds.size === 0) return [];
         const result = declutterClusterPositions(get().nodes, focusIds);
         if (result.movedIds.length === 0) return [];
+        if (draft) {
+          set({ nodes: result.nodes, dirty: true });
+          return result.movedIds;
+        }
         const createdAt = Date.now();
         set((state) => {
           const recentNodeEffects = { ...state.recentNodeEffects };
@@ -1348,18 +1362,18 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
             ? { graphHistory: { ...state.graphHistory, activeBatch: undefined } }
             : {}
         )),
-      undoGraphChange: () => {
+      undoGraphChange: (memoryRevision) => {
         const state = get();
         const previous = state.graphHistory.past[state.graphHistory.past.length - 1];
-        if (!previous) return false;
-        const present = captureGraphSnapshot(state);
+        if (!previous || (previous.sceneMemory && memoryRevision !== previous.sceneMemory.revision + 1)) return false;
+        const present = { ...captureGraphSnapshot(state), sceneGeneration: previous.sceneGeneration,
+          sceneMemory: previous.sceneMemory && { ...previous.sceneMemory, revision: memoryRevision! } };
         set((current) => ({
           ...restoreGraphSnapshot(previous, current),
           lastError: {
-            message: "已撤销上一次画布修改。",
+            message: previous.sceneMemory ? "已撤销场景生成和这次自动应用的记忆。" : "已撤销上一次画布修改。",
             tone: "info",
             source: "画布撤销",
-            action: "仅影响编辑器画布的节点、连线、视口与记忆模式。",
           },
           graphHistory: {
             past: current.graphHistory.past.slice(0, -1),
@@ -1369,11 +1383,12 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
         }));
         return true;
       },
-      redoGraphChange: () => {
+      redoGraphChange: (memoryRevision) => {
         const state = get();
         const next = state.graphHistory.future[0];
-        if (!next) return false;
-        const present = captureGraphSnapshot(state);
+        if (!next || (next.sceneMemory && memoryRevision !== next.sceneMemory.revision + 1)) return false;
+        const present = { ...captureGraphSnapshot(state), sceneGeneration: next.sceneGeneration,
+          sceneMemory: next.sceneMemory && { ...next.sceneMemory, revision: memoryRevision! } };
         set((current) => ({
           ...restoreGraphSnapshot(next, current),
           graphHistory: {
@@ -1390,6 +1405,8 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
         const edges = sanitizeImportedEdges(project.edges, nodes);
         set((state) => ({
           projectLoadGeneration: state.projectLoadGeneration + 1,
+          activeGeneration: undefined,
+          generationDebug: undefined,
           nodes,
           edges: edges.length > 0 || !isInitialNodeSet(nodes) ? edges : structuredClone(initialEdges),
           viewport: sanitizeViewport(project.viewport),
@@ -1454,6 +1471,7 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
       resetGraph: () =>
         set((state) => ({
           projectLoadGeneration: state.projectLoadGeneration + 1,
+          activeGeneration: undefined,
           nodes: arrangedInitialNodes(),
           edges: structuredClone(initialEdges),
           selectedNodeId: "node_scene_opening",
@@ -1504,8 +1522,114 @@ export const useEditorStore = create<EditorStoreState & EditorStoreActions>()(
         logStoreNotice(normalized);
         set({ lastError: normalized });
       },
-    })
-);
+    });
+
+export const useEditorStore = create<EditorStore>()(createEditorState(false));
+
+function sameAuthoredNode(a: EditorNode, b: EditorNode) {
+  return a.data === b.data && a.type === b.type && a.position.x === b.position.x && a.position.y === b.position.y;
+}
+
+function sameAuthoredEdge(a: EditorEdge, b: EditorEdge) {
+  if (a === b) return true;
+  const authored = ({ selected: _selected, ...edge }: EditorEdge) => JSON.stringify(edge);
+  return authored(a) === authored(b);
+}
+
+function mergeDraftEntities<T extends { id: string }>(
+  before: T[], draft: T[], current: T[], equal: (a: T, b: T) => boolean,
+  merge: (current: T, draft: T) => T,
+): T[] | undefined {
+  const beforeById = new Map(before.map((item) => [item.id, item]));
+  const currentById = new Map(current.map((item) => [item.id, item]));
+  const draftById = new Map(draft.map((item) => [item.id, item]));
+  const changed = new Set<string>();
+  for (const item of before) {
+    const next = draftById.get(item.id);
+    if (next && equal(item, next)) continue;
+    const actual = currentById.get(item.id);
+    if (!actual || !equal(item, actual)) return;
+    changed.add(item.id);
+  }
+  const added = draft.filter(({ id }) => !beforeById.has(id));
+  if (added.some(({ id }) => currentById.has(id))) return;
+  const result = current.flatMap((item) => {
+    if (!changed.has(item.id)) return [item];
+    const next = draftById.get(item.id);
+    return next ? [merge(item, next)] : [];
+  });
+  return [...result, ...added];
+}
+
+/** Stage existing graph mutations privately while a model response is in flight. */
+export function createSceneGenerationDraft(token: string, protectedNodeIds: readonly string[]) {
+  const base = useEditorStore.getState();
+  const store = createStore<EditorStore>()(createEditorState(true));
+  store.setState({ nodes: base.nodes, edges: base.edges, viewport: base.viewport,
+    flowSurfaceSize: base.flowSurfaceSize, memoryMode: base.memoryMode });
+  const protectedIds = new Set(protectedNodeIds);
+  const connected = (edge: EditorEdge) => protectedIds.has(edge.source) || protectedIds.has(edge.target);
+  const currentSession = () => {
+    const current = useEditorStore.getState();
+    return current.projectLoadGeneration === base.projectLoadGeneration && current.activeGeneration?.token === token;
+  };
+  const isCurrent = () => {
+    if (!currentSession()) return false;
+    const current = useEditorStore.getState();
+    if (current.memoryMode !== base.memoryMode) return false;
+    for (const id of protectedIds) {
+      const before = base.nodes.find((node) => node.id === id);
+      const now = current.nodes.find((node) => node.id === id);
+      if (!before || !now || !sameAuthoredNode(before, now)) return false;
+    }
+    const oldEdges = base.edges.filter(connected);
+    const newEdges = current.edges.filter(connected);
+    const edgesById = new Map(newEdges.map((edge) => [edge.id, edge]));
+    return oldEdges.length === newEdges.length && oldEdges.every((edge) => {
+      const actual = edgesById.get(edge.id);
+      return actual !== undefined && sameAuthoredEdge(edge, actual);
+    });
+  };
+  function commit(description: string, sceneMemory?: SceneMemoryOperation): "applied" | "unchanged" | "conflict" {
+    if (!isCurrent()) return "conflict";
+    const current = useEditorStore.getState();
+    const { nodes, edges } = store.getState();
+    if (nodes === base.nodes && edges === base.edges) return "unchanged";
+    if (current.graphHistory.activeBatch) return "conflict";
+    const mergedNodes = mergeDraftEntities(base.nodes, nodes, current.nodes, sameAuthoredNode,
+      (actual, next) => ({ ...actual, data: next.data, position: next.position }));
+    const mergedEdges = mergeDraftEntities(base.edges, edges, current.edges, sameAuthoredEdge,
+      (actual, next) => ({ ...next, selected: actual.selected }));
+    if (!mergedNodes || !mergedEdges) return "conflict";
+    const baseNodesById = new Map(base.nodes.map((node) => [node.id, node]));
+    const currentNodesById = new Map(current.nodes.map((node) => [node.id, node]));
+    const baseEdgeById = new Map(base.edges.map((edge) => [edge.id, edge]));
+    for (const edge of edges) {
+      const before = baseEdgeById.get(edge.id);
+      if (before && sameAuthoredEdge(before, edge)) continue;
+      for (const endpoint of [edge.source, edge.target]) {
+        const previous = baseNodesById.get(endpoint);
+        if (!previous) continue;
+        const actual = currentNodesById.get(endpoint);
+        if (!actual || runtimeSceneIdForNode(previous) !== runtimeSceneIdForNode(actual)) return "conflict";
+      }
+    }
+    const nextIds = new Set(mergedNodes.map((node) => node.id));
+    const newSceneIds = new Set(current.nodes.flatMap((node) => node.data.scene ? [node.data.scene.scene_id] : []));
+    const currentIds = new Set(current.nodes.map((node) => node.id));
+    const added = mergedNodes.filter((node) => !currentIds.has(node.id));
+    if (added.some((node) => node.data.scene && newSceneIds.has(node.data.scene.scene_id))) return "conflict";
+    if (mergedEdges.some((edge) => !nextIds.has(edge.source) || !nextIds.has(edge.target))) return "conflict";
+    const snapshot = { ...captureGraphSnapshot(current), sceneGeneration: description, sceneMemory };
+    useEditorStore.setState({
+      nodes: mergedNodes, edges: mergedEdges, dirty: true,
+      graphHistory: { past: [...current.graphHistory.past, snapshot].slice(-EDITOR_GRAPH_HISTORY_LIMIT), future: [] },
+    });
+    for (const node of added) current.registerNewNodeEffect(node.id, "ai");
+    return "applied";
+  }
+  return { read: store.getState, currentSession, isCurrent, commit };
+}
 
 if (typeof window !== "undefined") {
   (window as Window & { __AGENTVN_EDITOR_STORE__?: typeof useEditorStore }).__AGENTVN_EDITOR_STORE__ = useEditorStore;

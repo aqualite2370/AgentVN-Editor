@@ -1,7 +1,9 @@
 ﻿import { CARTRIDGE_FORMAT_VERSION, MANIFEST_VERSION, SUPPORTED_RUNTIME_VERSION } from "../../../shared/cartridge/constants";
 import { packCartridgeToBlob } from "../../../shared/cartridge/packer";
 import { minimumRuntimeVersionForLayout, minimumRuntimeVersionForScript, runtimeScriptSchemaVersion } from "../../../shared/cartridge/runtimeCapabilities";
+import { checkPublishedLegacyLayout } from "../../../shared/cartridge/legacyUiSkin12";
 import { DEFAULT_UI_LAYOUT_PATH, UI_LAYOUT_VERSION, normalizeUISkinLayoutForRuntime, validateUISkinHealth, validateUISkinLayout } from "../../../shared/cartridge/uiSkin";
+import { validateStoryControlMedia, validateStoryControlReferences } from "../../../shared/cartridge/validators";
 import { validateAssetReferences, validateGallery, validateManifest, validateNoAIMetadata, validateNoEditorFields, validateRuntimeScript } from "../../../shared/cartridge/validators";
 import type { AssetManifestItem, BackgroundFit, DialogVisualStyle, GalleryManifest, GameManifest, RuntimeScript } from "../../../shared/cartridge/types";
 import { buildGalleryManifestFromScript } from "../../../shared/cartridge/gallery";
@@ -490,6 +492,7 @@ export function applyCharacterDialogStylesToScript<T extends DialogStyleRuntimeS
     if (!id || !dialogStyle) continue;
     const current = charactersById.get(id);
     charactersById.set(id, {
+      ...current,
       character_id: id,
       name: current?.name ?? id,
       aliases: current?.aliases ?? [],
@@ -502,6 +505,10 @@ export function applyCharacterDialogStylesToScript<T extends DialogStyleRuntimeS
 export async function exportEditorCartridge(input: EditorCartridgeExportInput): Promise<EditorCartridgeExportResult> {
   const packageData = await createEditorCartridgeData(input);
   const cartridgeAssets = await buildCartridgeAssets(packageData.manifestAssets, packageData.assetRefs);
+  const unavailableImageIds = new Set(cartridgeAssets.filter(asset => asset.placeholder).map(asset => asset.manifestItem.asset_id));
+  const storyMedia = validateStoryControlMedia(packageData.normalizedScript, packageData.uiSkin?.storyControls,
+    packageData.manifestAssets, unavailableImageIds);
+  if (!storyMedia.ok) throw new CartridgeValidationError(storyMedia.errors);
   const unavailableAssets = cartridgeAssets
     .filter((asset) => asset.placeholder)
     .map((asset) => ({
@@ -569,7 +576,10 @@ async function createEditorCartridgeData(input: EditorCartridgeExportInput) {
       if (!result.ok) throw new Error(`CONTROL_PRESENTATION_INVALID: ${target.path}：${result.issues.join("；")}`);
     }
   }
-  const uiSkinNormalization = selectedSkin ? normalizeUISkinLayoutForRuntime(resolveLayoutPresentations(selectedSkin)) : undefined;
+  const resolvedSkin = selectedSkin && resolveLayoutPresentations(selectedSkin);
+  const uiSkinNormalization = resolvedSkin?.ui_layout_version === "1.2.0"
+    ? { layout: structuredClone(resolvedSkin), warnings: [] }
+    : resolvedSkin ? normalizeUISkinLayoutForRuntime(resolvedSkin) : undefined;
   const uiSkin = uiSkinNormalization?.layout;
   const styledScript: RuntimeScript = applyCharacterDialogStylesToScript({
     ...input.script,
@@ -639,19 +649,26 @@ async function createEditorCartridgeData(input: EditorCartridgeExportInput) {
     assets: manifestAssets,
     created_at: now,
     updated_at: now,
-    ...(uiSkin ? { ui_skin: { path: DEFAULT_UI_LAYOUT_PATH, version: UI_LAYOUT_VERSION, name: uiSkin.name } } : {})
+    ...(uiSkin ? { ui_skin: { path: DEFAULT_UI_LAYOUT_PATH, version: uiSkin.ui_layout_version, name: uiSkin.name } } : {})
   };
   const gallery: GalleryManifest = buildGalleryManifestFromScript(normalizedScript);
+  // Check the PC runtime's interpreted layout as well as the published legacy bytes.
+  const pcPlaybackLayout = uiSkin?.ui_layout_version === "1.2.0"
+    ? normalizeUISkinLayoutForRuntime(uiSkin).layout : undefined;
+  const layoutAssetOptions = {
+    availableAssetPaths: manifestAssets.map(asset => asset.path),
+    availableAssetIds: manifestAssets.map(asset => asset.asset_id),
+  };
   const validations = [
+    ...(pcPlaybackLayout ? [validateUISkinLayout(pcPlaybackLayout), validateUISkinHealth(pcPlaybackLayout, layoutAssetOptions)] : []),
     validateManifest(manifest),
     validateRuntimeScript(normalizedScript, manifest),
+    validateStoryControlReferences(normalizedScript, uiSkin?.storyControls),
+    validateStoryControlMedia(normalizedScript, uiSkin?.storyControls, manifestAssets),
     validateAssetReferences(normalizedScript, manifest),
     validateGallery(gallery),
-    ...(uiSkin ? [validateUISkinLayout(uiSkin)] : []),
-    ...(uiSkin ? [validateUISkinHealth(uiSkin, {
-      availableAssetPaths: manifestAssets.map((asset) => asset.path),
-      availableAssetIds: manifestAssets.map((asset) => asset.asset_id),
-    })] : []),
+    ...(uiSkin?.ui_layout_version === "1.2.0" ? checkPublishedLegacyLayout(uiSkin, layoutAssetOptions)
+      : uiSkin ? [validateUISkinLayout(uiSkin), validateUISkinHealth(uiSkin, layoutAssetOptions)] : []),
     validateNoEditorFields(normalizedScript),
     ...(uiSkin ? [validateNoEditorFields(uiSkin)] : []),
     validateNoAIMetadata(normalizedScript),
@@ -706,6 +723,13 @@ export async function createEditorLivePreviewData(input: EditorCartridgeExportIn
 
 export async function exportEditorPreviewDirectory(input: EditorCartridgeExportInput): Promise<EditorPreviewDirectoryExportResult> {
   const packageData = await createEditorCartridgeData(input);
+  const availableRefs = new Set(packageData.assetRefs?.filter(({ metadata }) =>
+    metadata.bytes?.byteLength || metadata.filePath || metadata.data_url || metadata.blob_url?.startsWith("blob:") || metadata.url)
+    .map(ref => ref.asset_id));
+  const unavailable = new Set(packageData.manifestAssets.filter(asset => !availableRefs.has(asset.asset_id)).map(asset => asset.asset_id));
+  const storyMedia = validateStoryControlMedia(packageData.normalizedScript, packageData.uiSkin?.storyControls,
+    packageData.manifestAssets, unavailable);
+  if (!storyMedia.ok) throw new CartridgeValidationError(storyMedia.errors);
   const textFiles: EditorPreviewDirectoryTextFile[] = [
     { path: "manifest.json", contents: JSON.stringify(packageData.manifest, null, 2) },
     { path: "script.json", contents: JSON.stringify(packageData.normalizedScript, null, 2) },

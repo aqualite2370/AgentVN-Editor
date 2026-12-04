@@ -1,6 +1,7 @@
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import type { QuickMenuButtonComponentId } from "../../../../shared/cartridge/uiSkin";
 import { resolveQuickMenuPresentation } from "../../../../shared/cartridge/quickMenuMetrics";
+import { authoredQuickMenuLabel } from "../../../../shared/cartridge/quickMenuDefaults";
 import { useRuntimeStore } from "../../store/runtimeStore";
 import { useRuntimeUILayout, useUILayoutComponentStyle, useUILayoutStyle, useUILayoutSafeBounds, useUILayoutFrameSize, useUILayoutFormFactor } from "../../uiSkin/uiSkinRuntime";
 import { RenpyQuickBar } from "./RenpyQuickBar";
@@ -39,6 +40,7 @@ function QuickMenuButton({
 }: QuickMenuButtonProps) {
   const layout = useUILayoutComponentStyle("player", componentId, "quick_button");
   const authoredStyle = layout.component?.style;
+  const authoredLabel = authoredQuickMenuLabel(componentId, layout.component?.label);
   const hasImageReference = Boolean(layout.component?.style?.backgroundImage);
   const hasResolvedImage = Boolean(layout.style.backgroundImage);
   return (
@@ -47,9 +49,9 @@ function QuickMenuButton({
       variant="ghost"
       active={active}
       disabled={disabled}
-      aria-label={label}
+      aria-label={authoredLabel && authoredLabel !== label ? `${authoredLabel}，${label}` : label}
       title={title}
-      data-tooltip={displayLabel}
+      data-tooltip={authoredLabel ?? displayLabel}
       data-testid={testId}
       tabIndex={tabIndex}
       data-ui-component-id={componentId}
@@ -67,7 +69,7 @@ function QuickMenuButton({
       onClick={onClick}
     >
       {children}
-      <span className="quick-menu-button-label">{displayLabel}</span>
+      <span className="quick-menu-button-label">{authoredLabel ?? displayLabel}</span>
     </Button>
   );
 }

@@ -12,6 +12,7 @@ import type { RuntimeScript, Scene } from "../../../../shared/cartridge/types";
 import {
   LIVE_PREVIEW_PROTOCOL_VERSION,
   type LivePreviewEditorMessage,
+  type LivePreviewStatusQuery,
   type LivePreviewRuntimeMessage,
   type PreviewStartSpec,
 } from "../../../../shared/preview/livePreviewProtocol";
@@ -36,7 +37,6 @@ const runtimePreviewOrigin = new URL(runtimePreviewUrl).origin;
 const livePreviewDebounceMs = 150;
 const livePreviewHandshakeTimeoutMs = 2500;
 const livePreviewHandshakeRetryLimit = 8;
-const livePreviewHandshakeBackoffMs = 10000;
 const compactPreviewReferenceHeight = 280;
 
 const previewScreens: Array<{ id: RuntimePreviewScreen; label: string }> = [
@@ -119,6 +119,10 @@ export function PreviewPanel({
   const handshakeTimerRef = useRef<number | null>(null);
   const handshakeRetryRef = useRef(0);
   const initializationAttemptRef = useRef(0);
+  const initOwner = useRef<{ document: Document; boot: boolean; started: boolean; selectionAtMount?: string;
+    identity?: LivePreviewStatusQuery["init"]; scene?: string; screen?: RuntimePreviewScreen } | undefined>(undefined);
+  const desiredScreen = useRef<RuntimePreviewScreen>("playing");
+  const pendingScene = useRef<string | undefined>(undefined);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const previewFrameRef = useRef<HTMLDivElement>(null);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
@@ -228,25 +232,37 @@ export function PreviewPanel({
     handshakeTimerRef.current = null;
   }
 
-  function armHandshakeWatchdog() {
+  function handshakeOwner() {
+    const document = iframeRef.current?.contentDocument;
+    if (!document) return;
+    if (initOwner.current?.document !== document) {
+      initOwner.current = { document, boot: false, started: false, selectionAtMount: selectedSceneId() };
+      liveInitializedRef.current = false;
+      liveSessionRef.current = globalThis.crypto?.randomUUID?.() ?? `preview-${Date.now()}-${Math.random()}`;
+      handshakeRetryRef.current = 0;
+      clearHandshakeTimer();
+    }
+    return initOwner.current;
+  }
+
+  function queryHandshake(owner: NonNullable<typeof initOwner.current>) {
+    if (owner.document !== iframeRef.current?.contentDocument) return;
+    iframeRef.current?.contentWindow?.postMessage({
+      type: "agentvn.live-preview.status", protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION, init: owner.identity,
+    } satisfies LivePreviewStatusQuery, runtimePreviewOrigin);
+  }
+
+  function armHandshakeWatchdog(owner: NonNullable<typeof initOwner.current>) {
     clearHandshakeTimer();
     handshakeTimerRef.current = window.setTimeout(() => {
-      handshakeTimerRef.current = null;
-      if (liveInitializedRef.current || !iframeRef.current) return;
-      handshakeRetryRef.current += 1;
-      if (handshakeRetryRef.current > livePreviewHandshakeRetryLimit) {
+      if (owner.document !== iframeRef.current?.contentDocument || liveInitializedRef.current) return;
+      if (++handshakeRetryRef.current > livePreviewHandshakeRetryLimit) {
         setStatus("error");
-        setMessage("GameCLI 实时预览服务尚未就绪，正在后台继续重连...");
-        handshakeTimerRef.current = window.setTimeout(() => {
-          handshakeTimerRef.current = null;
-          if (liveInitializedRef.current || !iframeRef.current) return;
-          void initializeLivePreview();
-        }, livePreviewHandshakeBackoffMs);
+        setMessage("预览响应超时，请收起后重新展开。");
         return;
       }
-      setStatus("exporting");
-      setMessage(`正在重新连接 GameCLI 实时预览（${handshakeRetryRef.current}/${livePreviewHandshakeRetryLimit}）...`);
-      void initializeLivePreview();
+      queryHandshake(owner);
+      armHandshakeWatchdog(owner);
     }, livePreviewHandshakeTimeoutMs);
   }
 
@@ -386,7 +402,14 @@ export function PreviewPanel({
   }
 
   const initializeLivePreview = useCallback(async () => {
-    if (!iframeRef.current?.contentWindow) return;
+    const owner = handshakeOwner();
+    if (!owner || owner.started) return;
+    if (!owner.boot) {
+      queryHandshake(owner);
+      armHandshakeWatchdog(owner);
+      return;
+    }
+    owner.started = true;
     const attempt = ++initializationAttemptRef.current;
     clearHandshakeTimer();
     setStatus("exporting");
@@ -395,28 +418,27 @@ export function PreviewPanel({
       const script = currentLiveScript();
       const currentProject = useProjectStore.getState();
       const data = await createEditorLivePreviewData(liveExportInput(script));
-      if (attempt !== initializationAttemptRef.current || !iframeRef.current?.contentWindow) return;
+      if (attempt !== initializationAttemptRef.current || owner.document !== iframeRef.current?.contentDocument) return;
       setUISkinCompatibilityWarnings(data.uiSkinCompatibilityWarnings);
       const requestId = nextRequestId("init");
       const runId = nextRunId();
       const sceneId = data.script.entry_scene_id;
+      owner.scene = sceneId;
+      owner.screen = desiredScreen.current;
+      owner.identity = { protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION, sessionId: liveSessionRef.current,
+        revision: nextLiveRevision(), requestId, runId };
       postLiveMessage({
-        type: "agentvn.live-preview.init",
-        protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION,
-        sessionId: liveSessionRef.current,
-        revision: nextLiveRevision(),
-        requestId,
-        runId,
+        type: "agentvn.live-preview.init", ...owner.identity,
         previewOptions: { unlockAllGallery: unlockAllGalleryRef.current },
         manifest: data.manifest,
         script: data.script,
         uiSkin: data.uiSkin,
         assetUrls: liveAssetUrls(currentProject.assetManifest),
         start: stableSceneStart(sceneId, requestId),
-        screen: activeScreen,
+        screen: owner.screen,
       });
       setMessage("实时预览数据已发送，正在等待 GameCLI 确认...");
-      armHandshakeWatchdog();
+      armHandshakeWatchdog(owner);
     } catch (error) {
       reportFrontendError("editor.preview", error, { operation: "initialize-live-preview" });
       if (attempt !== initializationAttemptRef.current) return;
@@ -424,11 +446,15 @@ export function PreviewPanel({
       setStatus("error");
       setMessage(errorMessage(error));
     }
-  }, [activeScreen, postLiveMessage]);
+  }, [postLiveMessage]);
 
   const previewTransition = useRuntimePreviewTransition({
     containerRef: previewFrameRef,
-    initialize: initializeLivePreview,
+    initialize: () => {
+      const owner = handshakeOwner();
+      if (owner && liveInitializedRef.current) previewTransition.markReady();
+      else void initializeLivePreview();
+    },
     requestFreezeFrame,
     pause: pauseForGeometryChange,
     resume: resumeForGeometryChange,
@@ -583,8 +609,9 @@ export function PreviewPanel({
     const sourceLabel = candidate ? previousSceneLabel(candidate) : "初始画面";
     replaySourceLabelRef.current = sourceLabel;
     setRoutePickerOpen(false);
+    pendingScene.current = undefined;
+    desiredScreen.current = "playing";
     setActiveScreen("playing");
-    sendScreen("playing");
     setStatus("replaying");
     setMessage(`正在从“${sourceLabel}”重载 ${sceneId}...`);
     postLiveMessage({
@@ -608,7 +635,7 @@ export function PreviewPanel({
   function reloadCurrentScene() {
     if (!liveInitializedRef.current || status === "exporting" || status === "replaying") return;
     const editor = useEditorStore.getState();
-    const sceneId = activeSceneIdRef.current ?? selectedSceneId();
+    const sceneId = pendingScene.current ?? activeSceneIdRef.current ?? selectedSceneId();
     if (!sceneId) {
       setStatus("error");
       setMessage("当前没有可重载的预览场景。");
@@ -660,33 +687,33 @@ export function PreviewPanel({
   };
 
   function selectScreen(screen: RuntimePreviewScreen) {
+    desiredScreen.current = screen;
     setActiveScreen(screen);
-    sendScreen(screen);
+    if (liveInitializedRef.current && screen === "playing" && pendingScene.current) {
+      startSelectedScene(pendingScene.current);
+    } else if (liveInitializedRef.current || initOwner.current?.identity) sendScreen(screen);
   }
 
   useEffect(() => {
     if (collapsed || !liveInitializedRef.current) return;
     const sceneId = selectedNode?.data.scene?.scene_id;
     if (!sceneId) return;
-    let script: RuntimeScript;
-    try {
-      script = currentLiveScript();
-    } catch {
-      return;
+    if (desiredScreen.current === "playing") startSelectedScene(sceneId);
+    else {
+      pendingScene.current = sceneId;
+      activeSceneIdRef.current = sceneId;
+      setActiveSceneId(sceneId);
     }
-    if (!script.scenes.some((scene) => scene.scene_id === sceneId)) return;
-    const requestId = nextRequestId("scene");
-    const runId = nextRunId();
-    postLiveMessage({
-      type: "agentvn.live-preview.start",
-      protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION,
-      sessionId: liveSessionRef.current,
-      revision: nextLiveRevision(),
-      requestId,
-      runId,
-      start: stableSceneStart(sceneId, requestId),
-    });
   }, [collapsed, postLiveMessage, selectedNode?.data.scene?.scene_id]);
+
+  function startSelectedScene(sceneId: string) {
+    pendingScene.current = undefined;
+    if (!currentLiveScript().scenes.some(scene => scene.scene_id === sceneId)) return;
+    const requestId = nextRequestId("scene");
+    postLiveMessage({ type: "agentvn.live-preview.start", protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION,
+      sessionId: liveSessionRef.current, revision: nextLiveRevision(), requestId, runId: nextRunId(),
+      start: stableSceneStart(sceneId, requestId) });
+  }
 
   useEffect(() => useEditorStore.subscribe((current, previous) => {
     const changes = runtimeGraphChanges(current, previous);
@@ -725,8 +752,9 @@ export function PreviewPanel({
         && event.data.revision === 0
         && event.data.sessionId === "runtime-boot"
       ) {
-        liveInitializedRef.current = false;
-        if (previewTransition.phase === "ready") void initializeLivePreview();
+        const owner = handshakeOwner();
+        if (owner) owner.boot = true;
+        if (previewTransition.phase === "ready" || previewTransition.phase === "reloading") void initializeLivePreview();
         return;
       }
       if (event.data.sessionId !== liveSessionRef.current) return;
@@ -737,7 +765,7 @@ export function PreviewPanel({
       if (event.data.revision < liveRevisionRef.current) return;
       if (event.data.type === "agentvn.live-preview.error") {
         clearHandshakeTimer();
-        liveInitializedRef.current = false;
+        if (event.data.requestId === initOwner.current?.identity?.requestId) liveInitializedRef.current = false;
         replaySourceLabelRef.current = undefined;
         const failedSceneId = event.data.sceneId;
         if (failedSceneId && failedSceneId === activeSceneIdRef.current) {
@@ -754,11 +782,15 @@ export function PreviewPanel({
         setStatus("error");
         setMessage(event.data.message);
       } else if (event.data.type === "agentvn.live-preview.ready") {
+        const firstReady = !liveInitializedRef.current && event.data.requestId === initOwner.current?.identity?.requestId;
+        const isInitReceipt = event.data.requestId === initOwner.current?.identity?.requestId;
+        if (isInitReceipt ? !firstReady : !liveInitializedRef.current) return;
         clearHandshakeTimer();
         handshakeRetryRef.current = 0;
         liveInitializedRef.current = true;
-        activeSceneIdRef.current = event.data.sceneId;
-        setActiveSceneId(event.data.sceneId);
+        const scene = pendingScene.current ?? event.data.sceneId ?? initOwner.current?.scene;
+        activeSceneIdRef.current = scene;
+        setActiveSceneId(scene);
         setStatus("ready");
         const replaySourceLabel = replaySourceLabelRef.current;
         replaySourceLabelRef.current = undefined;
@@ -767,14 +799,19 @@ export function PreviewPanel({
           : uiSkinCompatibilityWarnings.length > 0
             ? `实时渲染：${event.data.sceneId ?? "当前场景"}；已自动兼容 ${uiSkinCompatibilityWarnings.length} 项历史样式`
             : `实时渲染：${event.data.sceneId ?? "当前场景"}`);
-        sendScreen(activeScreen);
+        if (firstReady) {
+          const selected = selectedSceneId();
+          pendingScene.current = selected !== initOwner.current?.selectionAtMount && selected !== initOwner.current?.scene
+            ? selected : undefined;
+          if (desiredScreen.current === "playing" && pendingScene.current) startSelectedScene(pendingScene.current);
+        }
         previewTransition.markReady();
         if (!workspaceActiveRef.current) pauseForWorkspace();
       }
     }
     window.addEventListener("message", handleLivePreviewResponse);
     return () => window.removeEventListener("message", handleLivePreviewResponse);
-  }, [activeScreen, initializeLivePreview, previewTransition.phase, uiSkinCompatibilityWarnings]);
+  }, [initializeLivePreview, previewTransition.phase, uiSkinCompatibilityWarnings]);
 
   if (collapsed) {
     return (
@@ -811,7 +848,7 @@ export function PreviewPanel({
           <RefreshCw size={14} aria-hidden="true" /> 重载场景
         </button>
         <label className="preview-gallery-option" title="仅影响预览，不改变正式游戏的画廊进度。">
-          <input type="checkbox" checked={unlockAllGallery}
+          <input data-help-key="preview.unlockGallery" type="checkbox" checked={unlockAllGallery}
             onChange={(event) => {
               const checked = event.target.checked;
               unlockAllGalleryRef.current = checked;
@@ -856,7 +893,7 @@ export function PreviewPanel({
                 transform: `scale(${frameFit.scale})`, transformOrigin: "top left",
               } : undefined}
               onLoad={() => {
-                liveInitializedRef.current = false;
+                handshakeOwner();
                 if (previewTransition.phase === "ready") void initializeLivePreview();
               }}
             />
@@ -897,7 +934,7 @@ export function PreviewPanel({
                   data-help-key="preview.reloadSceneRoute"
                   onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
                   onClick={() => {
-                    const sceneId = activeSceneIdRef.current;
+                    const sceneId = pendingScene.current ?? activeSceneIdRef.current;
                     if (sceneId) replaySceneFromPath(sceneId, candidate);
                   }}
                 >

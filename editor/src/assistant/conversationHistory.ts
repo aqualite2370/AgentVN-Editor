@@ -8,6 +8,7 @@ import {
 } from "./creationAgent";
 import type { UILayoutScreenId } from "../../../shared/cartridge/uiSkin";
 import { validateAssistantCreationPendingProcess, type AssistantCreationPendingProcess } from "./creationRecovery";
+import { readStoryProposal, validStoryDraftContext, type StoryDraft } from "./storyCreation";
 
 export type AssistantConversationMode = "inquiry" | "creation";
 
@@ -24,6 +25,7 @@ export interface AssistantConversation {
   authorizedComponentIds?: string[];
   authorizedProjectAssetIds?: string[];
   creationPendingProcess?: AssistantCreationPendingProcess;
+  storyCreationDraft?: StoryDraft;
   createdAt: string;
   updatedAt: string;
   archivedAt?: string;
@@ -157,6 +159,12 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
 function isAssistantConversation(value: unknown): value is AssistantConversation {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<AssistantConversation>;
+  const story = candidate.storyCreationDraft;
+  if (story) {
+    if (candidate.mode !== "creation" || typeof story.id !== "string" || !/^[a-zA-Z0-9_-]{8,100}$/.test(story.id)
+      || !validStoryDraftContext(story.context) || story.context.project.project_id !== candidate.projectId) return false;
+    try { readStoryProposal(story.controls, story.context); } catch { return false; }
+  }
   return typeof candidate.id === "string"
     && typeof candidate.projectId === "string"
     && modeValues.has(candidate.mode as AssistantConversationMode)

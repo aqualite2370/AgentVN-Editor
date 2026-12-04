@@ -61,7 +61,7 @@ function escapeRawHtmlOutsideCode(markdown: string): string {
 export function AssistantMarkdownMessage({ content, role, streaming = false }: AssistantMarkdownMessageProps) {
   const safeMarkdown = escapeRawHtmlOutsideCode(content);
   return (
-    <div className={`assistant-markdown is-${role}${streaming ? " is-streaming" : ""}`}>
+    <div className={`assistant-markdown is-${role}${streaming ? " is-streaming" : ""}`} data-selectable-text>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
         {safeMarkdown}
       </ReactMarkdown>

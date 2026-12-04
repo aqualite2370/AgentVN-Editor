@@ -27,6 +27,7 @@ interface GlassSelectionGroupProps {
   role?: string;
   ariaLabel?: string;
   scrollAxis?: GlassSelectionScrollAxis;
+  revealSelectionOnMeasure?: boolean;
   viewportClassName?: string;
   viewportStyle?: CSSProperties;
   observeViewportResize?: boolean;
@@ -148,6 +149,7 @@ export const GlassSelectionGroup = forwardRef<HTMLElement, GlassSelectionGroupPr
   testId,
   style,
   scrollAxis,
+  revealSelectionOnMeasure = true,
   viewportClassName,
   viewportStyle,
   observeViewportResize = false,
@@ -493,10 +495,13 @@ export const GlassSelectionGroup = forwardRef<HTMLElement, GlassSelectionGroupPr
       if (Math.abs(nextScrollLeft - viewport.scrollLeft) > 0.5) viewport.scrollLeft = nextScrollLeft;
     } else {
       let nextScrollTop = viewport.scrollTop;
-      const safeTop = viewportRect.top + scrollSafeInset;
-      const safeBottom = viewportRect.bottom - scrollSafeInset;
-      if (selectedRect.top < safeTop) nextScrollTop -= safeTop - selectedRect.top;
-      if (selectedRect.bottom > safeBottom) nextScrollTop += selectedRect.bottom - safeBottom;
+      // Client rectangles include the popover's opening scale; scrollTop uses layout pixels.
+      const scaleY = viewportRect.height / viewport.offsetHeight;
+      if (!(scaleY > 0)) return;
+      const safeTop = viewportRect.top + scrollSafeInset * scaleY;
+      const safeBottom = viewportRect.bottom - scrollSafeInset * scaleY;
+      if (selectedRect.top < safeTop) nextScrollTop -= (safeTop - selectedRect.top) / scaleY;
+      if (selectedRect.bottom > safeBottom) nextScrollTop += (selectedRect.bottom - safeBottom) / scaleY;
       nextScrollTop = Math.max(0, Math.min(viewport.scrollHeight - viewport.clientHeight, nextScrollTop));
       if (Math.abs(nextScrollTop - viewport.scrollTop) > 0.5) viewport.scrollTop = nextScrollTop;
     }
@@ -541,13 +546,13 @@ export const GlassSelectionGroup = forwardRef<HTMLElement, GlassSelectionGroupPr
         && root.contains(document.activeElement)
         ? document.activeElement.closest<HTMLElement>("button, [role='tab'], [role='option']")
         : null;
-      if (viewport) {
-        const active = root.querySelector<HTMLElement>("[data-glass-active='true']");
-        keepSelectedVisible(viewport, focused ?? active ?? selected);
-      }
       if (track) {
         const rootDisplay = window.getComputedStyle(root).display;
         root.dataset.glassLayout = rootDisplay.includes("grid") ? "grid" : "flex";
+      }
+      if (viewport && (revealSelectionOnMeasure || pendingReasonRef.current === "selection")) {
+        const active = root.querySelector<HTMLElement>("[data-glass-active='true']");
+        keepSelectedVisible(viewport, focused ?? active ?? selected);
       }
       const rootRect = root.getBoundingClientRect();
       const selectedRect = selected.getBoundingClientRect();
@@ -584,7 +589,7 @@ export const GlassSelectionGroup = forwardRef<HTMLElement, GlassSelectionGroupPr
       }
       pendingReasonRef.current = "layout";
     });
-  }, [enterDeferredState, formAtTarget, hideIndicator, keepSelectedVisible, startSpring, motion]);
+  }, [enterDeferredState, formAtTarget, hideIndicator, keepSelectedVisible, startSpring, motion, revealSelectionOnMeasure]);
 
   const waitForStableLayout = useCallback(() => {
     if (deferredFrameRef.current !== null) window.cancelAnimationFrame(deferredFrameRef.current);

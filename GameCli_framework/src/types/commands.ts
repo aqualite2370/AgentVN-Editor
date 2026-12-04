@@ -165,6 +165,7 @@ export type RollbackControlCommand =
   | { type: "rollback"; action: "block" | "fix" | "suspend" | "resume" };
 
 export type GameCommand =
+  | import("../../../shared/cartridge/storyControls").StoryControlCommand
   | DialogCommand
   | NarrationCommand
   | HideDialogCommand

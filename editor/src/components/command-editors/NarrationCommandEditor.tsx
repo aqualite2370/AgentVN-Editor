@@ -85,7 +85,7 @@ export function NarrationCommandEditor({ command, onChange, sceneCommands, onSce
     <div className="form-grid">
       <DialogPresentationControls command={command} onChange={patch => onChange({ ...command, ...patch })} />
       <label className="dialog-text-input">
-        <span>{"\u65c1\u767d\u6587\u672c"} <FieldHelp field="text" /></span>
+        <span>{"\u65c1\u767d\u6587\u672c"} <FieldHelp field="text" helpKey="command.narration.text" /></span>
         <textarea
           value={command.text}
           data-help-key="command.narration.text"

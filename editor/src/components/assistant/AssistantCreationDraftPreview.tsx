@@ -185,7 +185,7 @@ export function AssistantCreationDraftPreview({
         <section className="assistant-creation-runtime-preview-shell" data-testid="assistant-creation-runtime-preview">
           <div className="assistant-creation-runtime-preview-heading">
             <span>实际 Runtime 页面预览</span>
-            <button type="button" disabled={busy || Boolean(mergeProblem) || !onMerge}
+            <button data-help-key="assistant.creation.livePreview" type="button" disabled={busy || Boolean(mergeProblem) || !onMerge}
               onClick={() => setActualPreviewOpen((open) => !open)}>
               {actualPreviewOpen ? "隐藏完整 Runtime 预览" : "预览完整 Runtime 页面"}
             </button>
@@ -222,7 +222,7 @@ export function AssistantCreationDraftPreview({
         </section>
       )}
       <details className="assistant-creation-review">
-        <summary>审核组件结构与权限</summary>
+        <summary data-help-key="assistant.creation.review">审核组件结构与权限</summary>
         <div className="assistant-creation-review-content">
           <p><strong>可触发的白名单动作：</strong>
             <span data-testid="assistant-draft-actions">
@@ -248,7 +248,7 @@ export function AssistantCreationDraftPreview({
           ? "这是内置示例；按钮不可执行，也不会写入个人库或工程。"
           : "预览中的按钮已禁用；工程布局、素材与编辑器状态未被修改。"}</small>
         {!readOnly && (
-          <button type="button" disabled={busy || Boolean(draft.savedComponentId)}
+          <button data-help-key="layout.custom.savePersonal" type="button" disabled={busy || Boolean(draft.savedComponentId)}
             onClick={onSave}>
             {draft.savedComponentId ? "已保存到个人组件库" : "保存到个人组件库"}
           </button>
@@ -264,7 +264,7 @@ export function AssistantCreationDraftPreview({
           <div className="assistant-creation-project-merge-fields">
             <label>
               <span>目标页面</span>
-              <select aria-label="选择目标页面" value={selectedScreenId ?? ""}
+              <select data-help-key="assistant.creation.targetPage" aria-label="选择目标页面" value={selectedScreenId ?? ""}
                 disabled={busy || !baselineScreens.length || Boolean(draft.projectMerge)}
                 onChange={(event) => setScreenId(event.currentTarget.value as UILayoutScreenId)}>
                 {baselineScreens.map((id) => <option key={id} value={id}>{screenLabels[id]}</option>)}
@@ -292,7 +292,7 @@ export function AssistantCreationDraftPreview({
               {mergeStatus || mergeProblem || `将添加到“${selectedScreenId ? screenLabels[selectedScreenId] : "未选择"}”页面，并导入 ${draft.assets?.length ?? 0} 项已授权素材。`}
             </small>
             {!draft.projectMerge && (
-              <button type="button" data-testid="assistant-creation-merge-button"
+              <button data-help-key="assistant.creation.apply" type="button" data-testid="assistant-creation-merge-button"
                 disabled={busy || Boolean(mergeProblem) || !onMerge
                   || rect.x < 0 || rect.y < 0 || rect.width <= 0 || rect.height <= 0
                   || rect.x + rect.width > 100 || rect.y + rect.height > 100}

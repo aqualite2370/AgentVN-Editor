@@ -1,4 +1,5 @@
 import {
+  DEFAULT_RENPY_SAVE_GRID_RECT,
   getDefaultUISkinLayout,
   type UILayoutComponent,
   type UILayoutScreenId,
@@ -34,7 +35,9 @@ function restorePageGeometry(layout: UISkinLayout, screenId: UILayoutScreenId, c
         if ((componentIds && !componentIds.has(component.component_id))
           || !hasRestorableGeometry(component) || !original?.rect
           || original.component_type !== component.component_type) return component;
-        return { ...component, rect: { ...original.rect } };
+        const rect = layout.layout_type === "renpy" && screenId === "save_load" && component.component_id === "save_grid"
+          ? DEFAULT_RENPY_SAVE_GRID_RECT : original.rect;
+        return { ...component, rect: { ...rect } };
       }),
     }),
   };

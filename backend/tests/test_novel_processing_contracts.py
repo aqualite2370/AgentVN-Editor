@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_novel_processing_service
 from app.db.init_db import init_db
 from app.main import create_app
+from app.models.novel_process import NovelProcessJobCreateRequest
 from app.models.novel_processing import (
     ChapterBoundaryChange,
     ChunkCreationOptions,
@@ -35,7 +36,7 @@ def test_novel_processing_config_defaults_and_validation() -> None:
     assert config.chunkMinChars == 2_000
     assert config.chunkOverlapChars == 500
     assert config.maxConcurrentAgents == 3
-    assert config.maxRetryCount == 2
+    assert config.maxRetryCount == 5
     assert config.lowChapterConfidenceThreshold == 0.65
     assert config.previousContextSummaryMaxChars == 800
     assert config.chapterSummaryMaxChars == 1_500
@@ -44,6 +45,13 @@ def test_novel_processing_config_defaults_and_validation() -> None:
         NovelProcessingConfig(chunkMinChars=9_000, chunkTargetChars=8_000)
     with pytest.raises(ValueError):
         NovelProcessingConfig(maxConcurrentAgents=11)
+    assert NovelProcessingConfig(maxRetryCount=0).maxRetryCount == 0
+    assert NovelProcessingConfig(maxRetryCount=2).maxRetryCount == 2
+    assert NovelProcessingConfig(maxRetryCount=10).maxRetryCount == 10
+    # Execution requests enforce the paid-call ceiling; legacy records keep
+    # their own deserialization contract.
+    with pytest.raises(ValueError, match="maxRetries"):
+        NovelProcessJobCreateRequest(bookId="qa", chunks=[], userInstruction="QA", maxRetries=11)
 
 
 def test_contract_service_persists_import_chapters_chunks_jobs_and_events(tmp_path) -> None:  # type: ignore[no-untyped-def]

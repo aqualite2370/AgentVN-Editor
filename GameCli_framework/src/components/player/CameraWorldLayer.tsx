@@ -5,15 +5,36 @@ import type { StoryEngine } from "../../engine/StoryEngine";
 export function CameraWorldLayer({
   engine,
   camera,
+  launchReady,
   children,
 }: {
   engine: StoryEngine;
   camera: CameraRuntimeState;
+  launchReady: boolean;
   children: ReactNode;
 }) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const impulseRef = useRef<HTMLDivElement | null>(null);
   const poseRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!launchReady || !engine.cameraClock.reasons.has("camera-first-frame")) return;
+    const motion = engine.state.camera.pose_motion;
+    if (!motion) return;
+    // Give the compositor a visible frame at A before the sequence clock advances.
+    let nextFrame = 0;
+    const present = () => {
+      const background = viewportRef.current?.querySelector('[data-transition-role="current"]');
+      if (background && Number(getComputedStyle(background).opacity) === 0
+          && background.getAnimations().some(animation => animation.playState === "running")) {
+        nextFrame = requestAnimationFrame(present);
+        return;
+      }
+      nextFrame = requestAnimationFrame(() => engine.acknowledgeCameraStart(motion));
+    };
+    nextFrame = requestAnimationFrame(present);
+    return () => cancelAnimationFrame(nextFrame);
+  }, [camera.revision, engine, launchReady]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;

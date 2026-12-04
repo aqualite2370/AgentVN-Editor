@@ -29,7 +29,7 @@ export function RenpyTitleTextEditor({ draft, disabled, onChange }: {
       return <fieldset key={key} disabled={disabled}>
         <legend>{name}</legend>
         <label className="renpy-title-text-visible">
-          <input type="checkbox" aria-label={`显示${name}`} checked={item?.visible !== false}
+          <input data-help-key="layout.renpy.titleTextVisible" type="checkbox" aria-label={`显示${name}`} checked={item?.visible !== false}
             onChange={event => update(key, { visible: event.currentTarget.checked ? undefined : false })} />
           显示{name}
         </label>
@@ -37,7 +37,7 @@ export function RenpyTitleTextEditor({ draft, disabled, onChange }: {
           {item?.text === undefined ? "继承工程信息" : "自定义文字"}
         </output>
         {item?.text === undefined
-          ? <button type="button" onClick={() => update(key, { text: "" })}>{`自定义${name}文字`}</button>
+          ? <button data-help-key="layout.renpy.titleTextCustomize" type="button" onClick={() => update(key, { text: "" })}>{`自定义${name}文字`}</button>
           : <>
             <label>{name}文字
               <input type="text" aria-label={`${name}文字`} maxLength={RENPY_TITLE_TEXT_MAX_LENGTH}
@@ -45,7 +45,7 @@ export function RenpyTitleTextEditor({ draft, disabled, onChange }: {
                 onChange={event => update(key, { text: event.currentTarget.value })} />
             </label>
             <small className="renpy-field-hint">留空不显示；隐藏后仍保留文字。</small>
-            <button type="button" onClick={() => update(key, { text: undefined })}>{`恢复${name}工程继承`}</button>
+            <button data-help-key="layout.renpy.titleTextInherit" type="button" onClick={() => update(key, { text: undefined })}>{`恢复${name}工程继承`}</button>
           </>}
       </fieldset>;
     })}

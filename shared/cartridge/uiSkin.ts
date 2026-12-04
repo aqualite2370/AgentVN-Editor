@@ -6,7 +6,7 @@ import { normalizeQuickMenuVariant } from "./quickMenuMetrics";
 import type { QuickMenuVariant } from "./quickMenuMetrics";
 import { renpyGUIErrors, type RenpyGUI } from "./renpyGui";
 import type { DialogueModeLayouts } from "./dialogueModeLayout";
-import type { ConfirmationLayout } from "./confirmationLayout";
+import { CONFIRMATION_COPY_DEFAULTS, confirmationCopyLimit, isConfirmationKind, type ConfirmationLayout } from "./confirmationLayout";
 import { dialogPortraitLayoutErrors, type DialogPortraitLayout } from "./dialogPortraitLayout";
 import { galleryPresentationErrors, type GalleryPresentation } from "./galleryPresentation";
 import { compileControlPresentation, type ControlPresentationSource } from "./controlPresentation";
@@ -25,6 +25,8 @@ import {
 export { QUICK_MENU_BUTTON_DEFINITIONS } from "./quickMenuDefaults";
 
 export const UI_LAYOUT_VERSION = "2.0.0";
+export const LEGACY_SAVE_GRID_RECT = { x: 4, y: 20, width: 92, height: 74 } as const;
+export const DEFAULT_RENPY_SAVE_GRID_RECT = { x: 25.5, y: 33, width: 72, height: 62 } as const;
 export const DEFAULT_UI_LAYOUT_PATH = "ui/layout.json";
 export const DEFAULT_TITLE_ACTION_MASK_COMPONENT_ID = "title_default_action_mask";
 
@@ -38,6 +40,8 @@ export type UILayoutScreenId =
   | "gallery"
   | "about"
   | "help";
+
+import { storyControlAssetIds, storyControlCatalogErrors, type StoryControlCatalog } from "./storyControls";
 
 export type UILayoutComponentType =
   | "mask"
@@ -72,7 +76,8 @@ export type UILayoutComponentType =
   | "about_panel"
   | "help_panel"
   | "import_panel"
-  | "custom_component";
+  | "custom_component"
+  | "story_control";
 
 export type UILayoutBreakpoint = "desktop" | "mobile";
 export type UILayoutQuickMenuDirection = "auto" | "up" | "down" | "left" | "right";
@@ -301,6 +306,9 @@ export interface UISkinAsset {
 }
 
 export interface UISkinLayout {
+  storyControls?: StoryControlCatalog;
+  /** Optional handheld reading preferences for ordinary dialogue and inline narration. */
+  mobileReading?: { autoOptimize?: boolean; fontSize?: number };
   /** Absent in legacy layouts: preserve the AgentVN renderer. */
   layout_type?: "agentvn" | "renpy";
   /** Absent in old projects: retain their 16:9 canvas. Stored per layout. */
@@ -328,6 +336,27 @@ export interface UISkinManifestRef {
   path: string;
   version: string;
   name?: string;
+}
+
+function storyControlPlacementErrors(layout: UISkinLayout): string[] {
+  const errors = storyControlCatalogErrors(layout.storyControls);
+  if (errors.length) return errors;
+  const ids = new Set(layout.storyControls?.controls.map(control => control.id));
+  const placed = new Set<string>();
+  for (const screen of layout.screens) {
+    if (!screen || !Array.isArray(screen.components)) continue;
+    for (const component of screen.components) {
+      if (component?.component_type !== "story_control") continue;
+      if (screen.screen_id !== "player" || !ids.has(component.component_id)
+        || placed.has(component.component_id) || !component.rect) {
+        errors.push(`剧情控件 ${component.component_id} 必须在播放页拥有唯一位置。`);
+      } else placed.add(component.component_id);
+    }
+  }
+  for (const controlId of ids) {
+    if (!placed.has(controlId)) errors.push(`剧情控件 ${controlId} 在播放页缺少位置。`);
+  }
+  return errors;
 }
 
 export interface UISkinHealthOptions {
@@ -440,6 +469,7 @@ const allowedComponentTypes: UILayoutComponentType[] = [
   "help_panel",
   "import_panel",
   "custom_component",
+  "story_control",
 ];
 const requiredByScreen: Partial<Record<UILayoutScreenId, UILayoutComponentType[]>> = {
   title: [
@@ -1471,6 +1501,19 @@ export function validateUISkinLayout(layout: unknown): CartridgeValidationResult
   }
   if (layout.advancedPresentationEnabled !== undefined && typeof layout.advancedPresentationEnabled !== "boolean")
     issues.push(issue("ui_presentation_enabled", "进阶开关必须是布尔值。", "error", "ui.advancedPresentationEnabled"));
+  if (layout.mobileReading !== undefined) {
+    const mobile = layout.mobileReading;
+    if (!isPlainRecord(mobile)) {
+      issues.push(issue("ui_mobile_reading", "手机阅读设置必须是对象。", "error", "ui.mobileReading"));
+    } else {
+      if (mobile.autoOptimize !== undefined && typeof mobile.autoOptimize !== "boolean")
+        issues.push(issue("ui_mobile_reading", "自动优化必须是布尔值。", "error", "ui.mobileReading.autoOptimize"));
+      if (mobile.fontSize !== undefined && (typeof mobile.fontSize !== "number" || !Number.isInteger(mobile.fontSize) || mobile.fontSize < 10 || mobile.fontSize > 96))
+        issues.push(issue("ui_mobile_reading", "手机版字号必须是 10–96 的整数。", "error", "ui.mobileReading.fontSize"));
+      for (const field of Object.keys(mobile).filter(key => key !== "autoOptimize" && key !== "fontSize"))
+        issues.push(issue("ui_mobile_reading", "不支持的手机阅读字段。", "error", `ui.mobileReading.${field}`));
+    }
+  }
   if (layout.dialogPortrait !== undefined) {
     for (const field of dialogPortraitLayoutErrors(layout.dialogPortrait))
       issues.push(issue("ui_dialog_portrait", "头像布局参数无效，请检查偏移及尺寸范围。", "error",
@@ -1482,10 +1525,24 @@ export function validateUISkinLayout(layout: unknown): CartridgeValidationResult
       issues.push(issue("ui_confirmation_layout", "确认提示布局必须是对象。", "error", "ui.confirmationLayout"));
     } else {
       for (const key of Object.keys(config)) {
-        if (!["rect", "panelStyle", "titleStyle", "textStyle", "panelPresentation", "titlePresentation", "textPresentation"].includes(key))
+        if (!["rect", "panelStyle", "titleStyle", "textStyle", "panelPresentation", "titlePresentation", "textPresentation", "copy"].includes(key))
           issues.push(issue("ui_confirmation_layout_field", "不支持的确认提示布局字段。", "error", `ui.confirmationLayout.${key}`));
       }
       if (config.rect !== undefined) validateRect(config.rect, "ui.confirmationLayout.rect", issues);
+      if (config.copy !== undefined) {
+        const invalidCopy = (path: string) => issues.push(issue(
+          "ui_confirmation_copy", "确认提示文案无效。", "error", `ui.confirmationLayout.copy${path}`,
+        ));
+        if (!isPlainRecord(config.copy)) invalidCopy("");
+        else for (const [kind, fields] of Object.entries(config.copy)) {
+          if (!isConfirmationKind(kind) || !isPlainRecord(fields)) invalidCopy(`.${kind}`);
+          else for (const [field, value] of Object.entries(fields)) {
+            if (!Object.prototype.hasOwnProperty.call(CONFIRMATION_COPY_DEFAULTS[kind], field) || typeof value !== "string"
+              || !value.trim() || value.length > confirmationCopyLimit(field) || (field !== "body" && /[\r\n]/.test(value)))
+              invalidCopy(`.${kind}.${field}`);
+          }
+        }
+      }
       for (const key of ["panelStyle", "titleStyle", "textStyle"]) {
         if (config[key] !== undefined) validateStyle(config[key], `ui.confirmationLayout.${key}`, issues);
       }
@@ -1614,6 +1671,10 @@ export function validateUISkinLayout(layout: unknown): CartridgeValidationResult
     }
   }
 
+  if (Array.isArray(layout.screens)) {
+    for (const message of storyControlPlacementErrors(layout as unknown as UISkinLayout))
+      issues.push(issue("ui_story_controls", message, "error", "ui.storyControls"));
+  }
   return splitIssues(issues);
 }
 
@@ -1680,6 +1741,14 @@ function contrastRatio(foreground?: string, background?: string): number | undef
 
 export function validateUISkinHealth(layout: UISkinLayout, options: UISkinHealthOptions = {}): CartridgeValidationResult {
   const issues: ValidationIssue[] = [];
+  if (options.availableAssetIds && !storyControlCatalogErrors(layout.storyControls).length) {
+    const available = new Set(options.availableAssetIds);
+    for (const control of layout.storyControls?.controls ?? []) {
+      for (const assetId of storyControlAssetIds(control.content)) {
+        if (!available.has(assetId)) issues.push(issue("ui_story_control_asset", `剧情控件「${control.name}」缺少图片素材 ${assetId}。`, "error", `ui.storyControls.${control.id}`));
+      }
+    }
+  }
   const assetPaths = new Set([...(options.availableAssetPaths ?? []), ...layout.assets.map((asset) => asset.path)]);
   const assetIds = new Set([...(options.availableAssetIds ?? []), ...layout.assets.map((asset) => asset.asset_id)]);
   for (const screen of layout.screens) {
@@ -2021,7 +2090,7 @@ export function getDefaultUISkinLayout(): UISkinLayout {
         ],
       },
       { screen_id: "game_menu", components: [{ component_id: "game_menu_nav", component_type: "game_menu_nav", required: true, rect: { x: 5, y: 12, width: 90, height: 12 } }] },
-      { screen_id: "save_load", components: [{ component_id: "save_grid", component_type: "save_slot_grid", required: true, rect: { x: 4, y: 20, width: 92, height: 74 }, style: { columns: 3, gap: 14 } }] },
+      { screen_id: "save_load", components: [{ component_id: "save_grid", component_type: "save_slot_grid", required: true, rect: { ...LEGACY_SAVE_GRID_RECT }, style: { columns: 3, gap: 14 } }] },
       { screen_id: "preferences", components: [{ component_id: "settings_group", component_type: "settings_group", required: true, rect: { x: 5, y: 18, width: 62, height: 70 }, mobileRect: { x: 5, y: 16, width: 90, height: 76 } }] },
       { screen_id: "history", components: [{ component_id: "history_list", component_type: "history_list", required: true, rect: { x: 5, y: 18, width: 90, height: 72 } }] },
       { screen_id: "gallery", components: [

@@ -65,6 +65,12 @@ export function collectCommandAssetFields(command: GameCommand, assets: readonly
   const field = (name: string, id: string | null | undefined, type: AssetType) => ({ field: name, asset_id: id?.trim() ?? "", asset_type: type });
   if (command.type === "background") return [field("background_id", command.background_id, "background")];
   if (command.type === "show_image") return [{ ...field("image_id", command.image_id, "ui"), allowedTypes: ["background", "sprite", "portrait", "ui"] }];
+  if (command.type === "story_control" && command.action === "show") return [
+    field("content.imageAssetId", command.content?.imageAssetId, "ui"),
+    field("content.backgroundAssetId", command.content?.backgroundAssetId, "ui"),
+  ].filter(item => Boolean(item.asset_id)).map(item => ({
+    ...item, allowedTypes: ["background", "sprite", "portrait", "ui"],
+  }));
   if (command.type === "video") return [field("video_id", command.video_id, "video")];
   if (command.type === "sprite") return command.visible === false ? [] : [field("sprite_id", command.sprite_id, "sprite")];
   if (command.type === "bgm") return command.action === "stop" ? [] : [field("bgm_id", command.bgm_id, "bgm")];

@@ -1,11 +1,18 @@
 """Durable, task-owned rendezvous for shared Editor validation/Runtime results."""
 import json
+import re
 import time
 from uuid import uuid4
 from pydantic import Field
 from app.models.common import StrictBaseModel
 from typing import Literal
 from app.core.errors import AIProviderError
+
+
+STORY_PREVIEW_TIMEOUT = re.compile(
+    r"剧情预览超时（(?:等待编辑器|读取授权图片|准备图片快照|(?:AgentVN|Ren’Py) · 控件 [1-8] · "
+    r"(?:准备隔离场景|启动 Runtime|等待 Runtime 回执|等待画面))）"
+)
 
 
 class PreviewDiagnostic(StrictBaseModel):
@@ -17,6 +24,9 @@ class PreviewDiagnostic(StrictBaseModel):
     missing_images: int = Field(ge=0, le=4096)
     overflow: bool
     clipped: bool
+    theme: Literal["agentvn", "renpy"] | None = None
+    control: int | None = Field(default=None, ge=0, le=7)
+    blocked: bool | None = None
 
 
 class LocalToolResult(StrictBaseModel):
@@ -39,7 +49,8 @@ class FinalProposalChecks:
 
     def for_batch(self, draft):
         expected = draft.model_dump(mode="json")
-        count = len(draft.components) + len(draft.edits)
+        story_count = len(draft.story_controls)
+        count = len(draft.components) + len(draft.edits) + story_count
         screens = {item.screen_id for item in [*draft.components, *draft.edits]}
 
         def check(action, success):
@@ -48,10 +59,23 @@ class FinalProposalChecks:
                 return {"status": "unverified"}
             result = receipt[1]
             if result.status in {"invalid", "error", "unavailable"}:
+                if story_count and success == "rendered" and result.status == "unavailable":
+                    reason = next((issue for issue in result.issues if STORY_PREVIEW_TIMEOUT.fullmatch(issue)), None)
+                    if reason:
+                        return {"status": result.status, "reason": reason}
                 return {"status": result.status}
             if not result.ok or result.component_count != count or result.status != success:
                 return {"status": "unverified"}
             if success == "rendered":
+                if story_count:
+                    expected_checks = {(theme, index) for theme in ("agentvn", "renpy") for index in range(story_count)}
+                    if {(item.theme, item.control) for item in result.preview} != expected_checks:
+                        return {"status": "unverified"}
+                    if any(item.screen != "player" or item.width < 1920 or item.height < 1080 or
+                           item.clipped or item.missing_images or item.blocked or item.components != 1
+                           for item in result.preview):
+                        return {"status": "invalid"}
+                    return {"status": success, "screens": ["player"], "themes": ["agentvn", "renpy"]}
                 if len(result.preview) != len(screens) or {item.screen for item in result.preview} != screens:
                     return {"status": "unverified"}
                 if any(item.clipped or item.overflow or item.missing_images for item in result.preview):
@@ -92,9 +116,12 @@ def public_tools(conn, process_id, *, include_request=True):
 
 def wait_local_tool(queue, process_id, action, draft, *, timeout_seconds=40):
     request_id = uuid4().hex
+    # The Editor distinguishes component and story drafts by the story_controls field.
+    exclude = None if draft.story_controls else {"story_controls"}
+    draft_json = draft.model_dump_json(exclude_none=True, exclude=exclude)
     with queue.conn:
         queue.conn.execute("INSERT INTO assistant_creation_local_tools (id,process_id,action,status,draft_json,created_at) VALUES (?,?,?,'pending',?,?)",
-            (request_id, process_id, action, draft.model_dump_json(exclude_none=True), int(time.time() * 1000)))
+            (request_id, process_id, action, draft_json, int(time.time() * 1000)))
     deadline = time.monotonic() + timeout_seconds
     try:
         while time.monotonic() < deadline:
@@ -127,7 +154,7 @@ def accept_local_result(conn, process_id, payload):
         if result.ok and result.status != ("validated" if row["action"] == "validate_assistant_draft" else "rendered"):
             raise ValueError("Inconsistent success status")
         conn.execute("UPDATE assistant_creation_local_tools SET status='completed',result_json=? WHERE id=?",
-            (result.model_dump_json(), row["id"]))
+            (result.model_dump_json(exclude_none=True), row["id"]))
         conn.commit()
     except Exception:
         conn.rollback()

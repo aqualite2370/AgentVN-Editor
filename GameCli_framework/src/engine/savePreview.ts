@@ -1,4 +1,4 @@
-import { toCanvas } from "html-to-image";
+import { toSvg } from "html-to-image";
 import { assetResolver } from "./assetResolver";
 import type { SaveData } from "../types/save";
 import { DEFAULT_SPRITE_SCALE, sanitizeSpriteScale } from "../../../shared/cartridge/spriteScale";
@@ -250,22 +250,35 @@ async function waitForImages(stage: HTMLElement): Promise<void> {
   }));
 }
 
-function canvasDataUrl(canvas: HTMLCanvasElement, quality: number): string {
-  return canvas.toDataURL("image/webp", quality);
-}
-
-function dataUrlBytes(dataUrl: string): number {
-  const payload = dataUrl.slice(dataUrl.indexOf(",") + 1);
-  return Math.ceil(payload.length * 0.75);
-}
-
-function encodePreview(canvas: HTMLCanvasElement): string | undefined {
-  for (const quality of [0.82, 0.74, 0.64, 0.54, 0.44]) {
-    const result = canvasDataUrl(canvas, quality);
-    if (dataUrlBytes(result) <= MAX_PREVIEW_BYTES) return result;
+async function encodePreview(canvas: HTMLCanvasElement): Promise<string | undefined> {
+  for (const quality of [0.82, 0.74, 0.64, 0.54, 0.44, 0.36]) {
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", quality));
+    if (!blob || blob.size > MAX_PREVIEW_BYTES) continue;
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
   }
-  const fallback = canvasDataUrl(canvas, 0.36);
-  return dataUrlBytes(fallback) <= MAX_PREVIEW_BYTES ? fallback : undefined;
+}
+
+async function snapshotCanvas(node: HTMLElement, width: number, height: number, excludeControls = false) {
+  const svg = await toSvg(node, { width, height, backgroundColor: "#090d14",
+    filter: excludeControls ? child => !(child instanceof Element && child.matches(PREVIEW_EXCLUDED_SELECTOR)) : undefined });
+  const image = new Image();
+  image.src = svg;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = PREVIEW_WIDTH;
+  canvas.height = PREVIEW_HEIGHT;
+  // The only consumer reads the pixels back for a save thumbnail.
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Cannot create save preview canvas");
+  context.fillStyle = "#090d14";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 export function getCachedSavePreview(save: PreviewIdentity): string | undefined {
@@ -295,19 +308,10 @@ export async function captureCurrentSavePreview(save: PreviewIdentity): Promise<
   try {
     await waitForImages(player);
     if (!player.isConnected || !identityMatches(save, playerIdentity(player))) return undefined;
-    const canvas = await toCanvas(player, {
-      width: rect.width,
-      height: rect.height,
-      canvasWidth: PREVIEW_WIDTH,
-      canvasHeight: PREVIEW_HEIGHT,
-      pixelRatio: 1,
-      cacheBust: false,
-      backgroundColor: "#090d14",
-      filter: (node) => !(node instanceof Element && node.matches(PREVIEW_EXCLUDED_SELECTOR)),
-    });
+    const canvas = await snapshotCanvas(player, rect.width, rect.height, true);
     const activePlayer = document.querySelector<HTMLElement>(".story-player[data-runtime-screen='playing']");
     if (activePlayer !== player || !identityMatches(save, playerIdentity(activePlayer))) return undefined;
-    return encodePreview(canvas);
+    return await encodePreview(canvas);
   } catch (error) {
     console.warn("Live save preview capture failed.", error);
     return undefined;
@@ -325,16 +329,8 @@ export async function renderSavePreviewFromState(save: SaveData): Promise<string
   document.body.append(stage);
   try {
     await waitForImages(stage);
-    const canvas = await toCanvas(stage, {
-      width: FALLBACK_STAGE_WIDTH,
-      height: FALLBACK_STAGE_HEIGHT,
-      canvasWidth: PREVIEW_WIDTH,
-      canvasHeight: PREVIEW_HEIGHT,
-      pixelRatio: 1,
-      cacheBust: false,
-      backgroundColor: "#090d14",
-    });
-    return encodePreview(canvas);
+    const canvas = await snapshotCanvas(stage, FALLBACK_STAGE_WIDTH, FALLBACK_STAGE_HEIGHT);
+    return await encodePreview(canvas);
   } catch (error) {
     console.warn("Save preview fallback render failed.", error);
     return undefined;

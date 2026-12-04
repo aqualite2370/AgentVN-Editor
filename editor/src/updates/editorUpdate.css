@@ -1,0 +1,284 @@
+.project-home-update-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.project-home-update-row.has-update-action {
+  grid-template-columns: 54px minmax(0, 1fr);
+}
+
+:root .project-home-update-row .home-update-button {
+  --global-control-focus-shadow: none;
+  --home-action-bg: var(--surface-2);
+  --home-action-border: var(--line);
+  --home-action-shadow: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--ink-strong);
+  cursor: pointer;
+}
+
+.project-home-update-row .home-update-button::before,
+.project-home-update-row .home-update-button::after {
+  content: none;
+}
+
+.project-home-update-row .home-update-button[data-has-update="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 8px 8px auto auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  opacity: 1;
+  transform: none;
+  mix-blend-mode: normal;
+  transition: none;
+  pointer-events: none;
+}
+
+.project-home-update-row .home-update-button[data-in-flight="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.project-home-update-row .home-update-button[aria-disabled="true"] {
+  cursor: wait;
+}
+
+.project-home-update-row .home-update-button:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--accent);
+  border-radius: 11px;
+  background: transparent;
+  filter: none;
+  opacity: 1;
+  transform: none;
+  transition: none;
+  pointer-events: none;
+}
+
+.project-home-update-row .home-update-status {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 14px;
+  pointer-events: none;
+}
+
+:root:has(.editor-update-dialog[open]) { scrollbar-gutter: auto; }
+
+.editor-update-dialog {
+  --update-surface: color-mix(in srgb, var(--surface) 96%, var(--bg));
+  --update-particle-rose: #e1efff;
+  --update-particle-warm: #b8d5f8;
+  --update-particle-edge: #8db4f0;
+  --update-particle-accent: #7c9fda;
+  --update-particle-soft: #a5ddd3;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--ink);
+  outline: none;
+}
+
+:root[data-theme="white_gray"] .editor-update-dialog {
+  --update-particle-rose: #c97d87;
+  --update-particle-warm: #ca9476;
+  --update-particle-edge: #b79591;
+  --update-particle-accent: #b66072;
+  --update-particle-soft: #ddaa9d;
+}
+
+.editor-update-dialog[open] {
+  display: grid;
+  place-items: center;
+}
+
+.editor-update-dialog::backdrop {
+  background: color-mix(in srgb, var(--bg) 54%, transparent);
+  backdrop-filter: blur(12px) saturate(1.08);
+  pointer-events: none;
+  opacity: 1;
+  animation: editor-update-backdrop 260ms ease-out;
+  transition: opacity 460ms ease-out;
+}
+
+.editor-update-dialog[data-stage="returning"]::backdrop { opacity: 0; }
+
+.editor-update-dialog > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.editor-update-panel {
+  position: relative;
+  z-index: 1;
+  width: min(400px, calc(100vw - 40px));
+  box-sizing: border-box;
+  padding: 29px 26px 23px;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line-strong));
+  border-radius: 14px;
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--accent) 13%, transparent), transparent 58%),
+    var(--update-surface);
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--bg) 72%, transparent), var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.editor-update-dialog[data-revealed="true"] .editor-update-panel {
+  opacity: 1;
+  pointer-events: auto;
+  animation: editor-update-reveal 230ms cubic-bezier(.23, 1, .32, 1) both;
+}
+
+.editor-update-panel h2 {
+  margin: 0 42px 0 0;
+  color: var(--ink-strong);
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.editor-update-panel p {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.editor-update-choices {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 23px;
+}
+
+.editor-update-panel :is(button, a) {
+  --update-action-tone: var(--warning);
+  --update-action-fill: var(--field);
+  --update-action-tint: 7%;
+  --update-action-edge: 34%;
+  --update-action-shadow: 0 0 0 0 transparent;
+  --global-control-focus-shadow: var(--update-action-focus, 0 0 0 0 transparent), var(--update-action-shadow);
+  --control-focus-enter-duration: 160ms;
+  --ease-emphasis: var(--ease-standard);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 13px;
+  border: 1px solid color-mix(in srgb, var(--update-action-tone) var(--update-action-edge), var(--line));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--update-action-tone) var(--update-action-tint), var(--update-action-fill));
+  color: var(--ink);
+  box-shadow: var(--global-control-focus-shadow);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+  transform: none;
+  transition: background-color 160ms var(--ease-standard), border-color 160ms var(--ease-standard),
+    color 160ms var(--ease-standard), box-shadow 160ms var(--ease-standard);
+}
+
+.editor-update-panel a { margin-top: 16px; }
+
+.editor-update-panel .editor-update-primary {
+  --update-action-tone: var(--accent);
+  --update-action-tint: 12%;
+  --update-action-edge: 68%;
+  color: var(--ink-strong);
+}
+
+.editor-update-panel .editor-update-close {
+  --update-action-tone: var(--accent);
+  --update-action-tint: 0%;
+  --update-action-edge: 0%;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 38px;
+  min-height: 38px;
+  padding: 0;
+}
+
+.editor-update-panel .editor-update-later {
+  --update-action-tone: var(--accent);
+  --update-action-fill: transparent;
+  --update-action-tint: 0%;
+  border-color: transparent;
+  margin-right: auto;
+  padding: 0 8px;
+  color: var(--muted);
+}
+
+.editor-update-panel :is(button, a):focus-visible {
+  --update-action-focus: 0 0 0 2px var(--update-surface), 0 0 0 4px var(--accent);
+}
+
+@media (hover: hover) {
+  .editor-update-panel :is(button, a):hover {
+    --update-action-tint: 13%;
+    --update-action-edge: 54%;
+  }
+
+  .editor-update-panel .editor-update-primary:hover:not(:active) {
+    --update-action-tint: 20%;
+    --update-action-edge: 85%;
+    --update-action-shadow: 0 3px 12px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .editor-update-panel .editor-update-later:hover {
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--ink);
+  }
+}
+
+.editor-update-panel :is(button, a):active {
+  --update-action-tint: 25%;
+  --update-action-edge: 82%;
+  --update-action-shadow: 0 0 0 0 transparent;
+}
+
+@keyframes editor-update-backdrop { from { opacity: 0; } to { opacity: 1; } }
+@keyframes editor-update-reveal {
+  from { opacity: 0; transform: translateY(6px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-update-dialog::backdrop,
+  .editor-update-dialog[data-revealed="true"] .editor-update-panel {
+    animation: none;
+    transition: none;
+  }
+}

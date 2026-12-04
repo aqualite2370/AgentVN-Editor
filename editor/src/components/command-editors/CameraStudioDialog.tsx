@@ -71,6 +71,7 @@ import {
   previewInheritedCameraPose,
 } from "../../utils/previewEntryPaths";
 import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
+import { firstShotPan } from "../../utils/firstShotPan";
 
 interface CameraStudioDialogProps {
   command: StructuredCameraCommand;
@@ -384,6 +385,7 @@ export function CameraStudioDialog({
         : false,
   );
   const [selectedShotIndex, setSelectedShotIndex] = useState(0);
+  const [panPresetEditing, setPanPresetEditing] = useState(false);
   const [draggedShotIndex, setDraggedShotIndex] = useState<number>();
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
@@ -780,9 +782,13 @@ export function CameraStudioDialog({
   function updatePose(pose: CameraPoseV1, shotIndex = selectedShotIndex) {
     if (draft.motion.kind === "sequence") {
       const normalized = safePose(pose, advanced);
-      const shots = draft.motion.shots.map((shot, index) => (
-        index === shotIndex ? { ...shot, to: normalized } : shot
-      ));
+      const shots = draft.motion.shots.map((shot, index) => {
+        if (index === shotIndex) return { ...shot, to: normalized };
+        if (panPresetEditing && index < 2 && shotIndex < 2 && normalized.zoom !== shot.to.zoom) {
+          return { ...shot, to: safePose({ ...shot.to, zoom: normalized.zoom }, advanced) };
+        }
+        return shot;
+      });
       const hasUnsafeShot = shots.some((shot) => !isCameraPoseSafe(shot.to));
       setDraft({
         ...draft,
@@ -814,6 +820,7 @@ export function CameraStudioDialog({
     });
     setSelectedShotIndex(0);
     setAdvanced(false);
+    setPanPresetEditing(false);
     setPlayhead(0);
     setPlaying(true);
   }
@@ -872,6 +879,7 @@ export function CameraStudioDialog({
 
   function deleteSequenceShot(index: number) {
     if (!sequenceMotion) return;
+    if (index < 2) setPanPresetEditing(false);
     const shots = sequenceMotion.shots.filter((_, shotIndex) => shotIndex !== index);
     if (shots.length === 1) {
       const remaining = shots[0];
@@ -911,6 +919,7 @@ export function CameraStudioDialog({
 
   function reorderSequenceShot(from: number, to: number) {
     if (!sequenceMotion || from === to) return;
+    if (from < 2 || to < 2) setPanPresetEditing(false);
     const shots = [...sequenceMotion.shots];
     const [moved] = shots.splice(from, 1);
     shots.splice(to, 0, moved);
@@ -1330,7 +1339,7 @@ export function CameraStudioDialog({
             <h2 id="camera-studio-title">{motionName(draft.motion.kind)}</h2>
             <p>只移动剧情世界层，对白、选项和系统界面会保持固定。</p>
           </div>
-          <button data-help-key="editor.control" type="button" className="camera-studio-close" onClick={closeStudio} aria-label="关闭运镜工作室">
+          <button type="button" className="camera-studio-close" onClick={closeStudio} aria-label="关闭运镜工作室">
             <X size={18} />
           </button>
         </header>
@@ -1343,6 +1352,7 @@ export function CameraStudioDialog({
                 <label className="camera-path-select">
                   选择继承机位的路线
                   <RichSelect
+                    helpKey="command.camera.route"
                     value={selectedPathId}
                     placeholder="请选择路线"
                     ariaLabel="选择继承机位的路线"
@@ -1361,7 +1371,7 @@ export function CameraStudioDialog({
                   <small>不同路线可能继承不同机位；路线失效时也可以明确改用单场景默认机位。</small>
                   <div className="camera-path-poses" aria-label="各路线继承机位">
                     {pathPoseSummaries.map((candidate, index) => (
-                      <button data-help-key="editor.control"
+                      <button data-help-key="command.camera.route"
                         type="button"
                         key={candidate.id}
                         className={selectedPath?.id === candidate.id ? "is-active" : ""}
@@ -1389,7 +1399,7 @@ export function CameraStudioDialog({
               <h3>动作</h3>
               <GlassSelectionGroup className="camera-kind-grid" selectedKey={draft.motion.kind === "sequence" ? "reframe" : draft.motion.kind}>
                 {(["reframe", "reset", "shake", "impact"] as const).map((kind) => (
-                  <button data-help-key="editor.control"
+                  <button
                     type="button"
                     key={kind}
                     className={draft.motion.kind === kind || (kind === "reframe" && draft.motion.kind === "sequence") ? "is-active" : ""}
@@ -1407,21 +1417,32 @@ export function CameraStudioDialog({
                 <section>
                   <h3>快速构图</h3>
                   <div className="camera-preset-grid">
-                    <button data-help-key="editor.control" type="button" onClick={() => applyPush(1.12)}>轻推</button>
-                    <button data-help-key="editor.control" type="button" onClick={() => applyPush(1.32)}>深推</button>
-                    <button data-help-key="editor.control"
+                    <button type="button" onClick={() => {
+                      const fresh = inserting && currentPose.zoom === 1
+                        && JSON.stringify(draft) === JSON.stringify(createDefaultCameraCommand("reframe"));
+                      const preset = firstShotPan(draft, fresh);
+                      setDraft(preset);
+                      if (preset.motion.kind === "sequence") setAdvanced(preset.motion.unsafe_overscan === true);
+                      setPanPresetEditing(true);
+                      setSelectedShotIndex(1);
+                      setPlaying(false);
+                      setPlayhead(0);
+                    }}>首机位起拍，匀速平移</button>
+                    <button type="button" onClick={() => applyPush(1.12)}>轻推</button>
+                    <button type="button" onClick={() => applyPush(1.32)}>深推</button>
+                    <button
                       type="button"
                       onClick={() => sequenceMotion ? updatePose(DEFAULT_CAMERA_POSE) : selectKind("reset")}
                     >
                       拉回全景
                     </button>
-                    <button data-help-key="editor.control" type="button" onClick={() => applyPan(-1, 0)}>向左平移</button>
-                    <button data-help-key="editor.control" type="button" onClick={() => applyPan(1, 0)}>向右平移</button>
-                    <button data-help-key="editor.control" type="button" onClick={() => applyPan(0, -1)}>向上平移</button>
-                    <button data-help-key="editor.control" type="button" onClick={() => applyPan(0, 1)}>向下平移</button>
+                    <button type="button" onClick={() => applyPan(-1, 0)}>向左平移</button>
+                    <button type="button" onClick={() => applyPan(1, 0)}>向右平移</button>
+                    <button type="button" onClick={() => applyPan(0, -1)}>向上平移</button>
+                    <button type="button" onClick={() => applyPan(0, 1)}>向下平移</button>
                   </div>
                   {reframeMotion && (
-                    <button data-help-key="editor.control"
+                    <button data-help-key="command.camera.sequence"
                       type="button"
                       className="camera-sequence-entry"
                       onClick={addSequenceShot}
@@ -1439,9 +1460,9 @@ export function CameraStudioDialog({
                         <div key={sprite.characterId}>
                           <strong>{sprite.characterId}</strong>
                           <span>
-                            <button data-help-key="editor.control" type="button" onClick={() => focusCharacter(sprite, 1.1)}>环境</button>
-                            <button data-help-key="editor.control" type="button" onClick={() => focusCharacter(sprite, 1.25)}>中景</button>
-                            <button data-help-key="editor.control" type="button" onClick={() => focusCharacter(sprite, 1.5)}>近景</button>
+                            <button type="button" onClick={() => focusCharacter(sprite, 1.1)}>环境</button>
+                            <button type="button" onClick={() => focusCharacter(sprite, 1.25)}>中景</button>
+                            <button type="button" onClick={() => focusCharacter(sprite, 1.5)}>近景</button>
                           </span>
                         </div>
                       ))}
@@ -1451,15 +1472,15 @@ export function CameraStudioDialog({
                 <section className="camera-number-grid">
                   <label>
                     横向中心
-                    <NumberInput data-help-key="editor.control" type="number" min="0" max="1" step="0.01" value={targetPose.center_x} onChange={(event) => updatePose({ ...targetPose, center_x: Number(event.target.value) })} />
+                    <NumberInput data-help-key="command.camera.centerX" type="number" min="0" max="1" step="0.01" value={targetPose.center_x} onChange={(event) => updatePose({ ...targetPose, center_x: Number(event.target.value) })} />
                   </label>
                   <label>
                     纵向中心
-                    <NumberInput data-help-key="editor.control" type="number" min="0" max="1" step="0.01" value={targetPose.center_y} onChange={(event) => updatePose({ ...targetPose, center_y: Number(event.target.value) })} />
+                    <NumberInput data-help-key="command.camera.centerY" type="number" min="0" max="1" step="0.01" value={targetPose.center_y} onChange={(event) => updatePose({ ...targetPose, center_y: Number(event.target.value) })} />
                   </label>
                   <label>
                     缩放倍数
-                    <NumberInput data-help-key="editor.control"
+                    <NumberInput data-help-key="command.camera.zoom"
                       type="number"
                       min={advanced ? 0.5 : 1}
                       max={advanced ? 4 : 2.5}
@@ -1477,6 +1498,7 @@ export function CameraStudioDialog({
                 <label>
                   强度
                   <RangeControl
+                    helpKey="command.camera.intensity"
                     ariaLabel="运镜强度"
                     min={0}
                     max={1}
@@ -1493,6 +1515,7 @@ export function CameraStudioDialog({
                 <label>
                   方向
                   <RichSelect
+                    helpKey="command.camera.direction"
                     value={impulseMotion.direction}
                     ariaLabel="运镜方向"
                     options={impulseMotion.kind === "shake"
@@ -1537,7 +1560,7 @@ export function CameraStudioDialog({
             <section className="camera-number-grid">
               <label>
                 时长（毫秒）
-                <NumberInput data-help-key="editor.control"
+                <NumberInput data-help-key="command.camera.duration"
                   type="number"
                   min="0"
                   max={draft.motion.kind === "reframe" || draft.motion.kind === "sequence" || draft.motion.kind === "reset" ? 10000 : 3000}
@@ -1550,6 +1573,7 @@ export function CameraStudioDialog({
                 <label>
                   缓动
                   <RichSelect
+                    helpKey="command.camera.easing"
                     value={easingChoice}
                     ariaLabel="运镜缓动"
                     options={[
@@ -1584,7 +1608,7 @@ export function CameraStudioDialog({
                   ] as const).map(([label, index, minimum, maximum]) => (
                     <label key={label}>
                       {label}
-                      <NumberInput data-help-key="editor.control"
+                      <NumberInput data-help-key="command.camera.curvePoint"
                         type="number"
                         min={minimum}
                         max={maximum}
@@ -1601,13 +1625,13 @@ export function CameraStudioDialog({
                 <p className="camera-sequence-blocking-note">连续运镜会完整播放后再继续剧情。</p>
               ) : (
                 <label className="camera-check-row">
-                  <input data-help-key="editor.control" type="checkbox" checked={draft.blocking} onChange={(event) => setDraft({ ...draft, blocking: event.target.checked })} />
+                  <input data-help-key="command.camera.blocking" type="checkbox" checked={draft.blocking} onChange={(event) => setDraft({ ...draft, blocking: event.target.checked })} />
                   等镜头结束再继续剧情
                 </label>
               )}
               {(draft.motion.kind === "reframe" || draft.motion.kind === "sequence") && (
                 <label className="camera-check-row">
-                <input data-help-key="editor.control"
+                <input data-help-key="command.camera.advanced"
                   type="checkbox"
                   checked={advanced}
                   onChange={(event) => {
@@ -1715,7 +1739,7 @@ export function CameraStudioDialog({
                           ["south-west", "左下角"],
                           ["south-east", "右下角"],
                         ] as const).map(([corner, label]) => (
-                          <button data-help-key="editor.control"
+                          <button
                             type="button"
                             key={corner}
                             className={`camera-frame-handle is-${corner}`}
@@ -1772,7 +1796,7 @@ export function CameraStudioDialog({
                       ["south-west", "左下角"],
                       ["south-east", "右下角"],
                     ] as const).map(([corner, label]) => (
-                      <button data-help-key="editor.control"
+                      <button
                         type="button"
                         key={corner}
                         className={`camera-frame-handle is-${corner}`}
@@ -1835,7 +1859,7 @@ export function CameraStudioDialog({
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={(event) => sequenceDrop(event, index)}
                       >
-                        <button data-help-key="editor.control"
+                        <button
                           type="button"
                           className="camera-shot-select"
                           onClick={() => selectSequenceShot(index)}
@@ -1856,7 +1880,8 @@ export function CameraStudioDialog({
                           <span>镜头 {index + 1}</span>
                           <small>{(shot.duration_ms / 1000).toFixed(2)}s</small>
                         </button>
-                        <button data-help-key="editor.control"
+                        <button
+                          data-help-key="command.camera.deleteShot"
                           type="button"
                           className="camera-shot-delete"
                           onClick={() => deleteSequenceShot(index)}
@@ -1866,7 +1891,7 @@ export function CameraStudioDialog({
                         </button>
                       </div>
                     ))}
-                    <button data-help-key="editor.control"
+                    <button data-help-key="command.camera.sequence"
                       type="button"
                       className="camera-shot-add"
                       onClick={addSequenceShot}
@@ -1889,7 +1914,7 @@ export function CameraStudioDialog({
               )}
                 </div>
                 {runtimeMinimized && (
-                  <button data-help-key="editor.control"
+                  <button data-help-key="command.camera.preview"
                     ref={runtimeRestoreButtonRef}
                     type="button"
                     className="camera-runtime-restore"
@@ -1926,10 +1951,10 @@ export function CameraStudioDialog({
                   <header>
                     <span><Maximize2 size={14} /> GameCLI</span>
                     <div>
-                      <button data-help-key="editor.control" type="button" onClick={minimizeRuntimePreview} aria-label="最小化 GameCLI 预览">
+                      <button type="button" onClick={minimizeRuntimePreview} aria-label="最小化 GameCLI 预览">
                         <Minimize2 size={13} /> 最小化
                       </button>
-                      <button data-help-key="editor.control"
+                      <button
                         type="button"
                         onClick={toggleRuntimeExpanded}
                         aria-label={runtimeExpanded ? "还原 GameCLI 预览" : "放大 GameCLI 预览"}
@@ -1937,13 +1962,14 @@ export function CameraStudioDialog({
                         {runtimeExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
                         {runtimeExpanded ? "还原" : "放大"}
                       </button>
-                      <button data-help-key="editor.control" type="button" onClick={runtimeTransition.forceReload}><RefreshCw size={13} /> 重新连接</button>
+                      <button data-help-key="command.camera.reconnect" type="button" onClick={runtimeTransition.forceReload}><RefreshCw size={13} /> 重新连接</button>
                     </div>
                   </header>
                   {legacyComparisonCommand && (
                     <GlassSelectionGroup className="camera-runtime-comparison" role="group" ariaLabel="转换前新旧效果对比" selectedKey={runtimeComparison}>
                       <span>转换前对比</span>
-                      <button data-help-key="editor.control"
+                      <button
+                        data-help-key="command.camera.previewNew"
                         type="button"
                         className={runtimeComparison === "structured" ? "is-active" : ""}
                         data-glass-selected={runtimeComparison === "structured"}
@@ -1952,7 +1978,8 @@ export function CameraStudioDialog({
                       >
                         新版运镜
                       </button>
-                      <button data-help-key="editor.control"
+                      <button
+                        data-help-key="command.camera.previewLegacy"
                         type="button"
                         className={runtimeComparison === "legacy" ? "is-active" : ""}
                         data-glass-selected={runtimeComparison === "legacy"}
@@ -1985,7 +2012,7 @@ export function CameraStudioDialog({
             </div>
 
             <div className="camera-playback-bar">
-              <button data-help-key="editor.control"
+              <button
                 type="button"
                 onClick={() => {
                   if (!playing && sequenceMotion) {
@@ -2003,7 +2030,7 @@ export function CameraStudioDialog({
               >
                 {playing ? <Pause size={16} /> : <Play size={16} />}
               </button>
-              <button data-help-key="editor.control" type="button" onClick={() => { resetPlayback(); sendRuntimeControl("replay"); }} aria-label="重播运镜"><RotateCcw size={16} /></button>
+              <button data-help-key="command.camera.replay" type="button" onClick={() => { resetPlayback(); sendRuntimeControl("replay"); }} aria-label="重播运镜"><RotateCcw size={16} /></button>
               <label>
                 播放位置
                 <span className={`camera-playback-track${sequenceMotion ? " is-sequence" : ""}`}>
@@ -2023,6 +2050,7 @@ export function CameraStudioDialog({
                     </span>
                   )}
                   <RangeControl
+                    helpKey="command.camera.playhead"
                     ariaLabel="运镜播放位置"
                     className="camera-playback-range"
                     min={0}
@@ -2036,7 +2064,7 @@ export function CameraStudioDialog({
               </label>
               <GlassSelectionGroup className="camera-speed-group" ariaLabel="预览速度" selectedKey={playbackRate}>
                 {([0.5, 1, 2] as const).map((rate) => (
-                  <button data-help-key="editor.control"
+                  <button
                     type="button"
                     key={rate}
                     className={playbackRate === rate ? "is-active" : ""}
@@ -2051,7 +2079,7 @@ export function CameraStudioDialog({
                 ))}
               </GlassSelectionGroup>
               <label className="camera-check-row">
-                <input data-help-key="editor.control" type="checkbox" checked={reducedPreview} onChange={(event) => setReducedPreview(event.target.checked)} />
+                <input data-help-key="command.camera.lowMotionPreview" type="checkbox" checked={reducedPreview} onChange={(event) => setReducedPreview(event.target.checked)} />
                 低动态演出
               </label>
             </div>
@@ -2067,8 +2095,8 @@ export function CameraStudioDialog({
         </div>
 
         <footer className="camera-studio-footer">
-          <button data-help-key="editor.control" type="button" className="camera-studio-cancel" onClick={closeStudio}>取消</button>
-          <button data-help-key="editor.control" type="button" className="camera-studio-apply" onClick={() => onApply(draft)}>应用运镜</button>
+          <button type="button" className="camera-studio-cancel" onClick={closeStudio}>取消</button>
+          <button data-help-key="command.camera.apply" type="button" className="camera-studio-apply" onClick={() => onApply(draft)}>应用运镜</button>
         </footer>
         <p className="sr-only" aria-live="polite">{announceText}</p>
       </section>

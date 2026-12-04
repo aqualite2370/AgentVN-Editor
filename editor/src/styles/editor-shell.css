@@ -37,6 +37,12 @@
   transition: filter calc(800ms / var(--editor-workspace-playback-rate)) cubic-bezier(0.16, 0.86, 0.18, 1);
 }
 
+body:has(.toolbar-popover.workspace-task-panel:is(.assistant, .preview, .timeline):not(.toolbar-popover-morph-ghost))
+  .editor-workspace-body .editor-workspace > .flow-surface {
+  transition-duration: 500ms;
+  transition-timing-function: linear(0, .40951 10%, .67232 20%, .83193 30%, .92224 40%, .96875 50%, .98976 60%, .99757 70%, .99968 80%, .99999 90%, 1);
+}
+
 /* Presentation snapshots retain the source classes, but never own workspace
    state. Counting their .is-open would reblur the canvas after the real exit. */
 body:has(.toolbar-popover.workspace-task-panel:not(.cartridge):not(.toolbar-popover-morph-ghost).is-open)

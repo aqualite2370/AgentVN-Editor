@@ -80,17 +80,27 @@
 }
 
 .workspace-surface-nav button.is-active {
-  border-color: color-mix(in srgb, var(--accent) 78%, var(--line-strong)) !important;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--accent) 28%, transparent), color-mix(in srgb, var(--accent) 10%, transparent)),
-    color-mix(in srgb, var(--surface-2) 82%, transparent) !important;
+  border-color: transparent !important;
+  background: transparent !important;
   color: color-mix(in srgb, var(--accent) 72%, var(--ink-strong));
   opacity: 1;
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 22%, transparent), inset 0 1px color-mix(in srgb, white 22%, transparent) !important;
+  box-shadow: none;
 }
 
-.workspace-surface-nav .glass-selection-indicator { filter: none; }
-.workspace-surface-nav .glass-selection-indicator::before { filter: none; opacity: 0.2; }
+/* Keep the visible stroke and fill on the same travelling surface. */
+.workspace-surface-nav .glass-selection-indicator {
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--accent) 78%, var(--line-strong));
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 28%, transparent), color-mix(in srgb, var(--accent) 10%, transparent)),
+    color-mix(in srgb, var(--surface-2) 82%, transparent);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 22%, transparent), inset 0 1px color-mix(in srgb, white 22%, transparent);
+  filter: none;
+}
+.workspace-surface-nav .glass-selection-indicator::before,
+.workspace-surface-nav .glass-selection-indicator::after { content: none; }
+.workspace-surface-nav .glass-selection-material { display: none; }
 
 .advanced-tab-pending {
   position: absolute;
@@ -152,7 +162,11 @@
 }
 .advanced-tools-panel > nav button.is-active {
   color: var(--ink-strong);
-  box-shadow: inset 0 -2px var(--accent) !important;
+}
+.toolbar-popover.advanced .advanced-tools-panel > nav.glass-selection-group
+  .glass-selection-track > button[data-glass-selected="true"]:not(:focus-visible) {
+  --global-control-focus-shadow: none;
+  box-shadow: none !important;
 }
 .advanced-tools-panel .advanced-tab-content:is(.is-entering, .is-leaving) {
   animation: none !important;
@@ -251,9 +265,19 @@
   opacity: 1 !important;
   transform: none !important;
 }
+.toolbar-popover.measure-options-boundary {
+  transform: none !important;
+}
 .editor-container-morph-shell {
-  contain: paint;
-  will-change: transform, clip-path;
+  contain: layout;
+  will-change: transform, opacity;
+}
+.editor-container-morph-shell > div {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: inherit;
+  transition: none;
 }
 /* Editor FLIP deltas are measured from the top-left corner. The legacy wide
    layout rule uses a centered origin and outranks the generic morph selector;
@@ -281,6 +305,41 @@
   to { opacity: 0; transform: translate3d(var(--workspace-task-motion-distance), 0, 0); }
 }
 
+/* Lazer drawer tracks. OutQuint samples use the osu-framework MIT notice
+   in OSU-FRAMEWORK-LICENCE.txt. The fade finishes before the slide. */
+:root {
+  --lazer-drawer-out-quint: linear(0, .226219 5%, .40951 10%, .556295 15%, .67232 20%, .762695 25%, .83193 30%, .883971 35%, .92224 40%, .949672 45%, .96875 50%, .981547 55%, .98976 60%, .994748 65%, .99757 70%, .999023 75%, .99968 80%, .999924 85%, .99999 90%, 1);
+}
+.toolbar-popover.workspace-task-panel:is(.assistant, .preview, .timeline):not(.has-container-morph) {
+  --lazer-sidebar-offset: min(72px, 5vw);
+  --lazer-slide-time: 600ms;
+  --lazer-fade-time: 300ms;
+}
+.toolbar-popover.workspace-task-panel:is(.assistant, .preview, .timeline):not(.has-container-morph).is-open:not(.is-entered):not(.is-morph-settled) {
+  animation: lazer-sidebar-enter var(--lazer-slide-time) var(--lazer-drawer-out-quint) both,
+    lazer-sidebar-fade-in var(--lazer-fade-time) var(--lazer-drawer-out-quint) both !important;
+}
+.toolbar-popover.workspace-task-panel:is(.assistant, .preview, .timeline):not(.has-container-morph).is-closing {
+  animation: lazer-sidebar-exit var(--lazer-slide-time) var(--lazer-drawer-out-quint) both,
+    lazer-sidebar-fade-out var(--lazer-fade-time) var(--lazer-drawer-out-quint) both !important;
+}
+@keyframes lazer-sidebar-enter {
+  from { transform: var(--workspace-task-enter-start-transform, translate3d(var(--lazer-sidebar-offset), 0, 0)); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes lazer-sidebar-exit {
+  from { transform: var(--workspace-task-exit-start-transform, translate3d(0, 0, 0)); }
+  to { transform: translate3d(var(--lazer-sidebar-offset), 0, 0); }
+}
+@keyframes lazer-sidebar-fade-in {
+  from { opacity: var(--workspace-task-enter-start-opacity, 0); }
+  to { opacity: 1; }
+}
+@keyframes lazer-sidebar-fade-out {
+  from { opacity: var(--workspace-task-exit-start-opacity, 1); }
+  to { opacity: 0; }
+}
+
 .workspace-surface-nav button.is-active svg {
   color: var(--accent);
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 42%, transparent));
@@ -293,8 +352,8 @@
   .toolbar-popover.workspace-task-panel:not(.cartridge) {
     --workspace-task-motion-distance: 5px;
   }
-  .toolbar-popover.workspace-task-panel:not(.cartridge).is-open,
-  .toolbar-popover.workspace-task-panel.is-closing {
+  .toolbar-popover.workspace-task-panel:not(.cartridge, .assistant, .preview, .timeline).is-open,
+  .toolbar-popover.workspace-task-panel:not(.assistant, .preview, .timeline).is-closing {
     animation-duration: calc(800ms / var(--editor-workspace-playback-rate)) !important;
     animation-timing-function: var(--ease-editor-container) !important;
   }

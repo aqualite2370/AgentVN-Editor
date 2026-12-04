@@ -1,4 +1,7 @@
-import { ensureRenpyHelpScreen, getDefaultUISkinLayout, migrateLegacyUISkinLayout, type UISkinLayout } from "./uiSkin";
+import {
+  DEFAULT_RENPY_SAVE_GRID_RECT, LEGACY_SAVE_GRID_RECT, UI_LAYOUT_VERSION, ensureRenpyHelpScreen,
+  getDefaultUISkinLayout, migrateLegacyUISkinLayout, type UISkinLayout,
+} from "./uiSkin";
 import type { AssetManifestItem } from "./types";
 import { assetIdFromUILayoutReference } from "./uiAssetReference";
 import { minimumRuntimeVersionForLayout } from "./runtimeCapabilities";
@@ -12,6 +15,8 @@ export interface RuntimeUILayoutProfiles {
   version: 1;
   activeType: RuntimeLayoutType;
   profiles: { agentvn: UISkinLayout; renpy?: UISkinLayout };
+  /** Editor-only. Allows the old rectangle to be deliberately authored after migration. */
+  renpySaveGridDefaultsMigrated?: true;
 }
 
 export interface RuntimeUILayoutSettings {
@@ -28,6 +33,36 @@ function isLayout(value: unknown): value is UISkinLayout {
     && Array.isArray(layout.assets) && Array.isArray(layout.screens)
     && layout.screens.every((screen) => Boolean(screen && typeof screen.screen_id === "string"
       && Array.isArray(screen.components)));
+}
+
+function renpySaveGrid(layout: UISkinLayout) {
+  return layout.screens.find(screen => screen.screen_id === "save_load")?.components.find(
+    component => component.component_id === "save_grid" && component.component_type === "save_slot_grid",
+  );
+}
+
+function matchesFields(actual: unknown, expected: Record<string, unknown>): boolean {
+  if (!actual || typeof actual !== "object" || Array.isArray(actual)) return false;
+  const fields = actual as Record<string, unknown>;
+  return Object.keys(fields).filter(key => fields[key] !== undefined).length === Object.keys(expected).length
+    && Object.entries(expected).every(([key, value]) => fields[key] === value);
+}
+
+function migrateRenpySaveGridDefault(layout: UISkinLayout) {
+  const grid = renpySaveGrid(layout);
+  if (!grid || layout.ui_layout_version !== UI_LAYOUT_VERSION) return;
+  // Page and shared structure overrides belong to the same grid as its local style.
+  if ([layout.renpy?.shared, layout.renpy?.save_load].some(
+    style => style?.saveColumns !== undefined || style?.saveGap !== undefined,
+  )) return;
+  if (matchesFields(grid.rect, LEGACY_SAVE_GRID_RECT)
+    && matchesFields(grid.style, { columns: 3, gap: 14 })
+    && matchesFields(grid, {
+      component_id: "save_grid", component_type: "save_slot_grid", required: true,
+      rect: grid.rect, style: grid.style,
+    })) {
+    grid.rect = { ...DEFAULT_RENPY_SAVE_GRID_RECT };
+  }
 }
 
 export function resolveRuntimeUILayoutSettings(settings: RuntimeUILayoutSettings = {}): {
@@ -55,6 +90,13 @@ export function resolveRuntimeUILayoutSettings(settings: RuntimeUILayoutSettings
   // a discriminator copied from the other profile. Do not rewrite inactive data.
   if (profiles.activeType === "renpy") {
     runtimeUILayout.layout_type = "renpy";
+    if (profiles.renpySaveGridDefaultsMigrated !== true) {
+      // The project clone owns this write. An inactive profile waits until it is selected.
+      if (existing || settings.runtimeUILayout?.ui_layout_version === UI_LAYOUT_VERSION) {
+        migrateRenpySaveGridDefault(runtimeUILayout);
+      }
+      profiles.renpySaveGridDefaultsMigrated = true;
+    }
     runtimeUILayout = ensureRenpyHelpScreen(runtimeUILayout);
   }
   else if (runtimeUILayout.layout_type === "renpy") delete runtimeUILayout.layout_type;
@@ -77,15 +119,44 @@ export function resolveRuntimeUILayoutSettings(settings: RuntimeUILayoutSettings
 
 export function updateActiveRuntimeUILayout(settings: RuntimeUILayoutSettings, layout: UISkinLayout) {
   const next = resolveRuntimeUILayoutSettings(settings);
-  next.runtimeUILayoutProfiles.profiles[next.runtimeUILayoutProfiles.activeType] =
-    structuredClone(migrateLegacyUISkinLayout(layout));
+  const { profiles, activeType } = next.runtimeUILayoutProfiles;
+  profiles[activeType] = structuredClone(migrateLegacyUISkinLayout(layout));
+  const other = activeType === "renpy" ? "agentvn" : "renpy";
+  if (profiles[other]) profiles[other] = syncStoryControls(profiles[activeType]!, profiles[other]!);
   return resolveRuntimeUILayoutSettings(next);
+}
+
+function syncStoryControls(source: UISkinLayout, destination: UISkinLayout): UISkinLayout {
+  if (!source.storyControls && !destination.storyControls) return destination;
+  const placements = source.screens.find(screen => screen.screen_id === "player")?.components
+    .filter(component => component.component_type === "story_control") ?? [];
+  return {
+    ...destination,
+    storyControls: source.storyControls ? structuredClone(source.storyControls) : undefined,
+    screens: destination.screens.map(screen => {
+      if (screen.screen_id !== "player") return screen;
+      const byId = new Map(screen.components.filter(component => component.component_type === "story_control")
+        .map(component => [component.component_id, component]));
+      return {
+        ...screen,
+        components: [
+          ...screen.components.filter(component => component.component_type !== "story_control"),
+          ...placements.map(component => ({
+            ...(byId.get(component.component_id) ?? structuredClone(component)),
+            label: component.label,
+          })),
+        ],
+      };
+    }),
+  };
 }
 
 /** Title/dialog defaults; remaining Ren'Py pages are delivered incrementally. */
 export function createRenpyUILayout(): UISkinLayout {
   const layout = getDefaultUISkinLayout();
   layout.layout_type = "renpy";
+  const saveGrid = renpySaveGrid(layout);
+  if (saveGrid) saveGrid.rect = { ...DEFAULT_RENPY_SAVE_GRID_RECT };
   layout.target_runtime = minimumRuntimeVersionForLayout(layout.target_runtime, layout);
   layout.name = "Ren’Py 默认布局";
   // Keep the built-in profile on the same restrained hierarchy as the
@@ -209,7 +280,7 @@ export function switchRuntimeUILayoutType(settings: RuntimeUILayoutSettings, typ
   if (type !== "agentvn" && type !== "renpy") throw new Error("LAYOUT_TYPE_INVALID: 不支持的布局类型。");
   const next = resolveRuntimeUILayoutSettings(settings);
   if (type === "renpy" && !next.runtimeUILayoutProfiles.profiles.renpy) {
-    next.runtimeUILayoutProfiles.profiles.renpy = createRenpyUILayout();
+    next.runtimeUILayoutProfiles.profiles.renpy = syncStoryControls(next.runtimeUILayout, createRenpyUILayout());
   }
   next.runtimeUILayoutProfiles.activeType = type;
   return resolveRuntimeUILayoutSettings(next);
@@ -230,7 +301,7 @@ export function collectUILayoutAssetIds(
       // Runtime fontFamilyForAsset and the font packer both accept trimmed IDs.
       // Match their lookup without rewriting the authored layout/style.
       if (key === "fontAssetId" && value.trim()) ids.add(value.trim());
-      if ((key === "assetId" || key === "asset_id") && value) ids.add(value);
+      if (["assetId", "asset_id", "imageAssetId", "backgroundAssetId"].includes(key) && value) ids.add(value);
       if (byPath.has(value)) ids.add(byPath.get(value)!);
     } else if (Array.isArray(value)) value.forEach((item) => visit(item));
     else if (value && typeof value === "object") {

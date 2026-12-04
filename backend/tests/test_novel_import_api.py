@@ -1,7 +1,9 @@
 import inspect
+import json
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.api import routes_novel_import
 from app.ai.structured_normalization import normalize_structured_payload
@@ -14,7 +16,9 @@ from app.models.novel_import import (
     ChapterCandidate,
     CharacterCandidate,
     ConflictPoint,
+    NovelAiChapterSceneBatch,
     NovelAiChapterScenePlan,
+    NovelAiAdaptSceneRequest,
     NovelAiBranchSuggestionResponse,
     NovelAiChunkAnalysis,
     NovelAiChunkEntityIndex,
@@ -39,8 +43,35 @@ def _provider_selection() -> dict[str, object]:
     return {"connection_id": "conn", "model_id": "model", "base_url": "http://localhost", "api_key": "sk-test"}
 
 
+def test_stream_adaptation_reuses_main_scene_and_only_requests_missing_analysis(monkeypatch) -> None:
+    service = NovelImportService()
+    scene = _scene_plan().scenes[0]
+    beat = SceneBeat(scene_id="already_paid", title=scene.title, summary=scene.summary, chapter=0,
+                     commands=[{"type": "narration", "text": "已保存的主线"}])
+    calls = []
+
+    def stream(model, *args, **kwargs):
+        calls.append(model)
+        yield "status", "fixture"
+        return NovelAiConflictAnalysisResponse(conflict_points=[])
+
+    monkeypatch.setattr(service, "_stream_structured_result", stream)
+    request = NovelAiAdaptSceneRequest(scene_candidate=scene, known_characters=[], import_options={},
+                                    memory_mode="none", provider_selection=_provider_selection(),
+                                    scene_beat_checkpoint=beat, scene_beat_warnings=["已保存的提示"])
+    events = list(service.stream_ai_adapt_scene(request))
+    assert calls == [NovelAiConflictAnalysisResponse]
+    assert [payload["stage"] for event, payload in events if event == "checkpoint"] == ["scene_beat", "conflict_points"]
+    assert events[-1][1].adapted_scene.scene_beat == beat
+    assert "已保存的提示" in events[-1][1].warnings
+
+
 def test_novel_adaptation_prompt_covers_every_editor_event_type() -> None:
-    prompt_source = inspect.getsource(NovelImportService._adapt_scene_beat_user_prompt)
+    prompt_source = NovelImportService._adapt_scene_beat_user_prompt(NovelAiAdaptSceneRequest(
+        scene_candidate=_scene_plan().scenes[0],
+        known_characters=[], previous_scene_summary="", outline_summary=_outline().summary,
+        import_options={}, memory_mode="none", provider_selection=_provider_selection(),
+    ))
     expected = {
         "dialog",
         "narration",
@@ -361,29 +392,28 @@ def _scene_plan() -> NovelAiScenePlanResponse:
     )
 
 
-def _chapter_scene_plan() -> NovelAiChapterScenePlan:
-    return NovelAiChapterScenePlan(
-        chapter_id="chapter_1",
-        scenes=[
-            SceneCandidate(
-                scene_candidate_id="scene_candidate_1",
-                chapter_id="chapter_1",
-                title="抵达车站",
-                display_name="第 1 场",
-                index=0,
-                start_offset=0,
-                end_offset=120,
-                location_hint="车站",
-                time_hint="夜里",
-                characters=["林澈"],
-                source_excerpt="林澈低声道：“你来了。”",
-                summary="主角抵达车站。",
-                confidence=0.8,
-            )
-        ],
-        warnings=[],
-        needs_review=False,
-    )
+def _batch_input(prompt: str) -> dict:
+    prefix = "本批输入 JSON:\n"
+    assert prompt.startswith(prefix)
+    data, _ = json.JSONDecoder().raw_decode(prompt[len(prefix):])
+    assert data["end_offset"] - data["start_offset"] == len(data["text"])
+    return data
+
+
+def _scene_batch(batch: dict, *, count: int | None = None) -> NovelAiChapterSceneBatch:
+    text = batch["text"]
+    start = batch["start_offset"]
+    count = batch["min_scene_count"] if count is None else count
+    scenes = []
+    for i in range(count):
+        left, right = len(text) * i // count, len(text) * (i + 1) // count
+        excerpt = text[left:right]
+        scenes.append({
+            "title": f"场景 {start + left}", "summary": "根据本批原文规划。",
+            "start_offset": start + left, "end_offset": start + right,
+            "start_quote": excerpt[:24], "end_quote": excerpt[-24:],
+        })
+    return NovelAiChapterSceneBatch(scenes=scenes)
 
 
 def _adapt_response() -> AdaptSceneResponse:
@@ -608,9 +638,9 @@ def test_novel_import_ai_routes_use_mcp_tool_path(monkeypatch) -> None:
         if model is NovelAiOutlineIndex:
             assert "人物和地点索引" in system_prompt
             return _outline_index()
-        if model is NovelAiChapterScenePlan:
+        if model is NovelAiChapterSceneBatch:
             assert "SceneCandidate" in system_prompt
-            return _chapter_scene_plan()
+            return _scene_batch(_batch_input(prompt))
         if model is SceneBeat:
             assert "SceneBeat" in system_prompt
             return _adapt_response().adapted_scene.scene_beat
@@ -659,7 +689,7 @@ def test_novel_import_ai_routes_use_mcp_tool_path(monkeypatch) -> None:
     assert plan_response.status_code == 200
     plan = plan_response.json()
     assert plan["chapter_id"] == "chapter_1"
-    assert plan["scenes"]
+    assert [scene["source_excerpt"] for scene in plan["scenes"]] == ["林澈低声道：“你来了。”"]
 
     adapt_response = client.post(
         "/api/novel/import/ai_adapt_scene",
@@ -682,78 +712,34 @@ def test_novel_import_ai_routes_use_mcp_tool_path(monkeypatch) -> None:
         NovelAiOutlineMainline,
         NovelAiOutlineStructure,
         NovelAiOutlineIndex,
-        NovelAiChapterScenePlan,
+        NovelAiChapterSceneBatch,
         NovelAiConflictAnalysisResponse,
         SceneBeat,
         NovelAiConflictAnalysisResponse,
     ]
 
 
-def test_novel_import_ai_plan_chapter_repairs_scene_minimum_and_branch_shortfall(monkeypatch) -> None:
+def test_novel_import_ai_plan_chapter_retries_short_batch_and_reports_branch_shortfall(monkeypatch) -> None:
     calls: list[type[object]] = []
-    paragraph = "夜里，林澈在车站等待。陈雨问：“你真的要走吗？”雨声落下，灯光闪烁。\n\n"
-    text = (paragraph * ((6000 // len(paragraph)) + 2))[:6000]
-    min_scene_count = suggested_scene_count_for_text(len(text))
-    chapter = ChapterCandidate(
-        chapter_id="chapter_long",
-        title="长样本",
-        index=0,
-        start_offset=0,
-        end_offset=len(text),
-        summary="长样本章节。",
-        confidence=0.9,
-    )
+    batches: list[dict] = []
+    paragraph = "夜里，林澈在车站等待。陈雨问：‘你真的要走吗？’雨声落下，灯光闪烁。\n\n"
+    text = (paragraph * 200)[:6000]
+    chapter = ChapterCandidate(chapter_id="chapter_long", title="长样本", index=0,
+        start_offset=0, end_offset=len(text), summary="长样本章节。", confidence=0.9)
+    monkeypatch.setattr("app.services.novel_retry.time.sleep", lambda _: None)
 
-    def fake_create_with_tools(model, system_prompt, prompt, **kwargs):  # type: ignore[no-untyped-def]
+    def fake_create_with_tools(model, system_prompt, prompt, **kwargs):
         calls.append(model)
-        if model is NovelAiChapterScenePlan:
-            assert f"scenes quantity minimum: {min_scene_count}" in prompt
-            assert "source_span" in system_prompt
-            if calls.count(NovelAiChapterScenePlan) > 1:
-                scene_length = len(text) // min_scene_count
-                return NovelAiChapterScenePlan(
-                    chapter_id="chapter_long",
-                    scenes=[
-                        SceneCandidate(
-                            scene_candidate_id=f"scene_{index + 1}",
-                            chapter_id="chapter_long",
-                            title=f"场景 {index + 1}",
-                            index=index,
-                            start_offset=index * scene_length,
-                            end_offset=len(text) if index == min_scene_count - 1 else (index + 1) * scene_length,
-                            location_hint="车站",
-                            time_hint="夜里",
-                            characters=["林澈", "陈雨"],
-                            source_excerpt=text[index * scene_length:(index + 1) * scene_length][:200],
-                            summary=f"原文场景 {index + 1}。",
-                            confidence=0.8,
-                        )
-                        for index in range(min_scene_count)
-                    ],
-                    warnings=[],
-                    needs_review=False,
-                )
-            return NovelAiChapterScenePlan(
-                chapter_id="chapter_long",
-                scenes=[
-                    SceneCandidate(
-                        scene_candidate_id="scene_only",
-                        chapter_id="chapter_long",
-                        title="单场景",
-                        index=0,
-                        start_offset=0,
-                        end_offset=len(text),
-                        location_hint="车站",
-                        time_hint="夜里",
-                        characters=["林澈", "陈雨"],
-                        source_excerpt=text[:200],
-                        summary="模型只返回了一个场景。",
-                        confidence=0.8,
-                    )
-                ],
-                warnings=[],
-                needs_review=False,
-            )
+        if model is NovelAiChapterSceneBatch:
+            batch = _batch_input(prompt)
+            batches.append(batch)
+            if len(batches) == 1:
+                assert batch["min_scene_count"] == 2
+                return _scene_batch(batch, count=1)
+            if len(batches) == 2:
+                assert batch == batches[0]
+                assert "场景不足，要求至少2个" in prompt
+            return _scene_batch(batch)
         if model is NovelAiConflictAnalysisResponse:
             return NovelAiConflictAnalysisResponse(conflict_points=[], warnings=[])
         if model is NovelAiBranchSuggestionResponse:
@@ -761,177 +747,107 @@ def test_novel_import_ai_plan_chapter_repairs_scene_minimum_and_branch_shortfall
         raise AssertionError(model)
 
     monkeypatch.setattr(routes_novel_import.service.provider, "create_with_tools", fake_create_with_tools)
-    client = TestClient(create_app())
-    response = client.post(
-        "/api/novel/import/ai_plan_chapter",
-        json={
-            "document_id": "doc_test",
-            "chapter": chapter.model_dump(),
-            "outline_summary": "长篇样本大纲。",
-            "known_characters": [],
-            "text": text,
-            "suggested_scene_count": min_scene_count,
-            "min_scene_count": min_scene_count,
-            "min_branch_suggestion_count": 2,
-            "allow_branch_suggestions": True,
-            "provider_selection": _provider_selection(),
-        },
-    )
-
-    assert response.status_code == 200
+    response = TestClient(create_app()).post("/api/novel/import/ai_plan_chapter", json={
+        "document_id": "doc_test", "chapter": chapter.model_dump(), "outline_summary": "长篇样本大纲。",
+        "known_characters": [], "text": text, "min_scene_count": 5, "max_retries": 1,
+        "min_branch_suggestion_count": 2, "allow_branch_suggestions": True,
+        "provider_selection": _provider_selection(),
+    })
+    assert response.status_code == 200, response.text
     payload = response.json()
-    assert len(payload["scenes"]) >= 3
-    assert all(scene["source_span"] for scene in payload["scenes"])
-    assert all(scene["summary"] for scene in payload["scenes"])
-    assert all(scene["commands"] for scene in payload["scenes"])
+    assert len(payload["scenes"]) == 5
+    assert [scene["index"] for scene in payload["scenes"]] == list(range(5))
+    assert "".join(scene["source_excerpt"] for scene in payload["scenes"]) == text
+    assert all(scene["source_span"] and scene["summary"] and scene["commands"] for scene in payload["scenes"])
     assert payload["branch_suggestions"] == []
-    assert not any("fallback adaptation scenes" in warning for warning in payload["warnings"])
     assert any("本章可用分支建议少于目标" in warning for warning in payload["warnings"])
-    assert calls == [NovelAiChapterScenePlan, NovelAiChapterScenePlan, NovelAiConflictAnalysisResponse, NovelAiBranchSuggestionResponse]
+    assert calls == [NovelAiChapterSceneBatch] * 5 + [NovelAiConflictAnalysisResponse, NovelAiBranchSuggestionResponse]
+    assert "".join(batch["text"] for batch in batches[1:]) == text
 
 
-def test_novel_import_retries_empty_sensitive_scene_plan_without_accepting_it(monkeypatch) -> None:
-    calls: list[type[object]] = []
-    chapter = ChapterCandidate(
-        chapter_id="chapter_sensitive",
-        title="Sensitive chapter",
-        index=0,
-        start_offset=0,
-        end_offset=2400,
-        summary="A relationship changes after a private encounter.",
-        confidence=0.9,
-    )
-    text = "A sensitive private encounter changes the relationship. " * 48
+def test_novel_import_retries_empty_sensitive_scene_batch_without_accepting_it(monkeypatch) -> None:
+    text = "A private encounter changes the relationship. " * 20
+    chapter = ChapterCandidate(chapter_id="chapter_sensitive", title="Sensitive chapter", index=0,
+        start_offset=0, end_offset=len(text), summary="The relationship changes.", confidence=0.9)
+    calls = []
+    monkeypatch.setattr("app.services.novel_retry.time.sleep", lambda _: None)
 
-    def fake_create_with_tools(model, system_prompt, prompt, **kwargs):  # type: ignore[no-untyped-def]
-        calls.append(model)
-        if model is NovelAiChapterScenePlan:
-            attempt = calls.count(NovelAiChapterScenePlan)
-            if attempt <= 2:
-                if attempt == 2:
-                    assert "Do not omit the chapter because it contains mature or sensitive material" in prompt
-                return NovelAiChapterScenePlan(
-                    chapter_id=chapter.chapter_id,
-                    scenes=[],
-                    warnings=["Sensitive content was omitted."],
-                    needs_review=True,
-                )
-            midpoint = len(text) // 2
-            return NovelAiChapterScenePlan(
-                chapter_id=chapter.chapter_id,
-                scenes=[
-                    SceneCandidate(
-                        scene_candidate_id="sensitive_1",
-                        chapter_id=chapter.chapter_id,
-                        title="Before",
-                        index=0,
-                        start_offset=0,
-                        end_offset=midpoint,
-                        source_excerpt=text[:200],
-                        summary="The characters confront a change in trust.",
-                        confidence=0.8,
-                    ),
-                    SceneCandidate(
-                        scene_candidate_id="sensitive_2",
-                        chapter_id=chapter.chapter_id,
-                        title="After",
-                        index=1,
-                        start_offset=midpoint,
-                        end_offset=len(text),
-                        source_excerpt=text[midpoint:midpoint + 200],
-                        summary="They decide how the relationship proceeds.",
-                        confidence=0.8,
-                    ),
-                ],
-                warnings=["Sensitive details were adapted non-graphically."],
-                needs_review=True,
-            )
-        if model is NovelAiConflictAnalysisResponse:
-            return NovelAiConflictAnalysisResponse(conflict_points=[], warnings=[])
-        raise AssertionError(model)
+    def fake_create_with_tools(model, system_prompt, prompt, **kwargs):
+        if model is NovelAiChapterSceneBatch:
+            assert "不因敏感内容省略原文范围" in system_prompt
+            calls.append(_batch_input(prompt))
+            if len(calls) <= 2:
+                # The actual model-facing schema rejects empty batches at the provider boundary.
+                try:
+                    model.model_validate({"scenes": [], "warnings": ["Sensitive material omitted."]})
+                except ValidationError as exc:
+                    raise AIProviderError("结构校验失败：scenes 为空") from exc
+            return _scene_batch(calls[-1])
+        assert model is NovelAiConflictAnalysisResponse
+        return NovelAiConflictAnalysisResponse(conflict_points=[], warnings=[])
 
     service = NovelImportService()
     monkeypatch.setattr(service.provider, "create_with_tools", fake_create_with_tools)
-    response = service.ai_plan_chapter(
-        NovelAiPlanChapterRequest(
-            document_id="doc_sensitive",
-            chapter=chapter,
-            outline_summary="Relationship-focused story.",
-            known_characters=[],
-            text=text,
-            suggested_scene_count=2,
-            min_scene_count=2,
-            allow_branch_suggestions=False,
-        )
-    )
-
+    request = NovelAiPlanChapterRequest(document_id="doc_sensitive", chapter=chapter,
+        outline_summary="Relationship-focused story.", known_characters=[], text=text, min_scene_count=2)
+    with pytest.raises(AIProviderError, match="scenes 为空"):
+        service.ai_plan_chapter(request.model_copy(update={"max_retries": 0}))
+    assert len(calls) == 1
+    calls.clear()
+    response = service.ai_plan_chapter(request.model_copy(update={"max_retries": 2}))
+    assert len(calls) == 3 and calls[0] == calls[1] == calls[2]
     assert len(response.scenes) == 2
-    assert calls.count(NovelAiChapterScenePlan) == 3
+    assert "".join(scene.source_excerpt for scene in response.scenes) == text
     assert all(scene.commands for scene in response.scenes)
 
 
-def test_novel_import_uses_same_model_for_continuous_source_segments_after_empty_whole_chapter(monkeypatch) -> None:
-    chapter = ChapterCandidate(
-        chapter_id="chapter_segmented",
-        title="Segmented chapter",
-        index=0,
-        start_offset=100,
-        end_offset=2500,
-        summary="A long chapter requiring neutral adaptation.",
-        confidence=0.9,
-    )
+def test_novel_import_resume_requests_only_unfinished_batch_and_keeps_continuous_source(monkeypatch) -> None:
     text = ("First relationship beat。Second consequence beat。Third transition beat。" * 45)[:2400]
-    prompts: list[str] = []
+    chapter = ChapterCandidate(chapter_id="chapter_segmented", title="Segmented chapter", index=0,
+        start_offset=100, end_offset=100 + len(text), summary="A long chapter.", confidence=0.9)
+    batch_offsets = []
 
-    def fake_create_with_tools(model, system_prompt, prompt, **kwargs):  # type: ignore[no-untyped-def]
-        if model is NovelAiChapterScenePlan:
-            prompts.append(prompt)
-            if "source segment" not in prompt:
-                return NovelAiChapterScenePlan(chapter_id=chapter.chapter_id, scenes=[], warnings=[], needs_review=True)
-            segment_number = 1 if "source segment 1/2" in prompt else 2
-            return NovelAiChapterScenePlan(
-                chapter_id=f"{chapter.chapter_id}_segment_{segment_number}",
-                scenes=[
-                    SceneCandidate(
-                        scene_candidate_id=f"segment_scene_{segment_number}",
-                        chapter_id=f"{chapter.chapter_id}_segment_{segment_number}",
-                        title=f"Segment {segment_number}",
-                        index=0,
-                        start_offset=0,
-                        end_offset=10,
-                        source_excerpt="grounded excerpt",
-                        summary=f"Grounded segment {segment_number}.",
-                        confidence=0.8,
-                    )
-                ],
-                warnings=[],
-                needs_review=False,
-            )
-        if model is NovelAiConflictAnalysisResponse:
-            return NovelAiConflictAnalysisResponse(conflict_points=[], warnings=[])
-        raise AssertionError(model)
+    def fake_stream_with_tools(model, system_prompt, prompt, **kwargs):
+        if model is NovelAiChapterSceneBatch:
+            batch = _batch_input(prompt)
+            batch_offsets.append(batch["start_offset"])
+            assert kwargs["selection"].model_id == "model"
+            if len(batch_offsets) == 2:
+                raise AIProviderError("controlled interruption of second batch")
+            yield "final", _scene_batch(batch)
+            return
+        assert model is NovelAiConflictAnalysisResponse
+        yield "final", NovelAiConflictAnalysisResponse(conflict_points=[], warnings=[])
 
     service = NovelImportService()
-    monkeypatch.setattr(service.provider, "create_with_tools", fake_create_with_tools)
-    response = service.ai_plan_chapter(
-        NovelAiPlanChapterRequest(
-            document_id="doc_segmented",
-            chapter=chapter,
-            outline_summary="Outline.",
-            known_characters=[],
-            text=text,
-            suggested_scene_count=2,
-            min_scene_count=2,
-            allow_branch_suggestions=False,
-        )
-    )
+    monkeypatch.setattr(service.provider, "stream_with_tools", fake_stream_with_tools)
+    request = NovelAiPlanChapterRequest(document_id="doc_segmented", chapter=chapter,
+        outline_summary="Outline.", known_characters=[], text=text, min_scene_count=2, max_retries=0,
+        provider_selection=_provider_selection())
+    checkpoints = []
+    with pytest.raises(AIProviderError, match="controlled interruption of second batch"):
+        for event, data in service.stream_ai_plan_chapter(request):
+            if event == "checkpoint" and data["stage"] == "scene_batch":
+                checkpoints.append(data["payload"])
+    assert len(checkpoints) == 1
+    assert len(batch_offsets) == 2 and batch_offsets[0] == chapter.start_offset < batch_offsets[1]
 
+    resumed_request = NovelAiPlanChapterRequest.model_validate({
+        **request.model_dump(), "partial_batches": checkpoints,
+    })
+    events = list(service.stream_ai_plan_chapter(resumed_request))
+    assert [data["stage"] for event, data in events if event == "checkpoint"] == [
+        "scene_batch", "scene_plan", "conflict_points",
+    ]
+    first_offset, resume_offset, retried_offset = batch_offsets
+    assert first_offset == chapter.start_offset and retried_offset == resume_offset
+    response = next(data for event, data in events if event == "final")
     assert len(response.scenes) == 2
-    assert len(prompts) == 5
-    assert sum("source segment" in prompt for prompt in prompts) == 2
-    assert response.scenes[0].source_span.start_offset == chapter.start_offset
-    assert response.scenes[1].source_span.start_offset > response.scenes[0].source_span.start_offset
-    assert any("continuous source segments" in warning for warning in response.warnings)
+    first, second = response.scenes
+    assert first.source_span.start_offset == chapter.start_offset
+    assert first.source_span.end_offset == second.source_span.start_offset == resume_offset
+    assert second.source_span.end_offset == chapter.end_offset
+    assert first.source_excerpt + second.source_excerpt == text
 
 
 def test_novel_import_rejects_false_incomplete_source_claim() -> None:
@@ -1161,7 +1077,10 @@ def test_novel_import_ai_adapt_scene_normalizes_short_character_reference(monkey
     payload = response.json()
     commands = payload["adapted_scene"]["scene_beat"]["commands"]
     assert commands[0]["character_id"] == "阿尔汉姆·哈斯德尔"
-    assert commands[1]["character_id"] == "阿尔汉姆·哈斯德尔"
+    # Imported AI text may normalize speakers but cannot invent author-managed
+    # sprite assets. The synthetic sprite was not present in the source beat.
+    assert len(commands) == 1
+    assert not any(command["type"] == "sprite" for command in commands)
     assert any("normalized" in warning for warning in payload["warnings"])
 
 
@@ -1311,7 +1230,7 @@ def test_novel_import_service_has_single_resumable_method_definitions() -> None:
     assert source.count("def stream_ai_scan_chunk(") == 1
     assert source.count("def ai_build_outline(") == 1
     assert "request.partial_summary" in source
-    assert "request.partial_mainline" in source
+    assert "OutlinePipeline(self, request)" in source
 
 
 def test_novel_import_ai_scan_stream_resumes_from_summary_checkpoint(monkeypatch) -> None:
@@ -1388,8 +1307,8 @@ def test_novel_import_ai_plan_chapter_stream_emits_delta_before_final(monkeypatc
         calls.append(model)
         yield ("status", f"streaming {model.__name__}")
         yield ("delta", f"delta:{model.__name__};")
-        if model is NovelAiChapterScenePlan:
-            yield ("final", _chapter_scene_plan())
+        if model is NovelAiChapterSceneBatch:
+            yield ("final", _scene_batch(_batch_input(prompt)))
             return
         if model is NovelAiConflictAnalysisResponse:
             yield ("final", NovelAiConflictAnalysisResponse(conflict_points=[], warnings=[]))
@@ -1411,35 +1330,41 @@ def test_novel_import_ai_plan_chapter_stream_emits_delta_before_final(monkeypatc
     )
 
     assert response.status_code == 200
-    assert response.text.index("event: delta") < response.text.index("event: final")
-    assert "event: checkpoint" in response.text
-    assert calls == [NovelAiChapterScenePlan, NovelAiConflictAnalysisResponse]
+    events = []
+    for block in response.text.strip().split("\n\n"):
+        header, _, data = block.partition("\n")
+        assert header.startswith("event: ") and data.startswith("data: ")
+        events.append((header.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    event_types = [event for event, _ in events]
+    assert "error" not in event_types
+    assert event_types.index("delta") < event_types.index("checkpoint") < event_types.index("final")
+    assert [data["stage"] for event, data in events if event == "checkpoint"] == [
+        "scene_batch", "scene_plan", "conflict_points",
+    ]
+    final = next(data for event, data in events if event == "final")
+    assert final["scenes"][0]["source_excerpt"] == "Alice arrives at the station."
+    assert events[-1] == ("done", {"ok": True})
+    assert calls == [NovelAiChapterSceneBatch, NovelAiConflictAnalysisResponse]
 
 
-def test_novel_import_structured_stream_does_not_duplicate_provider_retry(monkeypatch) -> None:
+def test_novel_import_structured_stream_shares_one_explicit_retry_budget(monkeypatch) -> None:
+    monkeypatch.setattr("app.services.novel_retry.time.sleep", lambda _: None)
     service = NovelImportService()
-    calls = 0
+    calls = []
 
-    def fake_stream_with_tools(model, system_prompt, prompt, **kwargs):  # type: ignore[no-untyped-def]
-        nonlocal calls
-        calls += 1
+    def fake_stream_with_tools(model, system_prompt, prompt, **kwargs):
+        calls.append(model)
         raise AIProviderError("temporary structured generation failure")
         yield  # pragma: no cover
 
     monkeypatch.setattr(service.provider, "stream_with_tools", fake_stream_with_tools)
-    with pytest.raises(AIProviderError, match="temporary structured generation failure"):
-        list(
-            service._stream_structured_result(
-                NovelAiChapterScenePlan,
-                "system",
-                "user",
-                temperature=0.2,
-                selection=None,
-                phase="chapter_scene_plan",
-            )
-        )
-
-    assert calls == 1
+    request = NovelAiPlanChapterRequest(document_id="doc_test", chapter=_outline().chapters[0],
+        outline_summary="Outline.", known_characters=[], text="Alice arrives at the station.")
+    for retries in (0, 2):
+        calls.clear()
+        with pytest.raises(AIProviderError, match="temporary structured generation failure"):
+            list(service.stream_ai_plan_chapter(request.model_copy(update={"max_retries": retries})))
+        assert calls == [NovelAiChapterSceneBatch] * (retries + 1)
 
 
 def test_novel_import_ai_adapt_scene_stream_emits_delta_before_final(monkeypatch) -> None:

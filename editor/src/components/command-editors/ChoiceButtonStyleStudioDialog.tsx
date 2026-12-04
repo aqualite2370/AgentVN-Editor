@@ -261,7 +261,7 @@ export function ChoiceButtonStyleStudioDialog({
           <div>
             <h3 id="choice-style-studio-title">编辑选项按钮样式</h3>
           </div>
-          <button data-help-key="editor.control" type="button" aria-label="关闭按钮样式编辑器" onClick={onClose}><X size={18} /></button>
+          <button type="button" aria-label="关闭按钮样式编辑器" onClick={onClose}><X size={18} /></button>
         </header>
 
         <div className="choice-style-studio-body">
@@ -301,6 +301,7 @@ export function ChoiceButtonStyleStudioDialog({
               <label>
                 图片显示预设
                 <RichSelect
+                  helpKey="layout.imageFit"
                   ariaLabel="选项按钮图片显示预设"
                   value={draft.backgroundFit ?? "stretch"}
                   options={[...imageFitOptions]}
@@ -320,12 +321,12 @@ export function ChoiceButtonStyleStudioDialog({
                   <label key={field}>
                     {label}
                     <span>
-                      <input data-help-key="editor.control"
+                      <input
                         type="color"
                         value={(draft[field] as string | undefined) ?? fallback}
                         onChange={(event) => updateDraft({ [field]: event.target.value })}
                       />
-                      <input data-help-key="editor.control"
+                      <input
                         value={(draft[field] as string | undefined) ?? ""}
                         placeholder={fallback}
                         onChange={(event) => updateDraft({ [field]: event.target.value || undefined })}
@@ -358,6 +359,7 @@ export function ChoiceButtonStyleStudioDialog({
               <label>
                 阴影
                 <RichSelect
+                  helpKey="command.choice.buttonShadow"
                   ariaLabel="选项按钮阴影"
                   value={draft.shadow ?? "soft"}
                   options={[...shadowOptions]}
@@ -369,15 +371,15 @@ export function ChoiceButtonStyleStudioDialog({
             <section className="choice-style-scope">
               <header><strong>应用范围</strong></header>
               <label className={scope === "button" ? "is-selected" : ""}>
-                <input data-help-key="editor.control" type="radio" name="choice-style-scope" checked={scope === "button"} onChange={() => setScope("button")} />
+                <input data-help-key="command.choice.style.scope.button" type="radio" name="choice-style-scope" checked={scope === "button"} onChange={() => setScope("button")} />
                 <span><strong>只应用这个按钮</strong><small>仅改变当前选项，其他按钮保持原样。</small></span>
               </label>
               <label className={scope === "scene" ? "is-selected" : ""}>
-                <input data-help-key="editor.control" type="radio" name="choice-style-scope" checked={scope === "scene"} onChange={() => setScope("scene")} />
+                <input data-help-key="command.choice.style.scope.scene" type="radio" name="choice-style-scope" checked={scope === "scene"} onChange={() => setScope("scene")} />
                 <span><strong>当前场景所有按钮</strong><small>这组选项统一使用当前样式。</small></span>
               </label>
               <label className={scope === "project" ? "is-selected" : ""}>
-                <input data-help-key="editor.control" type="radio" name="choice-style-scope" checked={scope === "project"} onChange={() => setScope("project")} />
+                <input data-help-key="command.choice.style.scope.project" type="radio" name="choice-style-scope" checked={scope === "project"} onChange={() => setScope("project")} />
                 <span><strong>整个工程</strong><small>保存为所有选项按钮的工程默认样式。</small></span>
               </label>
             </section>
@@ -385,10 +387,10 @@ export function ChoiceButtonStyleStudioDialog({
         </div>
 
         <footer className="choice-style-studio-footer">
-          <button data-help-key="editor.control" type="button" onClick={() => setDraft(initial)}><RotateCcw size={15} /> 恢复打开时样式</button>
+          <button data-help-key="command.choice.style.restoreDraft" type="button" onClick={() => setDraft(initial)}><RotateCcw size={15} /> 恢复打开时样式</button>
           <div>
-            <button data-help-key="editor.control" type="button" onClick={onClose}>取消</button>
-            <button data-help-key="editor.control" type="button" className="choice-style-apply" onClick={() => onApply(cleanStyle(draft), scope)}>应用样式</button>
+            <button type="button" onClick={onClose}>取消</button>
+            <button data-help-key="command.choice.style.apply" type="button" className="choice-style-apply" onClick={() => onApply(cleanStyle(draft), scope)}>应用样式</button>
           </div>
         </footer>
       </section>

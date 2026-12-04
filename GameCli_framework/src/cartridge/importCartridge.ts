@@ -1,4 +1,5 @@
 import { SUPPORTED_RUNTIME_VERSION } from "../../../shared/cartridge/constants";
+import { validateStoryControlMedia, validateStoryControlReferences } from "../../../shared/cartridge/validators";
 import { loadCartridgeFromArrayBuffer, loadCartridgeFromFile } from "../../../shared/cartridge/unpacker";
 import { validateUISkinHealth, validateUISkinLayout } from "../../../shared/cartridge/uiSkin";
 import { validateAssetReferences, validateGallery, validateManifest, validateNoAIMetadata, validateNoEditorFields, validateRuntimeScript, validateVersionCompatibility } from "../../../shared/cartridge/validators";
@@ -19,6 +20,8 @@ export function validateRuntimeCartridge(cartridge: CartridgePackage): Cartridge
   const validation = mergeResults([
     validateManifest(cartridge.manifest),
     validateRuntimeScript(cartridge.script, cartridge.manifest),
+    validateStoryControlReferences(cartridge.script, cartridge.uiSkin?.storyControls),
+    validateStoryControlMedia(cartridge.script, cartridge.uiSkin?.storyControls, cartridge.manifest.assets),
     validateGallery(cartridge.gallery),
     validateAssetReferences(cartridge.script, cartridge.manifest),
     validateVersionCompatibility(cartridge.manifest, SUPPORTED_RUNTIME_VERSION),

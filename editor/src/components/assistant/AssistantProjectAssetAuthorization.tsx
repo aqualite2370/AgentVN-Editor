@@ -21,7 +21,7 @@ export function AssistantProjectAssetAuthorization({ assets, selectedIds, busy, 
       const compatible = Boolean(projectCreationAssetMime(asset));
       const checked = selectedIds.includes(asset.asset_id);
       return <li key={asset.asset_id}><label>
-        <input type="checkbox" aria-label={`授权工程素材 ${name}`} checked={checked}
+        <input data-help-key="assistant.creation.authorizeAsset" type="checkbox" aria-label={`授权工程素材 ${name}`} checked={checked}
           disabled={busy || !compatible || (!checked && selectedIds.length >= 16)}
           onChange={event => onToggle(asset.asset_id, event.currentTarget.checked)} />
         <span><strong>{name}</strong><small>{compatible

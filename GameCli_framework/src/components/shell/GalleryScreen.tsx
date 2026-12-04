@@ -8,7 +8,6 @@ import { PresentedControl } from "../../uiSkin/PresentedControl";
 import type { UILayoutComponent } from "../../../../shared/cartridge/uiSkin";
 import { UILayoutOpacitySurface } from "../../uiSkin/UILayoutOpacitySurface";
 import type { GalleryItem } from "../../types/gallery";
-import { ScreenBackButton } from "./ScreenBackButton";
 import { RenpyMenuFrame } from "./RenpyMenuFrame";
 import { Button } from "../common/Button";
 import { SavePageTransition, type SavePageTransitionHandle } from "./SavePageTransition";
@@ -145,9 +144,6 @@ export function GalleryScreen() {
   return (<>
     <span hidden ref={marker} />
     <RenpyMenuFrame activeScreen="gallery" className="screen-panel gallery-screen" aria-label="画廊" data-testid="gallery-screen" data-runtime-screen="gallery">
-      <header>
-        <ScreenBackButton testId="back-to-main-menu" label="返回" onClick={() => useRuntimeStore.getState().closeMenu()} />
-      </header>
       {entryError && <p role="alert" className="inline-error">{entryError}</p>}
       <UILayoutOpacitySurface className="gallery-panel ui-layouted"
         style={{ ...panelStyle, padding: Math.max(12 * scale, Number.parseFloat(String(panelStyle.padding)) || 0),

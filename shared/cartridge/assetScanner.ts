@@ -1,4 +1,5 @@
 import type { AssetManifestItem, AssetType, DialogVisualStyle, GameCommand, RuntimeScript } from "./types";
+import { storyControlAssetIds } from "./storyControls";
 
 export interface AssetReference {
   asset_id: string;
@@ -13,6 +14,8 @@ function dialogStyleAssetReference(style: DialogVisualStyle | null | undefined, 
 }
 
 export function collectAssetReferencesFromCommand(command: GameCommand, source = "command"): AssetReference[] {
+  if (command.type === "story_control" && command.action === "show")
+    return storyControlAssetIds(command.content).map(asset_id => ({ asset_id, asset_type: "ui", source }));
   if (command.type === "background") return !command.background_id?.trim() ? [] : [{ asset_id: command.background_id, asset_type: "background", source }];
   if (command.type === "show_image") return [{ asset_id: command.image_id, asset_type: "ui", source }];
   if (command.type === "video") return [{ asset_id: command.video_id, asset_type: "video", source }];

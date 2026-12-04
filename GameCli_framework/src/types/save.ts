@@ -73,6 +73,7 @@ export interface SaveData {
   sprites: Record<string, SpriteState>;
   sprite_order?: string[];
   bgm_state?: BgmState;
+  story_controls?: import("../engine/storyControlPlayback").StoryControlSaveState;
   dialog?: DialogState;
   dialog_page_index?: number;
   dialog_page_count?: number;

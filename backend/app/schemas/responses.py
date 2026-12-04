@@ -17,6 +17,10 @@ class ApplyMemoryUpdateResponse(StrictBaseModel):
     emotion_snapshots: int
 
 
+class ReplaySceneMemoryResponse(StrictBaseModel):
+    revision: int
+
+
 class MemoryModeResponse(StrictBaseModel):
     memory_mode: MemoryMode
 

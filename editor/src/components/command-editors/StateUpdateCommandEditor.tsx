@@ -52,12 +52,12 @@ export function StateUpdateCommandEditor({ command, onChange }: { command: State
         <input value={normalized.key} data-help-key="command.state.key" onChange={(event) => onChange({ ...normalized, key: event.target.value })} />
       </label>
       <label>
-        操作类型 <FieldHelp field="operation" />
+        操作类型 <FieldHelp field="operation" helpKey="command.state.operation" />
         <RichSelect value={normalized.operation} options={stateOperationOptions} helpKey="command.state.operation" onChange={(nextOperation) => updateOperation(nextOperation as StateOperation)} />
       </label>
       {valueVisible && (
         <label>
-          值类型 <FieldHelp field="value_type" />
+          值类型 <FieldHelp field="value_type" helpKey="command.state.valueType" />
           <RichSelect
             value={valueType}
             options={stateValueTypeOptions.filter((option) => allowedValueTypes.includes(option.value))}
@@ -69,12 +69,12 @@ export function StateUpdateCommandEditor({ command, onChange }: { command: State
       {valueVisible && valueType === "boolean" && (
         <label className="check-row">
           <input type="checkbox" checked={Boolean(normalized.value)} data-help-key="command.state.value" onChange={(event) => updateValue(event.target.checked)} />
-          变量值 <FieldHelp field="value" />
+          变量值 <FieldHelp field="value" helpKey="command.state.value" />
         </label>
       )}
       {valueVisible && valueType !== "boolean" && (
         <label>
-          变量值 <FieldHelp field="value" />
+          变量值 <FieldHelp field="value" helpKey="command.state.value" />
           <input
             type={valueType === "number" ? "number" : "text"}
             value={stateValueToInput(normalized.value)}

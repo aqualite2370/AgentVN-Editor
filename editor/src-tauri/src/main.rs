@@ -31,6 +31,7 @@ mod gui_pack_library;
 mod novel_card_position;
 mod owned_process;
 mod project_bundle_output;
+mod official_editor_update;
 
 use native_cartridge::{NativeCartridgeAsset, NativeCartridgeTextFile};
 use owned_process::OwnedProcess;
@@ -1264,7 +1265,7 @@ fn start_backend_for_runtime(
     )
 }
 
-fn start_frontend(root: &Path) -> Option<OwnedProcess> {
+fn start_frontend(root: &Path, port: u16) -> Option<OwnedProcess> {
     let editor_dir = root.join("editor");
 
     if !editor_dir.join("package.json").exists() {
@@ -1272,8 +1273,8 @@ fn start_frontend(root: &Path) -> Option<OwnedProcess> {
         return None;
     }
 
-    if port_is_open(6767) {
-        eprintln!("[AgentVN] Frontend port 6767 already in use; reusing.");
+    if port_is_open(port) {
+        eprintln!("[AgentVN] Frontend port {port} already in use; checking for the editor.");
         return None;
     }
 
@@ -1282,7 +1283,11 @@ fn start_frontend(root: &Path) -> Option<OwnedProcess> {
     for npm in npm_command_candidates() {
         attempted.push(npm.display().to_string());
         let mut npm_command = background_command(&npm);
-        npm_command.args(["run", "dev"])
+        npm_command.args(["run", "dev"]);
+        if port != 6767 {
+            npm_command.args(["--", "--port", &port.to_string()]);
+        }
+        npm_command
             .current_dir(&editor_dir)
             .env("AGENTVN_WORKSPACE_ROOT", root.to_string_lossy().to_string())
             .stdin(Stdio::null())
@@ -1713,18 +1718,55 @@ fn frontend_http_ready(port: u16) -> bool {
         return false;
     }
     (response.starts_with("HTTP/1.1 200") || response.starts_with("HTTP/1.0 200"))
-        && response.contains("<html")
+        && response.contains("src=\"/@vite/client\"")
+        && response.contains("src=\"/src/main.tsx")
 }
 
-fn wait_for_frontend_http(port: u16, timeout_secs: u64) -> bool {
+fn wait_for_frontend_http(
+    port: u16,
+    timeout_secs: u64,
+    mut child: Option<&mut OwnedProcess>,
+) -> bool {
     let start = Instant::now();
     while start.elapsed().as_secs() < timeout_secs {
         if frontend_http_ready(port) {
             return true;
         }
+        if let Some(child) = child.as_deref_mut() {
+            if let Ok(Some(status)) = child.try_wait() {
+                eprintln!("[AgentVN] Editor frontend launcher exited before readiness: {status}");
+                return false;
+            }
+        }
         std::thread::sleep(Duration::from_millis(500));
     }
     false
+}
+
+fn exit_with_editor_startup_error(message: &str) -> ! {
+    let diagnostic = format!("[AgentVN] Editor startup failed: {message}");
+    eprintln!("{diagnostic}");
+    append_desktop_host_log(&diagnostic);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND,
+        };
+        let title: Vec<u16> = "AgentVN Editor 启动失败".encode_utf16().chain([0]).collect();
+        let body: Vec<u16> = message.encode_utf16().chain([0]).collect();
+        // Setup runs on the UI thread and there is no WebView to parent the error.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                body.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+            );
+        }
+    }
+    // No main window or child process remains. Before the event loop completes
+    // setup, its automatic last-window exit can race with AppHandle::exit.
+    std::process::exit(1);
 }
 
 fn validate_directory_preview_path(path: &str) -> Result<PathBuf, String> {
@@ -8884,7 +8926,7 @@ fn native_cartridge_cache_directory_name(timestamp: u128) -> String {
 mod native_cartridge_cache_path_tests {
     #[test]
     fn keeps_existing_short_build_workspace_path_budget() {
-        let base = r"C:\Users\1\AppData\Local\com.agentvn.editor\standalone-package";
+        let base = "x".repeat(62);
         let tail = r"build-workspace\GameCli_framework\src-tauri\resources\embedded-cartridge\assets\background\98430f7e-c311-4444-93c4-502b35afaaf2-98430f7e-c311-4444-93c4-502b35afaaf2.png";
         let original = format!(r"{base}\1790581124665\{tail}");
         let candidate = format!(r"{base}\{}\{tail}", super::native_cartridge_cache_directory_name(1790581124665));
@@ -9695,6 +9737,20 @@ fn main() {
         eprintln!("[AgentVN] Initial error report cleanup skipped: {error}");
     }
 
+    let mut context = tauri::generate_context!();
+    if cfg!(debug_assertions) {
+        // Tauri auto-creates configured windows before calling .setup().
+        if let Some(window) = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|window| window.label == "main")
+        {
+            window.create = false;
+        }
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(DevProcesses {
@@ -9725,6 +9781,20 @@ fn main() {
             }
 
             let workspace_root = find_workspace_root();
+            let dev_frontend = if cfg!(debug_assertions) {
+                let Some(root) = workspace_root.as_deref() else {
+                    exit_with_editor_startup_error("找不到开发工作区。请从 AgentVN 源码目录启动。");
+                };
+                let dev_url = app.config().build.dev_url.as_ref().filter(|url| {
+                    url.scheme() == "http" && url.host_str() == Some("127.0.0.1")
+                });
+                let Some(port) = dev_url.and_then(tauri::Url::port_or_known_default) else {
+                    exit_with_editor_startup_error("开发前端地址无效。请检查 Tauri 的 devUrl 配置。");
+                };
+                Some((root, port))
+            } else {
+                None
+            };
             let process_dir = if cfg!(debug_assertions) {
                 workspace_root.clone().unwrap_or_else(exe_parent_dir)
             } else {
@@ -9745,38 +9815,50 @@ fn main() {
             let (backend_child, backend_port) =
                 start_backend_for_runtime(&handle, workspace_root.as_deref());
             ACTIVE_BACKEND_PORT.store(backend_port, Ordering::Relaxed);
-            let frontend_child = if cfg!(debug_assertions) {
-                workspace_root.as_deref().and_then(start_frontend)
+            let mut frontend_child = if let Some((root, port)) = dev_frontend {
+                start_frontend(root, port)
             } else {
                 eprintln!("[AgentVN] Using bundled editor frontend.");
                 None
             };
             let backend_ready = wait_for_backend_health(backend_port, 60);
-            let frontend_ready = if cfg!(debug_assertions) && workspace_root.is_some() {
-                wait_for_frontend_http(6767, 60)
-            } else {
-                true
-            };
             if !backend_ready {
                 eprintln!("[AgentVN] WARNING: Backend did not start in time.");
             }
-            if !frontend_ready {
-                eprintln!("[AgentVN] WARNING: Frontend did not start in time.");
+            if let Some((_, port)) = dev_frontend {
+                if !wait_for_frontend_http(port, 60, frontend_child.as_mut()) {
+                    drop(frontend_child);
+                    drop(backend_child);
+                    exit_with_editor_startup_error(&format!(
+                        "开发前端未能启动（127.0.0.1:{port}）。请检查编辑器依赖和端口后重试。"
+                    ));
+                }
             }
+
+            let window = if cfg!(debug_assertions) {
+                let config = app
+                    .config()
+                    .app
+                    .windows
+                    .iter()
+                    .find(|window| window.label == "main")
+                    .ok_or_else(|| io::Error::other("Missing main window configuration"))?;
+                Some(tauri::WebviewWindowBuilder::from_config(&handle, config)?.build()?)
+            } else {
+                app.get_webview_window("main")
+            };
             let state = app.state::<DevProcesses>();
             *state.backend.lock().unwrap() = backend_child;
             *state.frontend.lock().unwrap() = frontend_child;
-            if let Some(window) = app.get_webview_window("main") {
-                if frontend_ready {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                } else {
-                    eprintln!("[AgentVN] Startup barrier failed; keeping main window hidden.");
-                }
+            if let Some(window) = window {
+                let _ = window.show();
+                let _ = window.set_focus();
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            official_editor_update::read_official_editor_releases,
+            official_editor_update::open_official_editor_download,
             novel_card_position::read_novel_task_card_position,
             novel_card_position::write_novel_task_card_position,
             open_gamecli_preview,
@@ -9831,7 +9913,7 @@ fn main() {
             list_project_backups,
             read_project_backup
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building AgentVN Dev Container")
         .run(|app, event| {
             // CloseRequested may still be prevented by a save/confirmation

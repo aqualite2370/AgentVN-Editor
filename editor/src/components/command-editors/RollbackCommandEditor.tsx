@@ -20,7 +20,7 @@ export function RollbackCommandEditor({
     <div className="command-form-grid">
       <label>
         回退控制
-        <RichSelect
+        <RichSelect helpKey="command.rollback.action"
           value={command.action}
           ariaLabel="回退控制"
           options={actions}
@@ -33,7 +33,7 @@ export function RollbackCommandEditor({
       </label>
       {command.action === "checkpoint" && (
         <label>
-          <input data-help-key="editor.control"
+          <input data-help-key="command.rollback.scroll"
             type="checkbox"
             checked={command.hard !== false}
             onChange={(event) => onChange({ ...command, hard: event.target.checked })}

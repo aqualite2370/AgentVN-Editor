@@ -112,7 +112,7 @@ export function SpriteCommandEditor({
         />
       </label>
       <label className="sprite-layer-control">
-        人物层级 <FieldHelp field="layer" />
+        人物层级 <FieldHelp field="layer" helpKey="command.sprite.layer" />
         <NumberInput emptyValue=""
           type="number"
           min={MIN_SPRITE_LAYER}
@@ -148,7 +148,7 @@ export function SpriteCommandEditor({
       </label>
 
       <label className="check-row">
-        <input type="checkbox" aria-label="继承全局立绘动画" checked={inheritsAnimation}
+        <input data-help-key="command.sprite.inheritAnimation" type="checkbox" aria-label="继承全局立绘动画" checked={inheritsAnimation}
           onChange={event => onChange({...command, animation_source: event.target.checked ? "project" : "manual",
             animation_config: event.target.checked ? undefined : {...animationConfig}, animation: null})} />
         继承全局{command.visible ? "入场" : "退场"}动画
@@ -188,7 +188,7 @@ export function SpriteCommandEditor({
           </label>
           <label>
             旧版动画代称 <FieldHelp field="animation_display_name" />
-            <input data-help-key="editor.control"
+            <input data-help-key="field.animation_display_name"
               value={command.animation_display_name ?? ""}
               placeholder="例如：左滑入场、轻推退场"
               onChange={(event) => onChange({ ...command, animation_display_name: event.target.value || null })}

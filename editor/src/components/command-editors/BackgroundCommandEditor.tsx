@@ -24,7 +24,7 @@ export function BackgroundCommandEditor({
         onChange={(assetId) => onChange({ ...command, background_id: assetId })}
       />
       <label>
-        背景显示模式 <FieldHelp field="background_fit" />
+        背景显示模式 <FieldHelp field="background_fit" helpKey="command.background.backgroundFit" />
         <RichSelect
           ariaLabel="背景显示模式"
           value={command.background_fit ?? "stretch"}
@@ -61,7 +61,7 @@ export function BackgroundCommandEditor({
           </label>
           <label>
             旧版过场动画代称 <FieldHelp field="transition_display_name" />
-            <input data-help-key="editor.control"
+            <input data-help-key="field.transition_display_name"
               value={command.transition_display_name ?? ""}
               placeholder="例如：淡入过场、推镜过场"
               onChange={(event) => onChange({ ...command, transition_display_name: event.target.value || null })}

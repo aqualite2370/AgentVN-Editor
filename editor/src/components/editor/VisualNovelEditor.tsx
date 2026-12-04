@@ -19,6 +19,7 @@ import { SceneNode } from "../nodes/SceneNode";
 import { StartNode } from "../nodes/StartNode";
 import { EditorToolbar } from "./EditorToolbar";
 import { GraphHistoryShortcuts } from "./GraphHistoryShortcuts";
+import { SceneGenerationConfirmation } from "./SceneGenerationConfirmation";
 import { useEditorProjectAutosave } from "./useEditorProjectAutosave";
 import { StoryMiniMap } from "./StoryMiniMap";
 import { graphCards, graphEndpointPath, routeGraphEdges, type GraphPoint } from "../../utils/graphGeometry";
@@ -812,7 +813,8 @@ export function VisualNovelEditor({
   return (
     <ReactFlowProvider>
       <EditorPrerenderReadiness />
-      <GraphHistoryShortcuts active={workspaceActive} />
+      <GraphHistoryShortcuts active={workspaceActive}>
+      <SceneGenerationConfirmation active={workspaceActive}>
       <AssistantProjectCreationLockGate
         projectId={project.projectId}
         projectTitle={project.title}
@@ -955,6 +957,8 @@ export function VisualNovelEditor({
           </EditorWorkspace>
         </div>
       </AssistantProjectCreationLockGate>
+      </SceneGenerationConfirmation>
+      </GraphHistoryShortcuts>
     </ReactFlowProvider>
   );
 }

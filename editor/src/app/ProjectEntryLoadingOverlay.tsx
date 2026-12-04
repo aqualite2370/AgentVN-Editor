@@ -1,4 +1,4 @@
-import { useEffect, useRef, type AnimationEvent } from "react";
+import { useEffect, useRef, type AnimationEvent, type Ref } from "react";
 import { RoseTwoLoader } from "../components/common/RoseTwoLoader";
 
 type ProjectEntryLoadingState = "loading" | "ready" | "closing";
@@ -7,9 +7,10 @@ interface ProjectEntryLoadingOverlayProps {
   kind: "home-hydration" | "project-entry";
   state: ProjectEntryLoadingState;
   onReadyCycleComplete?: () => void;
+  loaderRef?: Ref<HTMLDivElement>;
 }
 
-export function ProjectEntryLoadingOverlay({ kind, state, onReadyCycleComplete }: ProjectEntryLoadingOverlayProps) {
+export function ProjectEntryLoadingOverlay({ kind, state, onReadyCycleComplete, loaderRef }: ProjectEntryLoadingOverlayProps) {
   const stateRef = useRef(state);
   const onReadyRef = useRef(onReadyCycleComplete);
 
@@ -52,7 +53,7 @@ export function ProjectEntryLoadingOverlay({ kind, state, onReadyCycleComplete }
       aria-label="正在装载项目"
       role="status"
     >
-      <div className="project-entry-loader" aria-hidden="true">
+      <div className="project-entry-loader" ref={loaderRef} aria-hidden="true">
         <RoseTwoLoader />
         <span className="project-entry-cycle-sentinel" onAnimationIteration={handleCycleIteration} />
       </div>

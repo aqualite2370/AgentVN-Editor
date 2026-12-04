@@ -104,7 +104,9 @@ export function resolveRuntimeViewportState(
   const longSide = Math.max(width, height);
   const coarsePointer = window.matchMedia?.("(pointer: coarse)").matches ?? false;
   const handheldPlatform = platform === "android" || platform === "ios";
-  const formFactor: RuntimeFormFactor = handheldPlatform || (coarsePointer && shortSide <= 760)
+  const handheldPreview = window.parent !== window
+    && new URLSearchParams(window.location.search).get("handheldPreview") === "1";
+  const formFactor: RuntimeFormFactor = handheldPreview || handheldPlatform || (coarsePointer && shortSide <= 760)
     ? "handheld"
     : "desktop";
   // Native handheld playback intentionally uses the PC-authored composition.

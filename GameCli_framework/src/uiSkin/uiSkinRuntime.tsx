@@ -291,7 +291,7 @@ interface ResolvedLayoutGeometry {
   source: UILayoutSource;
 }
 
-const safeAreaExemptTypes = new Set<UILayoutComponentType>(["stage_background"]);
+const safeAreaExemptTypes = new Set<UILayoutComponentType>(["stage_background", "story_control"]);
 
 function anchorFactor(anchor?: string): { x: number; y: number } {
   return {

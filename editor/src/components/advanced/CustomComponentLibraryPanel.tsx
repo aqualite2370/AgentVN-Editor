@@ -286,13 +286,13 @@ export function CustomComponentLibraryPanel({ onAddToProject }: {
     <div className="custom-component-author">
       <label>组件名称<input aria-label="组件名称" value={name} maxLength={160}
         onChange={(event) => setName(event.currentTarget.value)} /></label>
-      <label>HTML 结构<textarea aria-label="组件 HTML" spellCheck={false} value={html}
+      <label>HTML 结构<textarea data-help-key="layout.presentation.html" aria-label="组件 HTML" spellCheck={false} value={html}
         onChange={(event) => setHtml(event.currentTarget.value)} /></label>
-      <label>CSS 样式<textarea aria-label="组件 CSS" spellCheck={false} value={css}
+      <label>CSS 样式<textarea data-help-key="layout.presentation.css" aria-label="组件 CSS" spellCheck={false} value={css}
         onChange={(event) => setCss(event.currentTarget.value)} /></label>
       <div className="custom-component-dependencies">
         <span className="custom-component-field-label">图片依赖（仅本组件可见）</span>
-        <button type="button" disabled={busy} onClick={() => imageInput.current?.click()}>添加图片依赖</button>
+        <button data-help-key="layout.custom.assetDependency" type="button" disabled={busy} onClick={() => imageInput.current?.click()}>添加图片依赖</button>
         <input ref={imageInput} className="custom-component-hidden-file" aria-label="添加组件图片依赖" type="file" accept="image/png,image/jpeg,image/webp,image/gif"
           multiple disabled={busy} onChange={(event) => {
             void addDraftAssets(event.currentTarget.files);
@@ -311,7 +311,7 @@ export function CustomComponentLibraryPanel({ onAddToProject }: {
           ? <ComponentPreview definition={parsed.component!} assets={draftAssets} />
           : <ul role="alert">{parsed.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>}
       </div>
-      <button type="button" data-testid="component-save"
+      <button data-help-key="layout.custom.savePersonal" type="button" data-testid="component-save"
         disabled={!parsed.ok || !name.trim() || busy || draftAssetIssues.length > 0}
         onClick={() => void saveDraft()}>保存到个人库</button>
     </div>
@@ -320,9 +320,9 @@ export function CustomComponentLibraryPanel({ onAddToProject }: {
         <input data-testid="component-import-file" type="file" accept=".zip,application/zip"
           disabled={busy} onChange={(event) => void importArchive(event.currentTarget.files?.[0])} />
       </label>
-      <button type="button" data-testid="component-export" disabled={!selected.length || busy}
+      <button data-help-key="layout.custom.export" type="button" data-testid="component-export" disabled={!selected.length || busy}
         onClick={() => void exportSelected()}>导出所选 ZIP（{selected.length}）</button>
-      {scan && <button type="button" data-testid="component-confirm-import" disabled={busy}
+      {scan && <button data-help-key="layout.custom.importCopy" type="button" data-testid="component-confirm-import" disabled={busy}
         onClick={() => void confirmImport()}>确认导入为副本（{scan.components.length}）</button>}
     </div>
     {scan && <section className="custom-component-import-review" aria-label="导入预览">
@@ -344,7 +344,7 @@ export function CustomComponentLibraryPanel({ onAddToProject }: {
               ? [...current, record.id] : current.filter((id) => id !== record.id));
           }} />
           <span>{record.name}</span></label>
-        <button type="button" onClick={() => setPreviewId(record.id)}>预览</button>
+        <button data-help-key="layout.custom.preview" type="button" onClick={() => setPreviewId(record.id)}>预览</button>
         {onAddToProject && <button
           type="button"
           aria-label={`添加 ${record.name} 到当前页面`}
@@ -358,7 +358,7 @@ export function CustomComponentLibraryPanel({ onAddToProject }: {
             }
           }}
         >添加到当前页</button>}
-        <button type="button" aria-label={`删除 ${record.name}`} onClick={() => void removeRecord(record)}>删除</button>
+        <button data-help-key="layout.custom.deletePersonal" type="button" aria-label={`删除 ${record.name}`} onClick={() => void removeRecord(record)}>删除</button>
       </li>)}
     </ul>
     {previewRecord && <section className="custom-component-saved-preview" aria-label="个人组件预览">

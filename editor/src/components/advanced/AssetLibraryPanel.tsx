@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
 import { parseNativeAnimationAsset, NATIVE_ANIMATION_MAX_BYTES } from "../../../../shared/animation/nativeAnimationAsset";
+import { tgSurfaceFrames } from "../../animation/tgSurfaceMotion";
 import {
   AlertCircle,
   Check,
@@ -30,6 +31,8 @@ import {
 import {
   useCallback,
   useEffect,
+  useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -409,6 +412,7 @@ export function AssetLibraryPanel({
   assetLibrary,
   onImportMany,
   onUpdateMany,
+  onRename,
   onAssetLibraryChange,
   onDeleteMany,
 }: {
@@ -416,6 +420,7 @@ export function AssetLibraryPanel({
   assetLibrary: AssetLibrarySettings;
   onImportMany: (entries: Array<{ asset: AssetRef; folderId: string | null }>) => void;
   onUpdateMany: (assets: AssetRef[]) => void;
+  onRename: (assetId: string, name: string) => boolean;
   onAssetLibraryChange: (assetLibrary: AssetLibrarySettings) => void;
   onDeleteMany: (assetIds: string[]) => void;
 }) {
@@ -439,9 +444,75 @@ export function AssetLibraryPanel({
   const [showAllAssets, setShowAllAssets] = useState(false);
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const renameOriginRef = useRef<HTMLButtonElement | null>(null);
+  const [renameTarget, setRenameTarget] = useState<LibraryAssetRecord | null>(null);
+  useLayoutEffect(() => {
+    if (renameTarget || !renameOriginRef.current) return;
+    const origin = renameOriginRef.current;
+    renameOriginRef.current = null;
+    (origin.isConnected ? origin : searchInputRef.current)?.focus({ preventScroll: true });
+  }, [renameTarget]);
   const [typeFilter, setTypeFilter] = useState<AssetTypeFilter>(ALL_ASSET_TYPES);
   const [sourceFilter, setSourceFilter] = useState<AssetSourceFilter>(ALL_ASSET_SOURCES);
   const [sortMode, setSortMode] = useState<AssetSortMode>("newest");
+  const [menuAssetId, setMenuAssetId] = useState<string>();
+  const gridRef = useRef<HTMLDivElement>(null);
+  const sortOriginRef = useRef(new Map<string, DOMRect>());
+  const sortAnimationsRef = useRef(new Map<HTMLElement, Animation>());
+  const sortModeRef = useRef(sortMode);
+  sortModeRef.current = sortMode;
+
+  function changeSort(next: AssetSortMode) {
+    if (next === sortModeRef.current) return;
+    sortOriginRef.current.clear();
+    const grid = gridRef.current;
+    const scroll = grid?.closest(".advanced-tab-scroll")?.getBoundingClientRect();
+    if (grid && scroll && window.matchMedia("(min-width: 1080px)").matches) {
+      const top = Math.max(scroll.top, 0);
+      const bottom = Math.min(scroll.bottom, window.innerHeight);
+      for (const card of grid.querySelectorAll<HTMLElement>("[data-asset-id]")) {
+        const rect = card.getBoundingClientRect();
+        if (rect.bottom > top && rect.top < bottom && card.dataset.assetId) {
+          sortOriginRef.current.set(card.dataset.assetId, rect);
+        }
+      }
+    }
+    setMenuAssetId(undefined);
+    setSortMode(next);
+  }
+
+  useLayoutEffect(() => {
+    const animations = sortAnimationsRef.current;
+    for (const animation of animations.values()) animation.cancel();
+    animations.clear();
+    const origins = sortOriginRef.current;
+    sortOriginRef.current = new Map();
+    const grid = gridRef.current;
+    if (!grid || origins.size === 0) return;
+    const easing = getComputedStyle(grid).getPropertyValue("--lazer-drawer-out-quint").trim();
+    for (const card of grid.querySelectorAll<HTMLElement>("[data-asset-id]")) {
+      const origin = origins.get(card.dataset.assetId ?? "");
+      if (!origin) continue;
+      const end = card.getBoundingClientRect();
+      const dx = origin.x - end.x;
+      const dy = origin.y - end.y;
+      if (Math.abs(dx) + Math.abs(dy) < 1) continue;
+      const animation = card.animate([
+        { transform: `translate(${dx}px, ${dy}px)` },
+        { transform: "translate(0px, 0px)" },
+      ], { duration: 180, easing });
+      animations.set(card, animation);
+      animation.onfinish = () => {
+        if (animations.get(card) === animation) animations.delete(card);
+      };
+    }
+    return () => {
+      // The next sort snapshots the rendered positions before this cleanup.
+      for (const animation of animations.values()) animation.cancel();
+      animations.clear();
+    };
+  }, [sortMode, searchQuery, typeFilter, sourceFilter, currentFolderId, showAllAssets]);
   const [batchAssetType, setBatchAssetType] = useState<AssetType>("background");
   const [folderDraftName, setFolderDraftName] = useState("");
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
@@ -1198,11 +1269,11 @@ export function AssetLibraryPanel({
           <button type="button" data-help-key="asset.folder.create" onClick={() => setFolderDraftName((current) => current || "新建文件夹")}>
             <FolderPlus size={15} /> 新建文件夹
           </button>
-          <input data-help-key="editor.control" ref={fontInputRef} type="file" accept=".ttf,.otf,.woff,.woff2,font/*" hidden onChange={handleFontFileChange} />
+          <input ref={fontInputRef} type="file" accept=".ttf,.otf,.woff,.woff2,font/*" hidden onChange={handleFontFileChange} />
           <button type="button" data-help-key="asset.importFont" onClick={() => fontInputRef.current?.click()}>
             <Type size={15} /> 导入字体
           </button>
-          <input data-help-key="editor.control" ref={fileInputRef} type="file" multiple accept="image/*,audio/*,video/*,font/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg,.wav,.mp3,.ogg,.m4a,.flac,.mp4,.webm,.mov,.json,.ttf,.otf,.woff,.woff2" hidden onChange={handleFileChange} />
+          <input ref={fileInputRef} type="file" multiple accept="image/*,audio/*,video/*,font/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg,.wav,.mp3,.ogg,.m4a,.flac,.mp4,.webm,.mov,.json,.ttf,.otf,.woff,.woff2" hidden onChange={handleFileChange} />
           <input data-help-key="asset.replace.file" ref={replaceInputRef} type="file" accept="image/*,audio/*,video/*,font/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg,.wav,.mp3,.ogg,.m4a,.flac,.mp4,.webm,.mov,.json,.ttf,.otf,.woff,.woff2" hidden onChange={(event) => void handleReplacementFileChange(event)} />
           <button type="button" data-help-key="asset.importImage" onClick={() => fileInputRef.current?.click()}>
             <UploadCloud size={15} /> 导入素材
@@ -1259,7 +1330,7 @@ export function AssetLibraryPanel({
             <strong>替换素材文件</strong>
             <p>将以“{pendingReplacement.fileName}”替换当前内容，保留素材 ID、类型、展示名、文件夹及工程引用。原文件授权和生成来源说明不会沿用，请重新核对。</p>
             <div className="row-actions">
-              <button type="button" onClick={confirmReplacement}>确认替换</button>
+              <button data-help-key="asset.replace" type="button" onClick={confirmReplacement}>确认替换</button>
               <button type="button" onClick={() => { ++replacementReadGenerationRef.current; setPendingReplacement(null); setReplacementTargetId(null); }}>取消</button>
             </div>
           </div>
@@ -1406,6 +1477,7 @@ export function AssetLibraryPanel({
             <label className="asset-library-search">
               <Search size={15} aria-hidden="true" />
               <input
+                ref={searchInputRef}
                 type="search"
                 value={searchQuery}
                 data-help-key="asset.search"
@@ -1414,7 +1486,7 @@ export function AssetLibraryPanel({
                 onChange={(event) => setSearchQuery(event.target.value)}
               />
               {searchQuery && (
-                <button data-help-key="editor.control" type="button" aria-label="清空搜索" title="清空搜索" onClick={() => setSearchQuery("")}>
+                <button type="button" aria-label="清空搜索" title="清空搜索" onClick={() => setSearchQuery("")}>
                   <X size={13} />
                 </button>
               )}
@@ -1444,7 +1516,7 @@ export function AssetLibraryPanel({
               ariaLabel="素材排序方式"
               variant="compact"
               className="asset-library-sort"
-              onChange={setSortMode}
+              onChange={changeSort}
             />
             <button
               type="button"
@@ -1522,7 +1594,7 @@ export function AssetLibraryPanel({
             </p>
           )}
 
-          <div className="asset-library-grid" role="listbox" aria-label={`${showAllAssets ? "全部素材" : folderName(folders, currentFolderId)}中的素材`} aria-multiselectable="true">
+          <div ref={gridRef} className="asset-library-grid" role="listbox" aria-label={`${showAllAssets ? "全部素材" : folderName(folders, currentFolderId)}中的素材`} aria-multiselectable="true">
             {visibleAssets.length === 0 && (
               <div className={`empty-state asset-library-empty${!showAllAssets && dropTarget?.folderId === currentFolderId ? " is-drop-target" : ""}`}>
                 {folderAssets.length > 0 ? <Search size={26} /> : <UploadCloud size={26} />}
@@ -1548,11 +1620,18 @@ export function AssetLibraryPanel({
               <AssetLibraryCard
                 key={`${currentFolderId ?? "root"}:${asset.asset_id}`}
                 asset={asset}
+                menuOpen={menuAssetId === asset.asset_id}
+                setMenuOpen={(open) => setMenuAssetId(previous => open
+                  ? asset.asset_id : previous === asset.asset_id ? undefined : previous)}
                 selected={selectedAssetIds.has(asset.asset_id)}
                 dragging={dragPayload?.assetIds.includes(asset.asset_id) ?? false}
                 onToggleSelected={() => toggleAssetSelection(asset.asset_id)}
                 onDragStart={(event) => startAssetDrag(event, asset.asset_id)}
                 onDragEnd={finishAssetDrag}
+                onRename={(origin) => {
+                  renameOriginRef.current = origin;
+                  setRenameTarget(asset);
+                }}
                 onUpdateType={(nextAssetType) => {
                   const original = assetsById.get(asset.asset_id);
                   if (!original) return;
@@ -1583,34 +1662,121 @@ export function AssetLibraryPanel({
           )}
         </main>
       </div>
+      {renameTarget && (
+        <AssetRenameDialog
+          asset={renameTarget}
+          onCancel={() => setRenameTarget(null)}
+          onSave={(name) => {
+            if (!onRename(renameTarget.asset_id, name)) return false;
+            setRenameTarget(null);
+            return true;
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function AssetRenameDialog({ asset, onCancel, onSave }: {
+  asset: LibraryAssetRecord;
+  onCancel: () => void;
+  onSave: (name: string) => boolean;
+}) {
+  const id = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(() => assetDisplayName(asset));
+  const [error, setError] = useState("");
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    inputRef.current?.focus({ preventScroll: true });
+    inputRef.current?.select();
+    return () => dialog?.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="asset-rename-dialog"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-hint`}
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        const nextName = safeVisibleText(name);
+        if (!nextName) {
+          setError(name.trim() ? "请输入有效的素材名称。" : "请输入素材名称。");
+          inputRef.current?.focus();
+          return;
+        }
+        if (!onSave(nextName)) setError("该素材已不可用。");
+      }}>
+        <h3 id={`${id}-title`}>重命名素材</h3>
+        <input
+          ref={inputRef}
+          type="text"
+          data-help-key="asset.rename.name"
+          aria-label="素材名称"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${id}-error` : undefined}
+          value={name}
+          onChange={(event) => {
+            setName(event.target.value);
+            setError("");
+          }}
+        />
+        <p id={`${id}-hint`}>仅修改工程内显示的名称。</p>
+        {error && <p id={`${id}-error`} className="error-text" role="alert">{error}</p>}
+        <div className="row-actions">
+          <button type="button" onClick={onCancel}>取消</button>
+          <button type="submit" className="primary">保存</button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 
 function AssetLibraryCard({
   asset,
+  menuOpen,
+  setMenuOpen,
   selected,
   dragging,
   onToggleSelected,
   onDragStart,
   onDragEnd,
+  onRename,
   onUpdateType,
   onReplace,
   onDelete,
 }: {
   asset: LibraryAssetRecord;
+  menuOpen: boolean;
+  setMenuOpen: (open: boolean) => void;
   selected: boolean;
   dragging: boolean;
   onToggleSelected: () => void;
   onDragStart: (event: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
+  onRename: (origin: HTMLButtonElement) => void;
   onUpdateType: (assetType: AssetType) => void;
   onReplace: () => void;
   onDelete: () => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuRetained, setMenuRetained] = useState(false);
   const [editingType, setEditingType] = useState(false);
   const [draftType, setDraftType] = useState<AssetType>(asset.asset_type as AssetType);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuActionsRef = useRef<HTMLDivElement>(null);
+  const menuMotionRef = useRef<{ outline: Animation; actions: Animation } | null>(null);
   const suppressClickUntilRef = useRef(0);
   const typeLabel = assetTypeDisplayLabel(asset.asset_type);
   const sourceLabel = sourceLabels[asset.source] ?? "来源未知";
@@ -1619,6 +1785,73 @@ function AssetLibraryCard({
   const containPreview = asset.asset_type === "sprite" || asset.asset_type === "portrait";
 
   useEffect(() => setDraftType(asset.asset_type as AssetType), [asset.asset_type]);
+
+  useLayoutEffect(() => {
+    const trigger = menuTriggerRef.current;
+    const menu = menuRef.current;
+    const actions = menuActionsRef.current;
+    if (!trigger || !menu || !actions) return;
+    const previous = menuMotionRef.current;
+    if (!window.matchMedia("(min-width: 1080px)").matches) {
+      previous?.outline.cancel();
+      previous?.actions.cancel();
+      menuMotionRef.current = null;
+      setMenuRetained(false);
+      return;
+    }
+    const liveMotion = previous?.outline.effect instanceof KeyframeEffect && previous.outline.effect.target === menu;
+    const fromInsets = liveMotion
+      ? getComputedStyle(menu).clipPath.split(" round")[0].match(/-?[\d.]+(?=px)/g)?.map(Number)
+      : undefined;
+    const fromOpacity = liveMotion ? Number(getComputedStyle(actions).opacity) : menuOpen ? 0 : 1;
+    previous?.outline.cancel();
+    previous?.actions.cancel();
+    const box = menu.getBoundingClientRect();
+    const anchor = trigger.getBoundingClientRect();
+    const closed = [anchor.top - box.top, box.right - anchor.right, box.bottom - anchor.bottom, anchor.left - box.left];
+    const opened = [0, 0, 0, 0];
+    const [top, right = top, bottom = top, left = right] = fromInsets ?? [];
+    const from = top === undefined ? menuOpen ? closed : opened : [top, right, bottom, left];
+    const to = menuOpen ? opened : closed;
+    const duration = menuOpen ? 200 : 180;
+    const outline = menu.animate(tgSurfaceFrames(!menuOpen, (x, y) => {
+      const insets = from.map((value, i) => Math.max(0, value + (to[i] - value) * (i % 2 ? x : y)));
+      return { clipPath: `inset(${insets.map(value => `${value}px`).join(" ")} round 8px)` };
+    }), { duration, fill: "both" });
+    const content = actions.animate(tgSurfaceFrames(!menuOpen, (_x, _y, _r, progress) => ({
+      opacity: fromOpacity + ((menuOpen ? 1 : 0) - fromOpacity) * progress,
+    })), { duration, fill: "both" });
+    menuMotionRef.current = { outline, actions: content };
+    if (menuOpen) setMenuRetained(true);
+    outline.onfinish = () => {
+      if (menuMotionRef.current?.outline !== outline) return;
+      if (!menuOpen) {
+        // Preserve the clipped, faded menu until React detaches it.
+        setMenuRetained(false);
+        return;
+      }
+      menuMotionRef.current = null;
+      outline.cancel();
+      content.cancel();
+    };
+  }, [menuOpen]);
+
+  useLayoutEffect(() => () => {
+    menuMotionRef.current?.outline.cancel();
+    menuMotionRef.current?.actions.cancel();
+    menuMotionRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menuTriggerRef.current?.parentElement?.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", closeOutside, true);
+    return () => document.removeEventListener("pointerdown", closeOutside, true);
+  }, [menuOpen, setMenuOpen]);
 
   function saveType() {
     onUpdateType(draftType);
@@ -1641,6 +1874,7 @@ function AssetLibraryCard({
       tabIndex={0}
       draggable
       onDragStart={(event) => {
+        setMenuOpen(false);
         suppressClickUntilRef.current = Number.POSITIVE_INFINITY;
         onDragStart(event);
       }}
@@ -1667,36 +1901,6 @@ function AssetLibraryCard({
           <span aria-hidden="true"><Check size={13} /></span>
         </label>
         <span className="asset-card-type-badge">{typeLabel}</span>
-        <div
-          className="asset-card-menu"
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
-          }}
-        >
-          <button
-            type="button"
-            data-help-key="asset.card.menu"
-            aria-label={`打开 ${displayName} 的操作菜单`}
-            aria-expanded={menuOpen}
-            title="更多操作"
-            onClick={() => setMenuOpen((current) => !current)}
-          >
-            <MoreHorizontal size={16} />
-          </button>
-          {menuOpen && (
-            <div className="asset-card-menu-popover" role="menu">
-              <button type="button" role="menuitem" data-help-key="asset.editType" onClick={() => setEditingType(true)}>
-                <Pencil size={14} /> 修改类型
-              </button>
-              <button type="button" role="menuitem" data-help-key="asset.replace" onClick={() => { setMenuOpen(false); onReplace(); }}>
-                <UploadCloud size={14} /> 替换文件
-              </button>
-              <button type="button" role="menuitem" className="is-danger" data-help-key="asset.delete" onClick={onDelete}>
-                <Trash2 size={14} /> 删除素材
-              </button>
-            </div>
-          )}
-        </div>
         <div className="asset-card-hover-info">
           <span>{sourceLabel}</span>
           {(asset.width || asset.height) && <span>{asset.width ?? "?"}×{asset.height ?? "?"}</span>}
@@ -1706,6 +1910,66 @@ function AssetLibraryCard({
       <div className="asset-card-copy">
         <strong title={displayName}>{displayName}</strong>
         <small title={`${filename} · ${assetCategoryHint(asset.asset_type)}`}>{filename}</small>
+      </div>
+      <div
+        className="asset-card-menu"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+        }}
+        onKeyDown={(event) => {
+          if (!menuOpen || !["Escape", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === "Escape") {
+            menuTriggerRef.current?.focus({ preventScroll: true });
+            setMenuOpen(false);
+            return;
+          }
+          const actions = [...(menuActionsRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+          const current = actions.findIndex(button => button === document.activeElement);
+          const index = event.key === "Home" ? 0
+            : event.key === "End" ? actions.length - 1
+              : event.key === "ArrowUp" ? (current < 1 ? actions.length - 1 : current - 1)
+                : (current + 1) % actions.length;
+          actions[index]?.focus({ preventScroll: true });
+        }}
+      >
+        <button
+          ref={menuTriggerRef}
+          type="button"
+          data-help-key="asset.card.menu"
+          aria-label={`打开 ${displayName} 的操作菜单`}
+          aria-expanded={menuOpen}
+          title="更多操作"
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          <MoreHorizontal size={16} />
+        </button>
+        {(menuOpen || menuRetained) && (
+          <div ref={menuRef} className="asset-card-menu-popover" role="menu" inert={!menuOpen} aria-hidden={!menuOpen}>
+            <div ref={menuActionsRef} className="asset-card-menu-actions">
+            <button type="button" role="menuitem" data-help-key="asset.rename" onClick={() => {
+              setMenuOpen(false);
+              if (menuTriggerRef.current) onRename(menuTriggerRef.current);
+            }}>
+              <Pencil size={14} /> 重命名
+            </button>
+            <button type="button" role="menuitem" data-help-key="asset.editType" onClick={() => setEditingType(true)}>
+              <Type size={14} /> 修改类型
+            </button>
+            <button type="button" role="menuitem" data-help-key="asset.replace" onClick={() => { setMenuOpen(false); onReplace(); }}>
+              <UploadCloud size={14} /> 替换文件
+            </button>
+            <button type="button" role="menuitem" className="is-danger" data-help-key="asset.delete" onClick={() => {
+              menuTriggerRef.current?.focus({ preventScroll: true });
+              setMenuOpen(false);
+              onDelete();
+            }}>
+              <Trash2 size={14} /> 删除素材
+            </button>
+            </div>
+          </div>
+        )}
       </div>
       {editingType && (
         <div className="asset-card-type-popover" role="dialog" aria-label={`修改 ${displayName} 的素材类型`}>

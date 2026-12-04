@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useReactFlow } from "@xyflow/react";
 import {
   AlertTriangle,
@@ -219,9 +219,11 @@ async function assetToStandaloneIconBlob(asset: AssetRef): Promise<{ blob: Blob;
 function PreflightCheckRow({
   check,
   onOpen,
+  expanded,
 }: {
   check: PreflightCheck;
   onOpen: (check: PreflightCheck, trigger: HTMLButtonElement) => void;
+  expanded?: boolean;
 }) {
   const StatusIcon = preflightStatusIcons[check.status];
   const issueCountLabel = check.issues.length === 0
@@ -233,6 +235,7 @@ function PreflightCheckRow({
         type="button"
         data-help-key="package.preflight.details"
         data-preflight-check-id={check.id}
+        aria-expanded={expanded}
         aria-label={`查看${check.title}诊断，${preflightStatusLabels[check.status]}，${issueCountLabel}`}
         onClick={(event) => onOpen(check, event.currentTarget)}
       >
@@ -242,6 +245,86 @@ function PreflightCheckRow({
         <span className="preflight-check-action">查看 <ChevronRight size={15} aria-hidden="true" /></span>
       </button>
     </article>
+  );
+}
+
+const preflightSidePanelQuery = "(min-width: 1280px)";
+const isWidePreflight = () => window.matchMedia(preflightSidePanelQuery).matches;
+function subscribeToPreflightWidth(listener: () => void) {
+  const query = window.matchMedia(preflightSidePanelQuery);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+}
+
+function PreflightDetailPane({ open, title, tone, icon, details, onClose, onExited }: {
+  open: boolean;
+  title: string;
+  tone: string;
+  icon: ReactNode;
+  details: { label: string; value: string }[];
+  onClose: () => void;
+  onExited: () => void;
+}) {
+  const titleId = useId();
+  const paneRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const motionRef = useRef<{ slide: Animation; fade: Animation } | null>(null);
+  const exitRef = useRef(onExited);
+  exitRef.current = onExited;
+
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+    const content = contentRef.current;
+    if (!pane || !content) return;
+    const previous = motionRef.current;
+    const easing = getComputedStyle(pane).getPropertyValue("--lazer-drawer-out-quint").trim();
+    const from = previous ? getComputedStyle(pane).transform : open ? "translateX(36px)" : "none";
+    const opacity = previous ? getComputedStyle(content).opacity : open ? "0" : "1";
+    previous?.slide.cancel();
+    previous?.fade.cancel();
+    const slide = pane.animate([{ transform: from }, { transform: open ? "none" : "translateX(36px)" }],
+      { duration: 260, easing, fill: "both" });
+    const fade = content.animate([{ opacity }, { opacity: open ? 1 : 0 }],
+      { duration: 140, easing, fill: "both" });
+    motionRef.current = { slide, fade };
+    if (open) closeRef.current?.focus({ preventScroll: true });
+    slide.onfinish = () => {
+      if (motionRef.current?.slide !== slide) return;
+      motionRef.current = null;
+      slide.cancel();
+      fade.cancel();
+      if (!open) exitRef.current();
+    };
+  }, [open]);
+
+  useLayoutEffect(() => () => {
+    motionRef.current?.slide.cancel();
+    motionRef.current?.fade.cancel();
+    motionRef.current = null;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }, [title]);
+
+  return (
+    <aside ref={paneRef} className={`package-preflight-detail is-${tone}`} inert={!open}
+      aria-hidden={!open} aria-labelledby={titleId} data-testid="package-preflight-detail-dialog">
+      <header>
+        <h3 id={titleId}>{icon}{title}</h3>
+        <button ref={closeRef} type="button" aria-label="关闭发布前诊断" onClick={onClose}>
+          <X size={16} />
+        </button>
+      </header>
+      <div ref={contentRef} className="package-preflight-detail-content">
+        <dl>
+          {details.map((detail, index) => (
+            <div key={index}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>
+          ))}
+        </dl>
+      </div>
+    </aside>
   );
 }
 
@@ -353,7 +436,9 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
   const exportButtonRef = useRef<HTMLButtonElement | null>(null);
   const preflightDetailTriggerRef = useRef<HTMLButtonElement | null>(null);
   const exportProgressStepRef = useRef(0);
-  const [preflightDetailCheck, setPreflightDetailCheck] = useState<PreflightCheck>();
+  const [preflightDetailOwner, setPreflightDetailOwner] = useState<{ projectId: string; checkId: PreflightCheck["id"] }>();
+  const [preflightDetailClosing, setPreflightDetailClosing] = useState(false);
+  const widePreflight = useSyncExternalStore(subscribeToPreflightWidth, isWidePreflight);
   const manifestAssets = useMemo(() => manifestAssetsFromProjectAssets(project.assetManifest), [project.assetManifest]);
   const packageAppearance = project.settings.packageAppearance ?? {};
   const scan = useMemo(() => collectProjectAssets(script, manifestAssets), [manifestAssets, script]);
@@ -688,7 +773,13 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
 
   function openPreflightDetail(check: PreflightCheck, trigger: HTMLButtonElement) {
     preflightDetailTriggerRef.current = trigger;
-    setPreflightDetailCheck(check);
+    setPreflightDetailClosing(false);
+    setPreflightDetailOwner({ projectId: project.projectId, checkId: check.id });
+  }
+
+  function closePreflightDetail() {
+    preflightDetailTriggerRef.current?.focus({ preventScroll: true });
+    setPreflightDetailClosing(true);
   }
 
   const preflightSignatureRef = useRef(preflight.signature);
@@ -1388,6 +1479,16 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
     : packageResultDialog?.tone === "warning"
       ? AlertTriangle
       : CircleX;
+  const preflightDetailCheck = workspaceStage === "checks" && preflightDetailOwner?.projectId === project.projectId
+    ? preflight.checks.find(check => check.id === preflightDetailOwner.checkId)
+    : undefined;
+  useEffect(() => {
+    if (!preflightDetailCheck) {
+      preflightDetailTriggerRef.current = null;
+      setPreflightDetailClosing(false);
+      setPreflightDetailOwner(undefined);
+    }
+  }, [preflightDetailCheck]);
   const PreflightDetailIcon = preflightDetailCheck
     ? preflightStatusIcons[preflightDetailCheck.status]
     : ShieldCheck;
@@ -1483,7 +1584,12 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
           : FileArchive;
 
   return (
-    <section className="cartridge-export-panel package-workbench">
+    <section className="cartridge-export-panel package-workbench" onKeyDown={(event) => {
+      if (event.key !== "Escape" || !widePreflight || !preflightDetailCheck || preflightDetailClosing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePreflightDetail();
+    }}>
       <header className="package-workbench-header">
         <div className="package-workbench-title">
           <PackageCheck size={18} />
@@ -1497,7 +1603,7 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
         </button>
       </header>
 
-      <div className="package-workbench-body">
+      <div className={`package-workbench-body${widePreflight && preflightDetailCheck ? " has-preflight-detail" : ""}`}>
         <nav className="package-stage-navigation" aria-label="发布工作台阶段">
           <header>
             <strong>发布流程</strong>
@@ -1506,7 +1612,8 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
             {workspaceStages.map((stage) => {
               const StageIcon = stage.icon;
               return (
-                <button data-help-key="editor.control"
+                <button
+                  data-help-key="package.stageView"
                   className={`package-stage-navigation-item is-${stage.tone}${workspaceStage === stage.id ? " is-active" : ""}`}
                   type="button"
                   key={stage.id}
@@ -1799,7 +1906,8 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
                 </div>
                 <div className="preflight-checks">
                   {preflight.checks.map((item) => (
-                    <PreflightCheckRow key={item.id} check={item} onOpen={openPreflightDetail} />
+                    <PreflightCheckRow key={item.id} check={item} onOpen={openPreflightDetail}
+                      expanded={widePreflight ? !preflightDetailClosing && preflightDetailCheck?.id === item.id : undefined} />
                   ))}
                 </div>
                 {preflight.blockers.length > 0 && (
@@ -1824,6 +1932,11 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
             </section>
           )}
         </main>
+        {widePreflight && preflightDetailCheck && (
+          <PreflightDetailPane open={!preflightDetailClosing} title={preflightDetailCheck.title} tone={preflightDetailTone}
+            icon={<PreflightDetailIcon size={18} />} details={preflightDetailItems}
+            onClose={closePreflightDetail} onExited={() => setPreflightDetailOwner(undefined)} />
+        )}
       </div>
 
       <section className={`package-build-dock${consoleOpen ? " is-open" : " is-collapsed"}`}
@@ -1838,7 +1951,7 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
               <button className="package-console-clear" type="button" data-help-key="package.console.clear" onClick={() => setConsoleEntries([])} disabled={consoleEntries.length === 0} aria-label="清空导出控制台">
                 <Trash2 size={14} /> 清空
               </button>
-              <button data-help-key="editor.control" className="package-console-toggle" type="button" onClick={() => setConsoleOpen((open) => !open)} aria-expanded={consoleOpen} aria-controls="package-log-console-body">
+              <button data-help-key="package.console.toggle" className="package-console-toggle" type="button" onClick={() => setConsoleOpen((open) => !open)} aria-expanded={consoleOpen} aria-controls="package-log-console-body">
                 {consoleOpen ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
                 {consoleOpen ? "收起" : "展开"}
               </button>
@@ -1886,17 +1999,17 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
           )}
           <div className="package-build-secondary-actions">
             {activeEnvBlocked && (
-              <button data-help-key="editor.control" type="button" onClick={() => setWorkspaceStage("settings")}>
+              <button data-help-key="package.openEnvironment" type="button" onClick={() => setWorkspaceStage("settings")}>
                 <Wrench size={15} /> 查看构建环境
               </button>
             )}
             {preflight.blockers.length > 0 && (
-              <button data-help-key="editor.control" type="button" onClick={() => setWorkspaceStage("checks")}>
+              <button data-help-key="package.openBlockers" type="button" onClick={() => setWorkspaceStage("checks")}>
                 <CircleX size={15} /> 查看阻断项
               </button>
             )}
             {preflight.blockers.length === 0 && preflight.warnings.length > 0 && !warningsConfirmed && (
-              <button data-help-key="editor.control" type="button" onClick={() => setWorkspaceStage("checks")}>
+              <button data-help-key="package.openWarnings" type="button" onClick={() => setWorkspaceStage("checks")}>
                 <AlertTriangle size={15} /> 查看并确认警告
               </button>
             )}
@@ -1912,10 +2025,10 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
             )}
             {packageBuildResult?.status !== "PASS" && packageBuildResult?.diagnosticsDir && (
               <>
-                <button data-help-key="editor.control" type="button" onClick={() => void openPackageDiagnostics()}>
+                <button data-help-key="package.openDiagnostics" type="button" onClick={() => void openPackageDiagnostics()}>
                   <FolderOpen size={15} /> 错误目录
                 </button>
-                <button data-help-key="editor.control" type="button" onClick={() => void exportPackageDiagnostics()}>
+                <button data-help-key="package.exportDiagnostics" type="button" onClick={() => void exportPackageDiagnostics()}>
                   <FileArchive size={15} /> 导出诊断
                 </button>
               </>
@@ -1958,7 +2071,7 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
           onDismiss={() => setPackageResultDialog(undefined)}
         />
       )}
-      {preflightDetailCheck && (
+      {!widePreflight && preflightDetailCheck && !preflightDetailClosing && (
         <OperationResultDialog
           open
           tone={preflightDetailTone}
@@ -1975,7 +2088,7 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
           testId="package-preflight-detail-dialog"
           closeAriaLabel="关闭发布前诊断"
           returnFocusRef={preflightDetailTriggerRef}
-          onDismiss={() => setPreflightDetailCheck(undefined)}
+          onDismiss={() => setPreflightDetailOwner(undefined)}
         />
       )}
       {environmentOperationDialog && (
@@ -2079,15 +2192,15 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
             <footer>
               <span>已用时 {formatDuration(Date.now() - environmentOperationDialog.startedAt)}</span>
               {environmentDialogSuccess ? (
-                <button data-help-key="editor.control" type="button" autoFocus onClick={() => setEnvironmentOperationDialog(undefined)}>
+                <button type="button" autoFocus onClick={() => setEnvironmentOperationDialog(undefined)}>
                   完成
                 </button>
               ) : environmentDialogFailed ? (
-                <button data-help-key="editor.control" type="button" autoFocus onClick={() => setEnvironmentOperationDialog(undefined)}>
+                <button type="button" autoFocus onClick={() => setEnvironmentOperationDialog(undefined)}>
                   关闭
                 </button>
               ) : (
-                <button data-help-key="editor.control" type="button" disabled aria-disabled="true">
+                <button type="button" disabled aria-disabled="true">
                   {environmentOperationDialog.operation === "check"
                     ? "正在检测…"
                     : environmentOperationDialog.operation === "install"

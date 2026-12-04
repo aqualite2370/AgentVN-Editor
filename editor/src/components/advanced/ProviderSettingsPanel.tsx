@@ -79,23 +79,23 @@ const parameterHelp = {
     example: "预设：DeepSeek V4/推理模型为 0.2，通用文本模型为 0.4；创意任务可按官方文档适当调高。",
   },
   topP: {
-    description: "控制可选词范围。1 表示不额外收窄；越低越保守。",
+    description: "值越小，模型会从更少的候选词里选。填 1 就不额外限制。",
     example: "预设：DeepSeek V4/推理模型为 0.9，通用文本模型为 1；通常不要和随机性同时大幅调整。",
   },
   maxTokens: {
-    description: "限制单次最多生成多少内容。太小会截断，太大更慢也可能更贵。",
+    description: "限制模型一次最多能生成多少内容。设得太低可能写不完，设高后如果生成更多内容，可能更慢、费用也更高。",
     example: "预设：Flash/通用文本模型为 4096，Pro/推理模型为 8192；不得超过对应模型官方上限。",
   },
   requestTimeout: {
-    description: "控制一次模型请求最多等待多少秒。慢模型、thinking/reasoner 或 deepseek-v4-pro 可以调大。",
+    description: "设置一次模型请求最多等多久，单位是秒。如果模型响应慢并经常超时，可以调大。",
     example: "建议：默认 300 秒；慢模型可用 300-600 秒。调大能减少超时，但失败时也会等更久，允许范围 30-900。",
   },
   contextBudget: {
-    description: "估算单次请求最多可放入多少上下文，小说导入、助手问答和剧情生成会按这个预算压缩或切片。",
+    description: "估算每次能发给模型多少内容。小说导入、助手问答和剧情生成会按这个值压缩内容或分批处理。",
     example: "建议：普通模型 24000；长上下文模型可设 48000-128000。太高可能导致服务商拒绝或费用升高。",
   },
   structuredMode: {
-    description: "决定模型返回内容的兼容方式。通常保持推荐模式即可。",
+    description: "选择编辑器要求模型按哪种方式返回结构化结果。一般选「推荐模式」。",
     example: "仅在兼容性检查提示时调整。",
   },
   thinkingMode: {
@@ -106,11 +106,6 @@ const parameterHelp = {
     description: "为这个文本模型追加一段固定系统提示词，用来约束它的输出倾向、风格和格式习惯。",
     example: "例：要求模型保持指定文风、避免跳出角色、严格遵守某些输出偏好；AgentVN 的结构化写入规则仍然优先。",
   },
-};
-
-parameterHelp.structuredMode = {
-  description: "决定模型返回内容的兼容方式。通常保持推荐模式即可。",
-  example: "仅在兼容性检查提示时调整。",
 };
 
 const providerStructuredModeOptions = [
@@ -1183,7 +1178,7 @@ function updateTextFamilySelection(providerId?: string) {
                           )}
                         </div>
                         <div className="row-actions">
-                          <button data-help-key="editor.control" type="button" onClick={() => applyRecommendedModelParameters(model)}>
+                          <button data-help-key="provider.applyRecommended" type="button" onClick={() => applyRecommendedModelParameters(model)}>
                             应用推荐预设
                           </button>
                           <button type="button" data-help-key="provider.compatibilityCheck" disabled={testingProviderId === model.provider_id} onClick={() => void testModelGeneration(selectedConnection, model)}>
@@ -1192,7 +1187,7 @@ function updateTextFamilySelection(providerId?: string) {
                           {model.structured_compatibility?.recommended_structured_mode
                             && model.structured_compatibility.recommended_structured_mode !== model.default_parameters.structured_mode
                             && (
-                              <button data-help-key="editor.control" type="button" onClick={() => applyCompatibilityRecommendation(model)}>
+                              <button data-help-key="provider.applyCompatibility" type="button" onClick={() => applyCompatibilityRecommendation(model)}>
                                 应用测试建议
                               </button>
                             )}

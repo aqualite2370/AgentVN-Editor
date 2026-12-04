@@ -10,6 +10,7 @@ import { VideoCommandEditor } from "./VideoCommandEditor";
 import { SpriteCommandEditor } from "./SpriteCommandEditor";
 import { ChoiceCommandEditor } from "./ChoiceCommandEditor";
 import { StateUpdateCommandEditor } from "./StateUpdateCommandEditor";
+import { StoryControlCommandEditor } from "./StoryControlCommandEditor";
 import { ConditionalJumpCommandEditor } from "./ConditionalJumpCommandEditor";
 import { JumpCommandEditor } from "./JumpCommandEditor";
 import { AnimationCommandEditor } from "./AnimationCommandEditor";
@@ -327,7 +328,7 @@ function CommandListContents({
         return (
           <Fragment key={key}>
             <div className="camera-command-insert">
-              <button data-help-key="editor.control" type="button" onClick={() => setInsertStudioIndex(index)}>
+              <button data-help-key="command.list.insert" type="button" onClick={() => setInsertStudioIndex(index)}>
                 <Camera size={13} aria-hidden="true" />
                 <span className="camera-command-insert-label">＋ 运镜</span>
               </button>
@@ -381,6 +382,7 @@ function CommandListContents({
                 )}
                 {command.type === "choice" && <ChoiceCommandEditor command={command} variableKeys={variableKeys} onChange={(next) => update(index, next)} />}
                 {command.type === "state_update" && <StateUpdateCommandEditor command={command} onChange={(next) => update(index, next)} />}
+                {command.type === "story_control" && <StoryControlCommandEditor command={command} onChange={(next) => update(index, next)} />}
                 {command.type === "conditional_jump" && <ConditionalJumpCommandEditor command={command} variableKeys={variableKeys} sceneIds={sceneIds} onChange={(next) => update(index, next)} />}
                 {command.type === "jump" && <JumpCommandEditor command={command} sceneIds={sceneIds} onChange={(next) => update(index, next)} />}
                 {command.type === "animation" && <AnimationCommandEditor command={command} onChange={(next) => update(index, next)} />}
@@ -405,7 +407,7 @@ function CommandListContents({
         );
       })}
       <div className="camera-command-insert is-tail">
-        <button data-help-key="editor.control" type="button" onClick={() => setInsertStudioIndex(commands.length)}>
+        <button data-help-key="command.list.insert" type="button" onClick={() => setInsertStudioIndex(commands.length)}>
           <Camera size={13} aria-hidden="true" />
           <span className="camera-command-insert-label">＋ 运镜</span>
         </button>

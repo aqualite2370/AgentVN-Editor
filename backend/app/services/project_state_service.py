@@ -163,6 +163,7 @@ class ProjectStateService:
         self.conn = conn
         self.asset_root = (asset_root or DEFAULT_ASSET_STORAGE_DIR).expanduser().resolve()
         self.asset_public_url_prefix = asset_public_url_prefix.rstrip("/")
+        self.written_revisions: dict[str, str] = {}
 
     @staticmethod
     def default_state() -> dict[str, Any]:
@@ -214,18 +215,33 @@ class ProjectStateService:
         return state
 
     def save_state(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.conn.execute("BEGIN IMMEDIATE")
+        with self.conn:
+            return self._save_state(payload)
+
+    def _save_state(self, payload: dict[str, Any]) -> dict[str, Any]:
+        revision = payload.get("project_revision")
+        project_id = self._project_id_from_payload(payload)
+        if (PROJECT_METADATA_KEY in payload or PROJECT_GRAPH_KEY in payload
+                or self._looks_like_legacy_graph_payload(payload)):
+            if not isinstance(payload.get(PROJECT_METADATA_KEY), dict) or not isinstance(payload[PROJECT_METADATA_KEY].get("projectId"), str):
+                shared = self._read_shared_value(PROJECT_METADATA_KEY)
+                project_id = shared.get("projectId", project_id) if isinstance(shared, dict) else project_id
+                # A graph-only legacy writer cannot identify its project.
+                self._assert_project_revision(project_id, None)
+            else:
+                self._assert_project_revision(project_id, revision)
         normalized = self._normalize_payload(payload)
         recent_projects = normalized.get(RECENT_PROJECTS_KEY)
         if isinstance(recent_projects, list):
-            self.save_projects(recent_projects)
+            self.save_projects(recent_projects, commit=False)
         current_project = self._project_from_normalized_payload(normalized)
         if current_project is None and PROJECT_GRAPH_KEY not in normalized:
             current_project = self._project_with_updated_metadata(normalized.get(PROJECT_METADATA_KEY))
         if current_project is not None:
-            self.save_project(current_project)
+            self.save_project(current_project, expected_revision=revision, commit=False)
         for key, value in normalized.items():
             self._write_value(key, value)
-        self.conn.commit()
         include_project = PROJECT_GRAPH_KEY in normalized or PROJECT_METADATA_KEY in normalized
         include_recent_projects = RECENT_PROJECTS_KEY in normalized
         state = self.load_state(include_project=include_project, include_recent_projects=include_recent_projects)
@@ -272,15 +288,108 @@ class ProjectStateService:
             return self.save_project(legacy_project)
         return None
 
+    def story_project_revision(self, project_id: str) -> str | None:
+        row = self.conn.execute(
+            """SELECT detail.project_json, revisions.revision FROM editor_project_details detail
+            LEFT JOIN editor_project_revisions revisions USING (project_id) WHERE project_id = ?""", (project_id,),
+        ).fetchone()
+        return (row["revision"] or hashlib.sha256(row["project_json"].encode()).hexdigest()) if row else None
+
+    def _advance_project_revision(self, project_id: str) -> str:
+        from secrets import token_hex
+        revision = token_hex(32)
+        self.conn.execute("INSERT OR REPLACE INTO editor_project_revisions VALUES (?, ?)", (project_id, revision))
+        self.written_revisions[project_id] = revision
+        return revision
+
+    def _assert_project_revision(self, project_id: str, expected: str | None) -> None:
+        protected = self.conn.execute(
+            "SELECT 1 FROM editor_story_applications WHERE project_id = ? LIMIT 1", (project_id,),
+        ).fetchone()
+        if (expected is not None or protected) and (not expected or expected != self.story_project_revision(project_id)):
+            raise ProjectImportError("PROJECT_REVISION_CONFLICT: 工程已被其他保存修改，请重新载入。")
+
+    def story_application(self, project_id: str, application_id: str) -> dict[str, str] | None:
+        row = self.conn.execute(
+            "SELECT fingerprint, revision FROM editor_story_applications WHERE project_id = ? AND application_id = ?",
+            (project_id, application_id),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def apply_story_proposal(
+        self, project_id: str, application_id: str, expected_revision: str, candidate: dict[str, Any],
+    ) -> dict[str, str]:
+        if candidate.get("project_id") != project_id:
+            raise ProjectImportError("剧情控件提案工程归属无效。")
+        try:
+            fingerprint = hashlib.sha256(json.dumps(
+                candidate, sort_keys=True, ensure_ascii=False, allow_nan=False,
+            ).encode()).hexdigest()
+        except (TypeError, ValueError) as exc:
+            raise ProjectImportError("剧情控件提案数据无效。") from exc
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            existing = self.story_application(project_id, application_id)
+            if existing:
+                if existing["fingerprint"] != fingerprint:
+                    raise ProjectImportError("该应用编号已用于另一份提案。")
+                self.conn.commit()
+                return existing
+            if self.story_project_revision(project_id) != expected_revision:
+                raise ProjectImportError("工程已被修改，请重新载入并复检提案。")
+            current = self.load_project(project_id)
+            if not current or candidate.get("asset_manifest") != current.get("asset_manifest"):
+                raise ProjectImportError("素材清单已变化，请先保存工程并复检。")
+            updated = self._normalize_project_file(candidate)
+            try:
+                validate_project_import(updated)
+            except ValueError as exc:
+                raise ProjectImportError(str(exc)) from exc
+            self._upsert_project_summary(updated, has_detail=True)
+            encoded = json.dumps(updated, ensure_ascii=False, allow_nan=False)
+            self.conn.execute(
+                "UPDATE editor_project_details SET project_json = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ?",
+                (encoded, project_id),
+            )
+            shared = self._read_shared_value(PROJECT_METADATA_KEY)
+            if isinstance(shared, dict) and shared.get("projectId") == project_id:
+                self._write_value(PROJECT_GRAPH_KEY, {
+                    "nodes": updated["nodes"], "edges": updated["edges"],
+                    "viewport": updated["viewport"], "memoryMode": updated["memory_mode"],
+                })
+                self._write_value(PROJECT_METADATA_KEY, {
+                    **shared, "title": updated["title"], "author": updated["author"],
+                    "updatedAt": updated["updated_at"], "assetManifest": updated["asset_manifest"],
+                    "settings": updated["editor_settings"],
+                })
+            receipt = {"fingerprint": fingerprint, "revision": self._advance_project_revision(project_id)}
+            self.conn.execute(
+                "INSERT INTO editor_story_applications (project_id, application_id, fingerprint, revision) VALUES (?, ?, ?, ?)",
+                (project_id, application_id, receipt["fingerprint"], receipt["revision"]),
+            )
+            self.conn.commit()
+            return receipt
+        except BaseException:
+            self.conn.rollback()
+            raise
+
     def save_project(
         self,
         project: dict[str, Any],
         *,
         size_bytes_override: int | None = None,
         size_source: str | None = None,
+        expected_revision: str | None = None,
+        commit: bool = True,
     ) -> dict[str, Any]:
+        if commit:
+            self.conn.execute("BEGIN IMMEDIATE")
+            with self.conn:
+                return self.save_project(project, size_bytes_override=size_bytes_override, size_source=size_source,
+                                         expected_revision=expected_revision, commit=False)
         normalized = self._normalize_project_file(project)
         project_id = normalized["project_id"]
+        self._assert_project_revision(project_id, expected_revision)
         externalized = self._externalize_embedded_asset_payloads(normalized, project_id)
         return self._persist_externalized_project(
             externalized,
@@ -288,7 +397,8 @@ class ProjectStateService:
             size_source=size_source,
         )
 
-    def import_project_file(self, project_path: Path, *, source_size_bytes: int | None = None) -> dict[str, Any]:
+    def import_project_file(self, project_path: Path, *, source_size_bytes: int | None = None,
+                            expected_revisions: dict[str, str] | None = None) -> dict[str, Any]:
         """Import a .vnproj from disk while externalizing payloads before persistence.
 
         The caller owns the temporary source file. The imported object is mutated
@@ -303,6 +413,8 @@ class ProjectStateService:
         try:
             container_kind, project, archive = load_project_container(project_path)
             validate_project_import(project)
+            self.conn.execute("BEGIN IMMEDIATE")
+            self._assert_project_revision(project["project_id"], (expected_revisions or {}).get(project["project_id"]))
             if container_kind == "zip":
                 staging_dir = Path(tempfile.mkdtemp(prefix="agentvn-vnproj-"))
                 assert archive is not None
@@ -366,6 +478,7 @@ class ProjectStateService:
                 size_bytes_override=source_size_bytes if source_size_bytes is not None else project_path.stat().st_size,
                 size_source="container",
             )
+            self.conn.commit()
             persisted = True
             return persisted_project
         except ProjectImportError:
@@ -419,15 +532,20 @@ class ProjectStateService:
             """,
             (project_id, project_json),
         )
-        self.conn.commit()
+        self._advance_project_revision(project_id)
         return externalized
 
-    def save_projects(self, projects: list[Any]) -> list[dict[str, Any]]:
+    def save_projects(self, projects: list[Any], *, commit: bool = True) -> list[dict[str, Any]]:
+        if commit:
+            self.conn.execute("BEGIN IMMEDIATE")
+            with self.conn:
+                return self.save_projects(projects, commit=False)
         saved: list[dict[str, Any]] = []
         for index, project in enumerate(projects):
             if not isinstance(project, dict):
                 continue
             normalized = self._normalize_project_file(project)
+            self._assert_project_revision(normalized["project_id"], None)
             externalized = self._externalize_embedded_asset_payloads(normalized, normalized["project_id"])
             self._upsert_project_summary(externalized, has_detail=True, display_order=index)
             self.conn.execute(
@@ -441,7 +559,7 @@ class ProjectStateService:
                 (externalized["project_id"], json.dumps(externalized, ensure_ascii=False)),
             )
             saved.append(externalized)
-        self.conn.commit()
+            self._advance_project_revision(normalized["project_id"])
         return saved
 
     def delete_project(self, project_id: str) -> bool:
@@ -454,6 +572,8 @@ class ProjectStateService:
                 "DELETE FROM editor_project_details WHERE project_id = ?",
                 (project_id,),
             )
+            self.conn.execute("DELETE FROM editor_story_applications WHERE project_id = ?", (project_id,))
+            self.conn.execute("DELETE FROM editor_project_revisions WHERE project_id = ?", (project_id,))
 
             recent_projects = self._read_shared_value(RECENT_PROJECTS_KEY)
             removed_recent_reference = False

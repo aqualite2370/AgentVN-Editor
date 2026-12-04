@@ -18,23 +18,23 @@ export function ControlPresentationEditor({ component, onChange }: {
         支持 hover、focus-visible、disabled。不支持脚本、外部网址或其他选择器。</p>
     </RenpySettingHelp>
     {!component.presentation
-      ? <button type="button" disabled={component.locked} onClick={() => onChange(structuredClone(DEFAULT_CONTROL_PRESENTATION))}>
+      ? <button data-help-key="layout.presentation.enable" type="button" disabled={component.locked} onClick={() => onChange(structuredClone(DEFAULT_CONTROL_PRESENTATION))}>
         为当前控件启用代码覆盖
       </button>
       : <>
         <label>HTML 结构
-          <textarea aria-label="当前控件 HTML" spellCheck={false} value={source.html} disabled={component.locked}
+          <textarea data-help-key="layout.presentation.html" aria-label="当前控件 HTML" spellCheck={false} value={source.html} disabled={component.locked}
             onChange={event => onChange({ ...source, html: event.currentTarget.value })} />
         </label>
         <label>CSS 样式
-          <textarea aria-label="当前控件 CSS" spellCheck={false} value={source.css} disabled={component.locked}
+          <textarea data-help-key="layout.presentation.css" aria-label="当前控件 CSS" spellCheck={false} value={source.css} disabled={component.locked}
             onChange={event => onChange({ ...source, css: event.currentTarget.value })} />
         </label>
         {result?.ok
           ? <output role="status">代码有效{overridden.length ? ` · 覆盖 ${overridden.join("、")}` : ""}</output>
           : <div role="alert"><strong>代码未应用，预览保留最近有效效果；修正前不能保存布局。</strong>
             <ul>{result?.issues.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul></div>}
-        <button type="button" disabled={component.locked} onClick={() => onChange(undefined)}>移除当前控件代码覆盖</button>
+        <button data-help-key="layout.presentation.remove" type="button" disabled={component.locked} onClick={() => onChange(undefined)}>移除当前控件代码覆盖</button>
       </>}
   </section>;
 }

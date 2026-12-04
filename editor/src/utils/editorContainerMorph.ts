@@ -1,63 +1,127 @@
-/** Editor-only presentation. The envelope never scales text or live controls. */
-export function visibleMorphRect(shell: HTMLElement): DOMRect {
-  const rect = shell.getBoundingClientRect();
-  // CSSOM is allowed to shorten equal edges to one, two or three values.
-  const match = /^inset\(([^)]*?)(?:\s+round\s+[^)]*)?\)$/.exec(getComputedStyle(shell).clipPath);
-  if (!match) return rect;
-  const values = match[1].trim().split(/\s+/).map(value => /^[-+\d.e]+px$/.test(value) ? parseFloat(value) : NaN);
-  if (values.length < 1 || values.length > 4 || values.some(value => !Number.isFinite(value))) return rect;
-  const [top, right = top, bottom = top, left = right] = values;
-  return new DOMRect(rect.left + left, rect.top + top, rect.width - left - right, rect.height - top - bottom);
-}
+import { tgSurfaceFrames, tgToolbarSurfaceProgress } from "../animation/tgSurfaceMotion";
 
+/** Editor-only presentation. The envelope never scales text or live controls. */
 let morphGeneration = 0;
 
 export function createEditorContainerMorph(node: HTMLElement, from: DOMRect, to: DOMRect,
-  duration: number, easing: string, options?: { liveRect: DOMRect; triggerRadius?: string; direction: "enter" | "exit" }) {
+  duration: number, options?: {
+    liveRect: DOMRect; triggerRadius?: string; fromRadius?: string; direction: "enter" | "exit";
+    vanish?: boolean; handoffToTrigger?: boolean; fromOpacity?: number; fromFillOpacity?: number;
+  }) {
   const style = getComputedStyle(node);
   const owner = String(++morphGeneration);
-  const width = Math.max(from.width, to.width), height = Math.max(from.height, to.height);
+  const closing = options?.direction === "exit";
+  const vanish = options?.vanish === true;
   const shell = document.createElement("div");
   shell.className = "editor-container-morph-shell";
   shell.inert = true; shell.setAttribute("aria-hidden", "true");
   Object.assign(shell.style, {
-    position: "fixed", left: `${to.left}px`, top: `${to.top}px`, width: `${width}px`, height: `${height}px`,
+    position: "fixed", left: `${to.left}px`, top: `${to.top}px`, width: `${from.width}px`, height: `${from.height}px`,
     zIndex: String((Number(style.zIndex) || 50) - 1), pointerEvents: "none",
-    background: style.background, boxShadow: style.boxShadow, border: style.border,
-    boxSizing: "border-box", borderRadius: style.borderRadius, overflow: "hidden",
+    boxSizing: "border-box", borderRadius: style.borderRadius,
   });
-  // The union envelope handles expansion AND contraction without negative
-  // clipping or a background that jumps immediately to the smaller rectangle.
-  const clip = (w: number, h: number, radius = style.borderRadius) =>
-    `inset(0px ${Math.max(0, width - w)}px ${Math.max(0, height - h)}px 0px round ${radius})`;
+  const fill = document.createElement("div");
+  fill.className = "editor-container-morph-fill";
+  Object.assign(fill.style, { background: style.background, border: style.border, borderColor: "transparent" });
+  const outline = document.createElement("div");
+  Object.assign(outline.style, { border: style.border, boxShadow: style.boxShadow });
+  shell.append(fill, outline);
+  // Paint the actual moving border box. Clipping a border on a larger
+  // rectangle cuts off its far edges and shadow until the live panel returns.
   // Remain in the live panel's stacking context. A body-level opaque shell can
   // otherwise cover the entire live editor, even with a numerically lower z.
   node.before(shell);
   const placed = shell.getBoundingClientRect();
   shell.style.left = `${to.left + (to.left - placed.left)}px`;
   shell.style.top = `${to.top + (to.top - placed.top)}px`;
-  const timing: KeyframeAnimationOptions = { duration, easing, fill: "both" };
-  const animation = shell.animate([
-    { transform: `translate3d(${from.left - to.left}px,${from.top - to.top}px,0)`, clipPath: clip(from.width, from.height, options?.direction === "enter" ? options.triggerRadius : undefined) },
-    { transform: "translate3d(0,0,0)", clipPath: clip(to.width, to.height, options?.direction === "exit" ? options.triggerRadius : undefined) },
-  ], timing);
+  const timing: KeyframeAnimationOptions = { duration, fill: "both" };
+  const startRadius = parseFloat(options?.fromRadius
+    ?? (closing ? style.borderRadius : options?.triggerRadius ?? style.borderRadius)) || 0;
+  const endRadius = parseFloat(closing ? options?.triggerRadius ?? style.borderRadius : style.borderRadius) || 0;
+  const interpolate = (start: number, end: number, value: number) => start + (end - start) * value;
+  const frameRect = (x: number, y: number, wobble: number) => {
+    const width = interpolate(from.width, to.width, x);
+    const height = interpolate(from.height, to.height, y);
+    const stretchWidth = width * wobble * .5;
+    const stretchHeight = -height * wobble;
+    return new DOMRect(interpolate(from.left, to.left, x) - stretchWidth / 2,
+      interpolate(from.top, to.top, y) - stretchHeight / 2,
+      width + stretchWidth, height + stretchHeight);
+  };
+  const endOpacity = closing ? 0 : 1;
+  const startOpacity = options?.fromOpacity ?? (closing ? 1 : 0);
+  const startFillOpacity = options?.fromFillOpacity ?? (closing ? 1 : 0);
+  const animation = shell.animate(tgSurfaceFrames(closing, (x, y, radius, _visibility, wobble, seconds) => {
+    const rect = frameRect(x, y, wobble);
+    const opacity = vanish
+      ? interpolate(options?.fromOpacity ?? 1, endOpacity, Math.min(1, Math.max(0, Math.min(x, y) / .95)))
+      : options?.handoffToTrigger
+        ? interpolate(startOpacity, endOpacity, tgToolbarSurfaceProgress(closing, x, y, seconds).outline)
+        : 1;
+    return {
+      transform: `translate3d(${rect.left - to.left}px,${rect.top - to.top}px,0)`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      borderRadius: `${interpolate(startRadius, endRadius, radius)}px`,
+      opacity,
+    };
+  }, vanish), timing);
+  const fillAnimation = options?.handoffToTrigger ? fill.animate(
+    tgSurfaceFrames(closing, (x, y, _radius, _visibility, _wobble, seconds) => ({
+      opacity: interpolate(startFillOpacity, endOpacity, tgToolbarSurfaceProgress(closing, x, y, seconds).fill),
+    })), timing) : undefined;
   node.classList.add("has-container-morph");
   node.dataset.editorMorphOwner = owner;
   const live = options?.liveRect ?? to;
-  const clipLive = (rect: DOMRect) =>
-    `inset(${Math.max(0, rect.top - live.top)}px ${Math.max(0, live.right - rect.right)}px ${Math.max(0, live.bottom - rect.bottom)}px ${Math.max(0, rect.left - live.left)}px round ${style.borderRadius})`;
-  const content = node.animate([
-    { clipPath: clipLive(from) },
-    { clipPath: clipLive(to) },
-  ], timing);
+  const clipGeometry = tgSurfaceFrames(closing, (x, y, radius, _visible, wobble) => {
+    const rect = frameRect(x, y, options?.handoffToTrigger ? wobble : 0);
+    return {
+      top: rect.top - live.top, right: live.right - rect.right,
+      bottom: live.bottom - rect.bottom, left: rect.left - live.left,
+      radius: interpolate(startRadius, endRadius, radius),
+    };
+  }, vanish);
+  const clipFrames: Keyframe[] = [];
+  const sides = ["top", "right", "bottom", "left"] as const;
+  const tracksMovingRadius = options?.handoffToTrigger || vanish;
+  for (const [index, pose] of clipGeometry.entries()) {
+    const previous = clipGeometry[index - 1];
+    // The clamp changes slope where the shell crosses an edge of the live box.
+    // Include that crossing so WAAPI can interpolate the exact intersection.
+    const fractions = previous
+      ? [...new Set(sides.filter(side => previous[side] * pose[side] < 0)
+        .map(side => previous[side] / (previous[side] - pose[side])))].sort((a, b) => a - b)
+      : [];
+    for (const fraction of [...fractions, 1]) {
+      const insets = sides.map(side => `${Math.max(0, previous
+        ? interpolate(previous[side], pose[side], fraction)
+        : pose[side])}px`).join(" ");
+      const radius = tracksMovingRadius
+        ? `${previous ? interpolate(previous.radius, pose.radius, fraction) : pose.radius}px`
+        : style.borderRadius;
+      clipFrames.push({
+        offset: (index - 1 + fraction) / (clipGeometry.length - 1),
+        clipPath: `inset(${insets} round ${radius})`,
+      });
+    }
+  }
+  const content = node.animate(clipFrames, timing);
+  const startTime = document.timeline.currentTime;
+  if (startTime !== null) {
+    animation.startTime = startTime;
+    content.startTime = startTime;
+    if (fillAnimation) fillAnimation.startTime = startTime;
+  }
   const onResize = () => animation.finish();
   window.addEventListener("resize", onResize, { once: true });
   let cleaned = false;
-  return { shell, animation, cleanup() {
+  return { shell, fill, animation, cleanup() {
     if (cleaned) return;
     cleaned = true;
     window.removeEventListener("resize", onResize);
-    content.cancel(); shell.remove();
+    fillAnimation?.cancel();
+    content.cancel();
+    shell.remove();
     if (node.dataset.editorMorphOwner === owner) {
       delete node.dataset.editorMorphOwner;
       node.classList.remove("has-container-morph");

@@ -10,8 +10,9 @@ class FakeProvider:
 
 
 class FakeManager:
-    def build_generation_context(self, memory_mode, chapter, query_embedding, character_id=None):
+    def build_generation_context(self, memory_mode, chapter, query_embedding, character_id=None, *, project_id=None):
         assert query_embedding == []
+        assert project_id == "generation-project"
         return GenerationMemoryContext(
             memory_mode=memory_mode,
             character_profiles=[],
@@ -37,6 +38,7 @@ class FakeGenerator:
 def test_stream_generate_scene_reports_memory_context_when_memory_mode_is_string() -> None:
     service = GenerationService(FakeManager(), FakeGenerator(), FakeProvider())  # type: ignore[arg-type]
     request = GenerateSceneRequest(
+        project_id="generation-project",
         current_scene="{}",
         author_goal="continue",
         memory_mode="hybrid",

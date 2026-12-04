@@ -81,6 +81,12 @@ def test_project_catalog_and_detail_are_split_from_recent_projects() -> None:
     service.save_state({"recent_projects": projects})
 
     catalog = service.load_catalog()
+    stored_project = service.conn.execute(
+        "SELECT project_json FROM editor_project_details WHERE project_id = ?", ("large_project",)
+    ).fetchone()["project_json"]
+    canonical_project = json.dumps(
+        json.loads(stored_project), ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    )
     assert catalog == [
         {
             "project_id": "large_project",
@@ -92,6 +98,8 @@ def test_project_catalog_and_detail_are_split_from_recent_projects() -> None:
             "edge_count": 1,
             "schema_version": "1.0.0",
             "has_detail": True,
+            "size_bytes": len(canonical_project.encode("utf-8")),
+            "size_source": "storage",
         }
     ]
     detail = service.load_project("large_project")
@@ -185,6 +193,8 @@ def test_catalog_recovers_summary_from_huge_legacy_current_project(monkeypatch) 
             "edge_count": 1,
             "schema_version": "1.0.0",
             "has_detail": False,
+            "size_bytes": 0,
+            "size_source": "unknown",
         }
     ]
     assert service.conn.execute("SELECT count(*) AS n FROM editor_project_details").fetchone()["n"] == 0
@@ -315,6 +325,53 @@ def test_project_state_service_externalizes_inline_data_url_settings(tmp_path: P
     assert Path(image["filePath"]).read_bytes() == b"hello"
     stored = service.conn.execute("SELECT value FROM editor_shared_state WHERE key = ?", ("project_metadata",)).fetchone()["value"]
     assert "data:" not in stored
+
+
+def test_project_state_service_rebinds_inline_assets_after_restart_without_writing(tmp_path: Path) -> None:
+    db = tmp_path / "catalog.db"
+    asset_root = tmp_path / "project_assets"
+    old_prefix = "http://127.0.0.1:51001/api/project/assets"
+    new_prefix = "http://127.0.0.1:51002/api/project/assets"
+    external = {"url": "https://example.invalid/background.png"}
+    invalid = {"backendAssetPath": "../outside.png", "url": "https://example.invalid/outside.png"}
+    data_url = "data:image/png;base64,aGVsbG8="
+    settings = {
+        "editorAppearance": {"canvasBackgroundImage": {"dataUrl": data_url, "fileName": "canvas.png"}},
+        "externalImage": external,
+        "invalidImage": invalid,
+        "legacyAsset": {"data_url": data_url},
+    }
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    try:
+        init_db(conn)
+        old = ProjectStateService(conn, asset_root=asset_root, asset_public_url_prefix=old_prefix)
+        old.save_state({
+            "project_graph": {"nodes": [], "edges": []},
+            "project_metadata": {"projectId": "restart", "settings": settings},
+        })
+        assert old.load_project("restart")["editor_settings"]["editorAppearance"]["canvasBackgroundImage"]["url"].startswith(old_prefix + "/")
+    finally:
+        conn.close()
+
+    original_db = db.read_bytes()
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    try:
+        current = ProjectStateService(conn, asset_root=asset_root, asset_public_url_prefix=new_prefix)
+        for observed in (current.load_project("restart")["editor_settings"], current.load_state()["project_metadata"]["settings"]):
+            image = observed["editorAppearance"]["canvasBackgroundImage"]
+            assert image["url"] == f"{new_prefix}/{image['backendAssetPath']}"
+            assert current.resolve_asset_file(image["backendAssetPath"]).read_bytes() == b"hello"
+            assert "dataUrl" not in image
+            legacy = observed["legacyAsset"]
+            assert legacy["url"] == f"{new_prefix}/{legacy['backend_asset_path']}"
+            assert observed["externalImage"] == external
+            assert observed["invalidImage"] == invalid
+        assert conn.total_changes == 0
+    finally:
+        conn.close()
+    assert db.read_bytes() == original_db
 
 
 def test_project_state_service_copies_file_path_assets_into_served_storage(tmp_path: Path) -> None:

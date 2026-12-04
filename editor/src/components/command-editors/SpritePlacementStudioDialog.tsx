@@ -409,7 +409,7 @@ export function SpritePlacementStudioDialog({
             <h3 id="sprite-placement-studio-title">调整 {characterLabel || "角色"} 立绘</h3>
             <p>{sceneTitle || sceneId} · {command.sprite_id || "尚未选择立绘素材"}</p>
           </div>
-          <button data-help-key="editor.control" type="button" aria-label="关闭立绘位置调整" onClick={onClose}><X size={18} /></button>
+          <button type="button" aria-label="关闭立绘位置调整" onClick={onClose}><X size={18} /></button>
         </header>
 
         <div className="sprite-placement-preview-pane">
@@ -425,7 +425,7 @@ export function SpritePlacementStudioDialog({
           {pathCandidates.length > 1 && (
             <label className="sprite-placement-path-picker">
               预览进入路径
-              <RichSelect
+              <RichSelect helpKey="command.sprite.previewRoute"
                 value={selectedPath?.id ?? ""}
                 variant="compact"
                 ariaLabel="预览进入路径"
@@ -447,7 +447,7 @@ export function SpritePlacementStudioDialog({
             }}
           />
           <div className="sprite-placement-dialogue-switcher" aria-label="预览对白选择">
-            <button data-help-key="editor.control"
+            <button
               type="button"
               aria-label="上一条对白"
               disabled={dialogIndices.length < 2}
@@ -455,7 +455,7 @@ export function SpritePlacementStudioDialog({
             >
               <ChevronLeft size={16} />
             </button>
-            <RichSelect
+            <RichSelect helpKey="command.sprite.previewDialog"
               value={dialogIndices.length > 0 ? String(dialogCursor) : ""}
               disabled={dialogIndices.length === 0}
               variant="compact"
@@ -471,7 +471,7 @@ export function SpritePlacementStudioDialog({
                   })}
               onChange={(value) => setDialogCursor(Number(value))}
             />
-            <button data-help-key="editor.control"
+            <button
               type="button"
               aria-label="下一条对白"
               disabled={dialogIndices.length < 2}
@@ -487,6 +487,7 @@ export function SpritePlacementStudioDialog({
             <label>
               水平锚点
               <RichSelect
+                helpKey="command.sprite.horizontalAnchor"
                 value={draft.position ?? "center"}
                 ariaLabel="水平锚点"
                 options={[
@@ -499,8 +500,8 @@ export function SpritePlacementStudioDialog({
               />
             </label>
             <div className="sprite-placement-reset-actions">
-              <button data-help-key="editor.control" type="button" onClick={() => setDraft(initialLayout)}><RotateCcw size={15} /> 场景原值</button>
-              <button data-help-key="editor.control" type="button" disabled={!characterDefault} onClick={() => characterDefault && setDraft(characterDefault)}>角色默认</button>
+              <button data-help-key="command.sprite.restoreScene" type="button" onClick={() => setDraft(initialLayout)}><RotateCcw size={15} /> 场景原值</button>
+              <button data-help-key="command.sprite.restoreCharacter" type="button" disabled={!characterDefault} onClick={() => characterDefault && setDraft(characterDefault)}>角色默认</button>
             </div>
           </div>
 
@@ -516,7 +517,7 @@ export function SpritePlacementStudioDialog({
                 helpKey="command.sprite.offsetX"
                 onChange={(offset_x) => updateDraft({ offset_x })}
               />
-              <NumberInput data-help-key="editor.control" type="number" min={MIN_SPRITE_OFFSET_X} max={MAX_SPRITE_OFFSET_X} step={SPRITE_OFFSET_STEP} value={draft.offset_x} onChange={(event) => updateDraft({ offset_x: Number(event.target.value) })} />
+              <NumberInput data-help-key="command.sprite.offsetX" type="number" min={MIN_SPRITE_OFFSET_X} max={MAX_SPRITE_OFFSET_X} step={SPRITE_OFFSET_STEP} value={draft.offset_x} onChange={(event) => updateDraft({ offset_x: Number(event.target.value) })} />
             </label>
             <label>
               <span><Move size={15} /> Y 偏移 <output>{draft.offset_y.toFixed(1)}%</output></span>
@@ -529,7 +530,7 @@ export function SpritePlacementStudioDialog({
                 helpKey="command.sprite.offsetY"
                 onChange={(offset_y) => updateDraft({ offset_y })}
               />
-              <NumberInput data-help-key="editor.control" type="number" min={MIN_SPRITE_OFFSET_Y} max={MAX_SPRITE_OFFSET_Y} step={SPRITE_OFFSET_STEP} value={draft.offset_y} onChange={(event) => updateDraft({ offset_y: Number(event.target.value) })} />
+              <NumberInput data-help-key="command.sprite.offsetY" type="number" min={MIN_SPRITE_OFFSET_Y} max={MAX_SPRITE_OFFSET_Y} step={SPRITE_OFFSET_STEP} value={draft.offset_y} onChange={(event) => updateDraft({ offset_y: Number(event.target.value) })} />
             </label>
             <label>
               <span><Scaling size={15} /> 等比缩放 <output>{spriteScalePercent(draft.scale)}</output></span>
@@ -542,7 +543,7 @@ export function SpritePlacementStudioDialog({
                 helpKey="command.sprite.scale"
                 onChange={(scale) => updateDraft({ scale })}
               />
-              <NumberInput data-help-key="editor.control" type="number" min={MIN_SPRITE_SCALE} max={MAX_SPRITE_SCALE} step={SPRITE_SCALE_STEP} value={draft.scale} onChange={(event) => updateDraft({ scale: Number(event.target.value) })} />
+              <NumberInput data-help-key="command.sprite.scale" type="number" min={MIN_SPRITE_SCALE} max={MAX_SPRITE_SCALE} step={SPRITE_SCALE_STEP} value={draft.scale} onChange={(event) => updateDraft({ scale: Number(event.target.value) })} />
             </label>
           </div>
         </div>
@@ -550,8 +551,8 @@ export function SpritePlacementStudioDialog({
         <footer className="sprite-placement-studio-footer">
           <span>X 正值向右，Y 正值向上；取消不会修改场景。</span>
           <div>
-            <button data-help-key="editor.control" type="button" onClick={onClose}>取消</button>
-            <button data-help-key="editor.control" type="button" className="sprite-placement-apply" onClick={() => requireScope ? setConfirmOpen(true) : applyAndClose()}>
+            <button type="button" onClick={onClose}>取消</button>
+            <button data-help-key="command.sprite.applyPlacement" type="button" className="sprite-placement-apply" onClick={() => requireScope ? setConfirmOpen(true) : applyAndClose()}>
               应用
             </button>
           </div>
@@ -563,16 +564,16 @@ export function SpritePlacementStudioDialog({
               <h4 id="sprite-placement-confirm-title">应用 {characterLabel} 的立绘设置</h4>
               <p>位置：{draft.position || "继承"} · X {draft.offset_x.toFixed(1)}% · Y {draft.offset_y.toFixed(1)}% · {spriteScalePercent(draft.scale)}</p>
               <label className={scope === "scene" ? "is-selected" : ""}>
-                <input data-help-key="editor.control" type="radio" name="sprite-placement-scope" checked={scope === "scene"} onChange={() => setScope("scene")} />
+                <input data-help-key="command.sprite.scope.scene" type="radio" name="sprite-placement-scope" checked={scope === "scene"} onChange={() => setScope("scene")} />
                 <span><strong>应用到当前场景</strong><small>预计更新 {sceneTargetCount} 条立绘命令</small></span>
               </label>
               <label className={scope === "character" ? "is-selected" : ""}>
-                <input data-help-key="editor.control" type="radio" name="sprite-placement-scope" checked={scope === "character"} onChange={() => setScope("character")} />
+                <input data-help-key="command.sprite.scope.character" type="radio" name="sprite-placement-scope" checked={scope === "character"} onChange={() => setScope("character")} />
                 <span><strong>应用到全部「{characterLabel}」立绘</strong><small>预计更新 {characterTargetCount} 条，并保存为角色默认</small></span>
               </label>
               <div>
-                <button data-help-key="editor.control" type="button" onClick={() => setConfirmOpen(false)}>返回调整</button>
-                <button data-help-key="editor.control" type="button" className="sprite-placement-apply" onClick={applyAndClose}>确认应用</button>
+                <button type="button" onClick={() => setConfirmOpen(false)}>返回调整</button>
+                <button data-help-key="command.sprite.applyPlacement" type="button" className="sprite-placement-apply" onClick={applyAndClose}>确认应用</button>
               </div>
             </section>
           </div>

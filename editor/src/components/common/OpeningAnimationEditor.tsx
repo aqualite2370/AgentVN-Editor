@@ -155,16 +155,16 @@ export function OpeningAnimationEditor({ animation = { kind: "default" }, assets
       {animation.kind !== "default" && (
         <fieldset className="loading-animation-presentation">
           <legend>片头容器</legend>
-          <label>容器<RichSelect ariaLabel="片头容器" value={presentation.mode}
+          <label>容器<RichSelect helpKey="openingAnimation.container" ariaLabel="片头容器" value={presentation.mode}
             options={[{ value: "fullscreen", label: "全屏" }, { value: "centered", label: "居中尺寸" }]}
             onChange={mode => updatePresentation({ mode })} /></label>
-          <label>画面适配<RichSelect ariaLabel="片头画面适配" value={presentation.fit}
+          <label>画面适配<RichSelect helpKey="openingAnimation.fit" ariaLabel="片头画面适配" value={presentation.fit}
             options={[{ value: "contain", label: "完整显示" }, { value: "cover", label: "裁切铺满" }, { value: "stretch", label: "拉伸" }]}
             onChange={fit => updatePresentation({ fit })} /></label>
           {presentation.mode === "centered" && <>
-            <label>宽度（%）<NumberInput aria-label="片头容器宽度（百分比）" type="number" min={20} max={100} step={1}
+            <label>宽度（%）<NumberInput data-help-key="openingAnimation.containerSize" aria-label="片头容器宽度（百分比）" type="number" min={20} max={100} step={1}
               value={presentation.width_percent} onChange={event => updatePresentation({ width_percent: Math.min(100, Math.max(20, Number(event.target.value) || 20)) })} /></label>
-            <label>高度（%）<NumberInput aria-label="片头容器高度（百分比）" type="number" min={20} max={100} step={1}
+            <label>高度（%）<NumberInput data-help-key="openingAnimation.containerSize" aria-label="片头容器高度（百分比）" type="number" min={20} max={100} step={1}
               value={presentation.height_percent} onChange={event => updatePresentation({ height_percent: Math.min(100, Math.max(20, Number(event.target.value) || 20)) })} /></label>
           </>}
         </fieldset>
@@ -172,7 +172,7 @@ export function OpeningAnimationEditor({ animation = { kind: "default" }, assets
       {animation.kind === "video" && (
         <div className="loading-animation-editor-row">
           <AssetPicker label="开屏视频素材" field="loading_animation.video_asset_id" value={animation.video_asset_id} allowedTypes={["video"]} helpKey={`${helpKey}.videoAsset`} onChange={(assetId) => onChange({ ...animation, video_asset_id: assetId })} />
-          <label className="loading-animation-import" data-help-key={`${helpKey}.videoImport`}><input data-help-key="editor.control" type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.ogv" hidden onChange={(event) => void importVideo(event)} />导入视频</label>
+          <label className="loading-animation-import" data-help-key={`${helpKey}.videoImport`}><input type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.ogv" hidden onChange={(event) => void importVideo(event)} />导入视频</label>
           {!videoAsset && animation.video_asset_id && <p className="inline-status warning">视频素材缺失，请重新选择。</p>}
         </div>
       )}
@@ -180,14 +180,14 @@ export function OpeningAnimationEditor({ animation = { kind: "default" }, assets
         <div className="loading-animation-editor-row">
           <div className="opening-audio-picker-row">
             <AssetPicker label="添加图片帧" field="loading_animation.image_asset_id" value={selectedFrame} allowedTypes={["ui", "background", "portrait", "sprite"]} helpKey={`${helpKey}.imageAsset`} onChange={(assetId) => setSelectedFrame(assetId)} />
-            <button data-help-key="editor.control" type="button" disabled={!selectedFrame} onClick={() => { onChange({ ...animation, image_asset_ids: [...imageIds, selectedFrame], frame_duration_ms: animation.frame_duration_ms ?? 1000 }); setSelectedFrame(""); }}>添加为帧</button>
+            <button data-help-key="openingAnimation.addFrame" type="button" disabled={!selectedFrame} onClick={() => { onChange({ ...animation, image_asset_ids: [...imageIds, selectedFrame], frame_duration_ms: animation.frame_duration_ms ?? 1000 }); setSelectedFrame(""); }}>添加为帧</button>
           </div>
-          <label className="loading-animation-import"><input data-help-key="editor.control" type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg" multiple hidden onChange={(event) => void importImages(event)} />导入图片</label>
-          <label className="loading-animation-duration">切换时间（毫秒）<NumberInput data-help-key="editor.control" type="number" min={100} step={100} value={animation.frame_duration_ms ?? 1000} onChange={(event) => onChange({ ...animation, frame_duration_ms: Math.max(100, Math.round(Number(event.target.value) || 1000)) })} /></label>
+          <label className="loading-animation-import" data-help-key="openingAnimation.importFrames"><input type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg" multiple hidden onChange={(event) => void importImages(event)} />导入图片</label>
+          <label className="loading-animation-duration">切换时间（毫秒）<NumberInput data-help-key="openingAnimation.frameDuration" type="number" min={100} step={100} value={animation.frame_duration_ms ?? 1000} onChange={(event) => onChange({ ...animation, frame_duration_ms: Math.max(100, Math.round(Number(event.target.value) || 1000)) })} /></label>
           <div className="loading-animation-frame-list">
             {imageIds.length === 0 ? <p>尚未添加图片帧。</p> : imageIds.map((assetId, index) => {
               const asset = imageAssets[index];
-              return <article key={`${assetId}_${index}`} className="loading-animation-frame">{imageSource(asset) ? <img src={imageSource(asset)} alt="" /> : <span>{index + 1}</span>}<div><strong>{asset?.metadata.display_name ?? asset?.metadata.filename ?? assetId}</strong>{!asset && <small className="opening-audio-missing">素材缺失</small>}</div><button data-help-key="editor.control" type="button" onClick={() => onChange({ ...animation, image_asset_ids: imageIds.filter((_, itemIndex) => itemIndex !== index) })}>移除</button></article>;
+              return <article key={`${assetId}_${index}`} className="loading-animation-frame">{imageSource(asset) ? <img src={imageSource(asset)} alt="" /> : <span>{index + 1}</span>}<div><strong>{asset?.metadata.display_name ?? asset?.metadata.filename ?? assetId}</strong>{!asset && <small className="opening-audio-missing">素材缺失</small>}</div><button data-help-key="openingAnimation.removeFrame" type="button" onClick={() => onChange({ ...animation, image_asset_ids: imageIds.filter((_, itemIndex) => itemIndex !== index) })}>移除</button></article>;
             })}
           </div>
         </div>

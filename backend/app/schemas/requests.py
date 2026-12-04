@@ -95,6 +95,28 @@ class AssistantAuthorizedElementTarget(StrictBaseModel):
     rect: AssistantElementRectPatch | None = None
 
 
+class AssistantStoryScope(StrictBaseModel):
+    anchors: dict[str, str] = Field(min_length=1, max_length=24)
+    destinations: dict[str, str] = Field(default_factory=dict, max_length=16)
+    variable_write: bool = False
+    variable_read: bool = False
+    variable_initialize: bool = False
+    confirmation_anchor: str | None = None
+
+    @model_validator(mode="after")
+    def validate_aliases(self):
+        import re
+        for prefix, entries in (("anchor", self.anchors), ("scene", self.destinations)):
+            if any(not re.fullmatch(rf"{prefix}-[1-9][0-9]?", key) or not 0 < len(label) <= 160
+                   for key, label in entries.items()):
+                raise ValueError("Invalid scoped story alias.")
+        if self.variable_initialize and not self.variable_write:
+            raise ValueError("Initialization requires write authorization.")
+        if self.confirmation_anchor is not None and (not self.variable_read or self.confirmation_anchor not in self.anchors):
+            raise ValueError("Confirmation requires an authorized read and anchor.")
+        return self
+
+
 class AssistantComponentDraftRequest(StrictBaseModel):
     """Only the current creation session and context explicitly approved by the user."""
 
@@ -105,10 +127,13 @@ class AssistantComponentDraftRequest(StrictBaseModel):
     authorized_components: list[AssistantAuthorizedComponentRequest] = Field(default_factory=list, max_length=8)
     authorized_assets: list[AssistantAuthorizedAssetRequest] = Field(default_factory=list, max_length=16)
     authorized_targets: list[AssistantAuthorizedElementTarget] = Field(default_factory=list, max_length=8)
+    story_scope: AssistantStoryScope | None = None
     provider_selection: ProviderSelectionRequest | None = None
 
     @model_validator(mode="after")
     def validate_authorized_targets(self):
+        if self.story_scope and (not self.agent_tools or self.current_draft or self.authorized_components or self.authorized_targets):
+            raise ValueError("Story creation must use scoped tools and separate authorization.")
         asset_ids = [asset.id for asset in self.authorized_assets]
         asset_ids.extend(asset.id for component in self.authorized_components for asset in component.assets)
         if len(asset_ids) != len(set(asset_ids)):
@@ -135,6 +160,7 @@ class AssistantComponentDraftRequest(StrictBaseModel):
 
 
 class GenerateSceneRequest(StrictBaseModel):
+    project_id: str | None = Field(default=None, min_length=1, max_length=200)
     current_scene: str
     target_scene_stub: str | None = None
     previous_summary: str | None = None
@@ -157,6 +183,20 @@ class ExtractMemoryRequest(StrictBaseModel):
 class ApplyMemoryUpdateRequest(StrictBaseModel):
     update: MemoryUpdate
     chapter: int = Field(..., ge=0)
+
+
+class SceneMemoryOperationRequest(StrictBaseModel):
+    project_id: str = Field(min_length=1, max_length=200)
+    operation_id: str = Field(min_length=1, max_length=200)
+
+
+class ApplySceneMemoryRequest(SceneMemoryOperationRequest):
+    updates: list[ApplyMemoryUpdateRequest] = Field(min_length=1)
+
+
+class ReplaySceneMemoryRequest(SceneMemoryOperationRequest):
+    revision: int = Field(ge=0)
+    applied: bool
 
 
 class SetMemoryModeRequest(StrictBaseModel):

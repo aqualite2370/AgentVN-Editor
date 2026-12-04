@@ -4,13 +4,14 @@ import "./renpy-runtime-preview.css";
 
 /** Editor-only frame geometry. The retained logical canvas uses a uniform
  * transform, so changing a device frame never stretches text or restarts Runtime. */
-export function RenpyPreviewStage({ width, height, children, className, phase, page }: {
+export function RenpyPreviewStage({ width, height, children, className, phase, page, onFrameReady }: {
   width: number;
   height: number;
   children: ReactNode;
   className: string;
   phase?: string;
   page?: string;
+  onFrameReady?: (ready: boolean) => void;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -32,6 +33,7 @@ export function RenpyPreviewStage({ width, height, children, className, phase, p
       const scale = Math.min(layoutWidth / width, layoutHeight / height);
       const target = { width: width * scale, height: height * scale };
       const previous = previousRef.current;
+      onFrameReady?.(true);
       // ResizeObserver delivers its initial notification after the first frame.
       // The same target must not cancel the transition that present() just started.
       if (previous?.width === width && previous.height === height
@@ -96,7 +98,9 @@ export function RenpyPreviewStage({ width, height, children, className, phase, p
       // Keep in-flight animation until the next effect reads its live geometry.
       // Actual unmount is separately cleaned below.
     };
-  }, [width, height]);
+  }, [width, height, onFrameReady]);
+
+  useLayoutEffect(() => () => onFrameReady?.(false), [onFrameReady]);
 
   useLayoutEffect(() => () => {
     animationsRef.current.forEach(animation => animation.cancel());

@@ -323,7 +323,7 @@ export function ProjectSettingsPanel() {
             </div>
           )}
         </header>
-        <p data-help-key="settings.projectExportDirectory.current" title={projectExportDirectory || "系统下载目录"}>
+        <p title={projectExportDirectory || "系统下载目录"}>
           {projectExportDirectory || "系统下载目录"}
         </p>
         {!("__TAURI_INTERNALS__" in window) && <p>浏览器下载目录由浏览器控制，桌面安装版可为每个工程选择保存目录。</p>}
@@ -355,7 +355,7 @@ export function ProjectSettingsPanel() {
             <p>鼠标停在复杂控件上时显示简短说明。</p>
           </div>
           <label className="check-row">
-            <input data-help-key="editor.control"
+            <input
               type="checkbox"
               checked={hoverHelpEnabled}
               aria-label="启用鼠标悬停提示"
@@ -383,7 +383,7 @@ export function ProjectSettingsPanel() {
         </header>
         <div className="editor-canvas-background-controls">
           <div className="editor-canvas-background-picker" data-help-key="settings.editorAppearance.canvasBackground">
-            <input data-help-key="editor.control"
+            <input
               ref={editorBackgroundInputRef}
               type="file"
               accept="image/png,image/jpeg,image/webp,image/svg+xml"
@@ -607,7 +607,7 @@ export function ProjectSettingsPanel() {
           <p>节点显式设置优先，其次角色默认，最后工程默认；旁白只继承工程默认。</p>
         </div></header>
         <label>工程默认呈现方式
-          <RichSelect ariaLabel="工程默认呈现方式" value={settings.defaultDialogPresentation ?? "dialog"}
+          <RichSelect helpKey="settings.presentation" ariaLabel="工程默认呈现方式" value={settings.defaultDialogPresentation ?? "dialog"}
             options={[{ value: "dialog", label: "普通对白框" }, { value: "nvl", label: "NVL 累积阅读" },
               { value: "bubble", label: "气泡对白" }]}
             onChange={value => setDefaultDialogPresentation(value)} />
@@ -667,7 +667,7 @@ export function ProjectSettingsPanel() {
             <p>控制 GameCLI 的模板式回退日志；对白、旁白、选项和聚焦图片会自动建立检查点。</p>
           </div>
           <label className="check-row">
-            <input data-help-key="editor.control"
+            <input data-help-key="settings.rollback.enabled"
               type="checkbox"
               checked={rollback.enabled}
               onChange={(event) => setRollbackSettings({ ...rollback, enabled: event.target.checked })}
@@ -678,7 +678,7 @@ export function ProjectSettingsPanel() {
         <div className="form-grid">
           <label>
             玩家回退上限
-            <RangeControl
+            <RangeControl helpKey="settings.rollback.playerLimit"
               min={0}
               max={200}
               step={1}
@@ -693,7 +693,7 @@ export function ProjectSettingsPanel() {
           </label>
           <label>
             内部日志长度
-            <RangeControl
+            <RangeControl helpKey="settings.rollback.logLimit"
               min={2}
               max={256}
               step={1}
@@ -709,7 +709,7 @@ export function ProjectSettingsPanel() {
           </label>
           <label>
             固定选项显示
-            <RichSelect
+            <RichSelect helpKey="settings.rollback.fixedChoice"
               value={rollback.fixed_choice_mode}
               ariaLabel="固定选项显示"
               options={[
@@ -723,7 +723,7 @@ export function ProjectSettingsPanel() {
             />
           </label>
           <label className="check-row">
-            <input data-help-key="editor.control"
+            <input data-help-key="settings.rollback.waitCheckpoint"
               type="checkbox"
               checked={rollback.pause_as_checkpoint}
               onChange={(event) => setRollbackSettings({ ...rollback, pause_as_checkpoint: event.target.checked })}

@@ -1714,7 +1714,15 @@
   min-width: 0;
 }
 
-/* The grid alone slides. Toolbar, return and bottom corner actions stay still. */
+.save-grid-region {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The grid alone slides. Toolbar and pagination stay still. */
 .save-page-viewport {
   --save-page-duration: var(--motion-emphasis);
   --save-page-distance: 36;
@@ -1764,11 +1772,26 @@
 .save-page-viewport .save-card-copy {
   flex: 0 0 auto;
 }
+.save-page-viewport .save-card-copy > :is(strong, span, small) {
+  /* Preserve the first glyph's painted edge on fractional grid tracks. */
+  margin-inline-start: -1px;
+  padding-inline-start: 1px;
+}
 .save-load-screen .save-page-navigation {
   order: 3;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   width: 100%;
+}
+[data-renpy-default-grid] .save-page-navigation {
+  order: 0;
+}
+[data-renpy-default-grid] .save-grid-region > .save-page-viewport {
+  position: absolute;
+  left: var(--renpy-stock-grid-left, 0);
+  top: var(--renpy-stock-grid-top, 0);
+  width: var(--renpy-stock-grid-width, 100%);
+  height: var(--renpy-stock-grid-height, 100%);
 }
 .save-page-navigation > :first-child { justify-self: start; }
 .save-page-navigation > :last-child { justify-self: end; }
@@ -1849,6 +1872,59 @@
 .save-card-copy > span,
 .save-card-copy small {
   font-size: clamp(11px, calc(12px * var(--runtime-ui-scale, 1)), 14px);
+}
+
+/* The measured tracks are shared by every page, including the last partial row. */
+.save-grid[data-save-arrangement] .save-card-main {
+  display: grid;
+  grid-template: minmax(0, 1fr) var(--save-copy-height, max-content) / minmax(0, 1fr);
+  align-items: stretch;
+}
+.save-grid[data-save-arrangement="side"] .save-card-main {
+  grid-template: minmax(0, 1fr) / var(--save-picture-width) minmax(0, 1fr);
+}
+.save-grid[data-save-arrangement] .save-preview-frame {
+  min-height: 0;
+  height: 100%;
+}
+.save-grid[data-save-arrangement] .save-preview-placeholder svg { max-width: 72%; max-height: 72%; }
+.save-grid[data-save-arrangement] .save-card-copy {
+  min-width: 0;
+  min-height: 0;
+  align-self: stretch;
+  align-content: center;
+  grid-auto-rows: max-content;
+  gap: 0;
+  padding: 1px 4px;
+}
+.save-grid[data-save-arrangement] .save-card-copy strong {
+  font-size: var(--save-heading, 12px);
+  line-height: 1.3;
+}
+.save-grid[data-save-arrangement] .save-card-copy :is(span, small) {
+  font-size: var(--save-font, 10px);
+  line-height: 1.35;
+}
+.save-grid[data-save-arrangement] .save-card-copy > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.save-grid[data-save-arrangement] .save-card-copy small {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  column-gap: 4px;
+  row-gap: 0;
+}
+.save-grid[data-save-arrangement] .save-card-copy time { white-space: nowrap; }
+.save-page-viewport .save-grid[data-save-arrangement="scroll"] {
+  overflow: auto;
+  align-content: start;
+  grid-template-columns: repeat(var(--save-grid-columns), minmax(100px, 1fr)) !important;
+  grid-template-rows: minmax(130px, 1fr);
 }
 
 /* The runtime uses a flat scrollbar material across every long-form panel. */
@@ -2450,6 +2526,60 @@
   border-bottom-width: calc(2.5px * var(--runtime-ui-scale, 1));
 }
 
+/* Keep the runtime auto-save control visually aligned with the editor's
+   custom checkbox: the runtime still owns its scale and theme tokens. */
+.settings-screen .settings-auto-save-toggle {
+  --checkbox-accent: var(--runtime-control-active, var(--accent));
+  --checkbox-accent-strong: var(--accent-2);
+  --checkbox-border: color-mix(in srgb, var(--runtime-control-active, var(--accent)) 54%, var(--line));
+  --checkbox-bg: color-mix(in srgb, var(--runtime-control-solid, var(--surface-2)) 88%, var(--runtime-panel-solid, var(--surface)));
+  --checkbox-check: var(--runtime-choice-text, #ffffff);
+  border-radius: clamp(5px, calc(6px * var(--runtime-ui-scale, 1)), 8px);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--checkbox-bg) 92%, var(--ink) 8%),
+      var(--checkbox-bg)
+    );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent),
+    0 0 0 0 color-mix(in srgb, var(--checkbox-accent) 24%, transparent);
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease),
+    box-shadow calc(180ms * var(--runtime-skin-motion-scale, 1)) var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.settings-screen .settings-auto-save-toggle:hover:not(:disabled) {
+  border-color: var(--checkbox-accent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent),
+    0 0 0 0 transparent;
+}
+
+.settings-screen .settings-auto-save-toggle:focus-visible {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent),
+    0 0 8px color-mix(in srgb, var(--checkbox-accent) 30%, transparent),
+    0 0 18px color-mix(in srgb, var(--checkbox-accent) 18%, transparent);
+}
+
+.settings-screen .settings-auto-save-toggle:checked {
+  border-color: color-mix(in srgb, var(--checkbox-accent) 82%, var(--checkbox-accent-strong));
+  background: linear-gradient(135deg, var(--checkbox-accent), var(--checkbox-accent-strong));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 5px 12px color-mix(in srgb, var(--checkbox-accent) 18%, transparent);
+}
+
+.settings-screen .settings-auto-save-toggle:checked:hover {
+  border-color: color-mix(in srgb, var(--checkbox-accent) 82%, var(--checkbox-accent-strong));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 5px 12px color-mix(in srgb, var(--checkbox-accent) 18%, transparent);
+}
+
 .settings-check {
   display: inline-flex;
   align-items: center;
@@ -2831,6 +2961,11 @@
   gap: 16px;
   min-width: 0;
   min-height: 0;
+}
+
+.modal-backdrop:has(> .modal-panel[data-confirmation-layout-source="override"]) {
+  /* Keep the grid area tied to the game frame so long copy scrolls inside the panel. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
 .modal-panel[data-confirmation-layout-source="override"] {
@@ -3926,6 +4061,50 @@
   overflow-y: auto;
 }
 
+/* Match the About card: a 6px painted pill inside a 12px native scrollbar. */
+@media (forced-colors: none) {
+  .ui-skin-scope[data-ui-form-factor="handheld"] :is(.settings-tabs, .settings-content, .about-card-content, .save-grid, .history-list, .gallery-grid, .help-card) {
+    --handheld-scroll-thumb: #a8c6ee91;
+    scrollbar-color: var(--handheld-scroll-thumb) transparent;
+    scrollbar-width: thin;
+  }
+
+  /* Non-auto standard properties override WebKit's scrollbar paint. */
+  @supports selector(::-webkit-scrollbar) {
+    .ui-skin-scope[data-ui-form-factor="handheld"] :is(.settings-tabs, .settings-content, .about-card-content, .save-grid, .history-list, .gallery-grid, .help-card) {
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+    }
+  }
+
+  .ui-skin-scope[data-ui-form-factor="handheld"] :is(.settings-tabs, .settings-content, .about-card-content, .save-grid, .history-list, .gallery-grid, .help-card)::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  .ui-skin-scope[data-ui-form-factor="handheld"] :is(.settings-tabs, .settings-content, .about-card-content, .save-grid, .history-list, .gallery-grid, .help-card)::-webkit-scrollbar-track {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .ui-skin-scope[data-ui-form-factor="handheld"] :is(.settings-tabs, .settings-content, .about-card-content, .save-grid, .history-list, .gallery-grid, .help-card)::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  .ui-skin-scope[data-ui-form-factor="handheld"] :is(.settings-tabs, .settings-content, .about-card-content, .save-grid, .history-list, .gallery-grid, .help-card)::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: var(--handheld-scroll-thumb) padding-box;
+    box-shadow: none;
+  }
+
+  .ui-skin-scope[data-ui-form-factor="handheld"] :is(.settings-tabs, .settings-content, .about-card-content, .save-grid, .history-list, .gallery-grid, .help-card)::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background: #e1eeff padding-box;
+    box-shadow: none;
+  }
+}
+
 .ui-skin-scope[data-ui-form-factor="handheld"] .settings-footer {
   position: relative;
   bottom: auto;
@@ -3936,14 +4115,19 @@
  * exposing a clipped scrollbar. */
 @media (max-height: 380px) and (orientation: landscape) {
   .ui-skin-scope[data-ui-form-factor="handheld"] .settings-tabs {
-    gap: 4px;
-    padding: 6px;
+    gap: 0;
+    padding: 0 6px;
+    scrollbar-width: none;
+  }
+
+  .ui-skin-scope[data-ui-form-factor="handheld"] .settings-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .ui-skin-scope[data-ui-form-factor="handheld"] .settings-tabs button {
-    min-height: 32px;
-    height: 32px;
-    padding-block: 4px;
+    min-height: 30px;
+    height: 30px;
+    padding-block: 3px;
     font-size: 12px;
   }
 }

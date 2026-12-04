@@ -275,7 +275,7 @@ export function NovelTaskCard({ projectId, job, label, tone, inactive, suppresse
       aria-hidden={inactive || suppressed || dismissed || undefined}
       title={`${job.novelTitle} · ${label} · ${job.completedChunks}/${job.totalChunks} · ${Math.round(percentage)}%${job.skippedScenes ? ` · 跳过 ${job.skippedScenes}` : ""}`}>
       <div ref={materialRef} className="novel-task-card-material">
-        <button className="novel-task-card-grip" type="button" aria-label="拖动小说任务卡片"
+        <button data-help-key="novel.task.moveCard" className="novel-task-card-grip" type="button" aria-label="拖动小说任务卡片"
           onPointerDown={begin} onPointerMove={move} onPointerUp={finish}
           onPointerCancel={finish} onLostPointerCapture={finish}
           onClick={event => {
@@ -284,7 +284,7 @@ export function NovelTaskCard({ projectId, job, label, tone, inactive, suppresse
           }}>
           <GripHorizontal size={14} /><strong>{job.novelTitle}</strong>
         </button>
-        <button type="button" className="novel-task-card-open"
+        <button data-help-key="novel.task.openPanel" type="button" className="novel-task-card-open"
           aria-label={`打开小说任务面板，当前状态：${label}${job.skippedScenes ? `，跳过 ${job.skippedScenes} 个场景` : ""}`} onClick={onOpen}>
           <Sparkles size={14} /><span>{label}</span>
           <small>{job.completedChunks}/{job.totalChunks} · {job.skippedScenes ? `跳过 ${job.skippedScenes}` : `${Math.round(percentage)}%`}</small>
@@ -293,7 +293,7 @@ export function NovelTaskCard({ projectId, job, label, tone, inactive, suppresse
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}>
           <span style={{ transform: `scaleX(${percentage / 100})` }} />
         </div>
-        <button type="button" className="novel-task-card-reset" aria-label="恢复任务卡片默认位置"
+        <button data-help-key="novel.task.resetCard" type="button" className="novel-task-card-reset" aria-label="恢复任务卡片默认位置"
           onClick={() => {
             normalizedRef.current = undefined;
             savePosition(null);
@@ -306,7 +306,7 @@ export function NovelTaskCard({ projectId, job, label, tone, inactive, suppresse
         </span>
         {positionError && <div className="novel-task-position-error" role="alert">
           <span>{positionError}</span>
-          <button type="button" aria-label={lastPositionOperationRef.current.kind === "read"
+          <button data-help-key="novel.task.retryCard" type="button" aria-label={lastPositionOperationRef.current.kind === "read"
             ? "重试读取任务卡片位置" : "重试保存任务卡片位置"} onClick={() => {
             const operation = lastPositionOperationRef.current;
             rootRef.current?.querySelector<HTMLButtonElement>(".novel-task-card-reset")?.focus({ preventScroll: true });

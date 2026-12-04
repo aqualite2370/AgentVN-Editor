@@ -35,6 +35,22 @@ def validate_creation_authorization(
 ) -> AssistantComponentDraftBatch:
     authorized_assets = {asset.id for asset in request.authorized_assets}
     authorized_assets.update(asset.id for component in request.authorized_components for asset in component.assets)
+    scope = request.story_scope
+    if bool(result.story_controls) != bool(scope):
+        raise AssistantCreationAuthorizationError("提案类型与本次创造授权不一致。")
+    for control in result.story_controls:
+        if any(asset is not None and asset not in authorized_assets for asset in (control.image, control.background)):
+            raise AssistantCreationAuthorizationError("剧情控件引用了未授权的图片。")
+        if control.click_value is not None and not scope.variable_write:
+            raise AssistantCreationAuthorizationError("剧情控件引用了未授权的变量写入。")
+        for event in control.events:
+            if (event.anchor not in scope.anchors
+                    or (event.anchor == scope.confirmation_anchor and event.action != "branch")
+                    or any(target is not None and target not in scope.destinations for target in (event.target, event.fallback))
+                    or (event.action == "initialize" and not scope.variable_initialize)
+                    or (event.action == "branch" and (not scope.variable_read or control.click_value is None))
+                    or (event.action == "switch_group" and control.group_mode == "overlay")):
+                raise AssistantCreationAuthorizationError("剧情事件超出了本次插入点、分组、变量或目标场景授权。")
     for component in result.components:
         references = _AssetReferences()
         references.feed(component.html)

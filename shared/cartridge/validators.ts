@@ -1,4 +1,5 @@
 import { CARTRIDGE_FORMAT_VERSION, CARTRIDGE_LIMITS, DANGEROUS_EXTENSIONS, MANIFEST_VERSION, REQUIRED_CARTRIDGE_FILES } from "./constants";
+import { storyControlAssetIds, storyControlCatalogErrors, storyControlCommandError, storyControlReferenceErrors, type StoryControlCatalog } from "./storyControls";
 import { isCartridgeFormatCompatible, isRuntimeCompatible } from "./compatibility";
 import { assetTypeDisplayLabel, assetTypeMatchesExpected, isImageLikeAssetType } from "./assetTaxonomy";
 import type { AssetType, CartridgeValidationResult, ChecksumManifest, GalleryManifest, GameCommand, GameManifest, RuntimeScript, ValidationIssue } from "./types";
@@ -223,6 +224,10 @@ export function validateRuntimeScript(script: RuntimeScript, manifest?: GameMani
   }
   for (const scene of scenes) {
     for (const command of Array.isArray(scene.commands) ? scene.commands : []) {
+      if (command.type === "story_control") {
+        const message = storyControlCommandError(command);
+        if (message) issues.push(issue("story_control", message, "error", `scene.${scene.scene_id}.story_control`));
+      }
       if (command.type === "gallery_anchor" && command.image_fit !== undefined
         && !["contain", "cover", "fullscreen"].includes(command.image_fit))
         issues.push(issue("gallery_image_fit", "画廊图片显示方式无效。", "error", `scene.${scene.scene_id}.gallery_anchor.image_fit`));
@@ -380,6 +385,49 @@ export function validateRuntimeScript(script: RuntimeScript, manifest?: GameMani
     ...nextValidation.errors,
     ...deadEndValidation.warnings
   ]);
+}
+
+export function validateStoryControlReferences(script: RuntimeScript, catalog?: StoryControlCatalog): CartridgeValidationResult {
+  const catalogIssues = storyControlCatalogErrors(catalog);
+  if (catalogIssues.length) return splitIssues(catalogIssues.map(message =>
+    issue("story_control_catalog", message, "error", "ui.storyControls")));
+  return splitIssues(storyControlReferenceErrors(scenesOf(script), catalog).map(({ sceneId, index, message }) =>
+    issue("story_control_target", message, "error", `scene.${sceneId}.commands.${index}`)));
+}
+
+export function validateStoryControlMedia(
+  script: RuntimeScript,
+  catalog: StoryControlCatalog | undefined,
+  assets: GameManifest["assets"],
+  unavailable: ReadonlySet<string> = new Set(),
+): CartridgeValidationResult {
+  const available = new Map(assets.map(asset => [asset.asset_id, asset]));
+  const issues: ValidationIssue[] = [];
+  const check = (ids: string[], label: string, path: string) => {
+    for (const id of new Set(ids)) {
+      const asset = available.get(id);
+      if (!asset || unavailable.has(id) || asset.placeholder || asset.tags?.some(tag => tag === "placeholder" || tag === "missing")) {
+        issues.push(issue("story_control_missing_image", `${label}缺少图片素材「${id}」。`, "error", path));
+      } else if (!isImageLikeAssetType(asset.asset_type) && !asset.mime_type?.startsWith("image/")) {
+        issues.push(issue("story_control_invalid_image", `${label}需要图片素材，「${id}」的素材类型不符。`, "error", path));
+      }
+    }
+  };
+  if (!storyControlCatalogErrors(catalog).length) {
+    for (const control of catalog?.controls ?? []) {
+      check(storyControlAssetIds(control.content), `剧情控件「${control.name}」`, `ui.storyControls.${control.id}`);
+    }
+  }
+  for (const [sceneIndex, scene] of scenesOf(script).entries()) {
+    if (!Array.isArray(scene?.commands)) continue;
+    for (const [index, command] of scene.commands.entries()) {
+      if (command?.type === "story_control" && command.action === "show") {
+        check(storyControlAssetIds(command.content), `场景「${scene.title}」的剧情控件事件 ${index + 1} `,
+          `script.scenes[${sceneIndex}].commands[${index}]`);
+      }
+    }
+  }
+  return splitIssues(issues);
 }
 
 export function validateGallery(gallery: GalleryManifest): CartridgeValidationResult {

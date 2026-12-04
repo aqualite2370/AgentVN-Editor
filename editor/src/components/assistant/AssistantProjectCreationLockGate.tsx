@@ -132,7 +132,7 @@ export function AssistantProjectCreationLockGate({
             </div>
             <div className="assistant-project-lock-actions">
               {cancellable && (
-                <button type="button" className="assistant-project-lock-cancel"
+                <button data-help-key="assistant.creation.cancelRun" type="button" className="assistant-project-lock-cancel"
                   onClick={() => cancelAssistantCreationProcess(process.id)}
                   aria-label="取消此创造任务">
                   <Ban size={16} />取消任务

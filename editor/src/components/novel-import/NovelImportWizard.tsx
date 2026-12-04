@@ -352,7 +352,7 @@ function NovelAiResultCard({ result, mode }: { result: NovelAiInspectableResult;
           {result.error && <p className="inline-error">{result.error}</p>}
         </div>
       ) : (
-        <pre className="novel-ai-json-view" aria-label={`${result.title} JSON`}>{JSON.stringify(result.payload, null, 2)}</pre>
+        <pre className="novel-ai-json-view" data-selectable-text aria-label={`${result.title} JSON`}>{JSON.stringify(result.payload, null, 2)}</pre>
       )}
     </article>
   );
@@ -492,7 +492,7 @@ function NovelPersistentResultsPanel() {
                 </dl>
                 {result.summary && <p>{result.summary}</p>}
                 {result.continuityNotes.length > 0 && <p>{result.continuityNotes.slice(0, 3).join(" / ")}</p>}
-                {result.resultText && <pre className="novel-ai-json-view">{result.resultText}</pre>}
+                {result.resultText && <pre className="novel-ai-json-view" data-selectable-text>{result.resultText}</pre>}
                 {result.errorMessage && <p className="inline-error">{result.errorMessage}</p>}
                 {canRetry && <button type="button" data-help-key="novel.result.retryChunk" onClick={() => void retryChunkResult(result.chunkId)}><RotateCcw size={14} /> 重试切片</button>}
               </article>
@@ -522,7 +522,7 @@ function NovelPersistentResultsPanel() {
                   <div><dt>Token</dt><dd>{chapter.tokenUsage.total_tokens.toLocaleString()}</dd></div>
                   <div><dt>失败</dt><dd>{failedChunkIds.length}</dd></div>
                 </dl>
-                {chapter.resultText ? <pre className="novel-ai-json-view">{chapter.resultText}</pre> : <p>暂无合并结果。</p>}
+                {chapter.resultText ? <pre className="novel-ai-json-view" data-selectable-text>{chapter.resultText}</pre> : <p>暂无合并结果。</p>}
                 <div className="row-actions">
                   <button type="button" data-help-key="novel.result.copyChapter" disabled={!chapter.resultText} onClick={() => void navigator.clipboard?.writeText(chapter.resultText)}><Copy size={14} /> 复制</button>
                   {failedChunkIds.length > 0 && (
@@ -543,7 +543,7 @@ function NovelPersistentResultsPanel() {
             <button type="button" data-help-key="novel.result.exportCompleted" disabled={!completedMarkdown.trim()} onClick={() => saveTextFile(`${book?.title ?? "novel-result"}-completed.md`, completedMarkdown, "text/markdown")}><Download size={14} /> 已完成部分</button>
             {failedCount > 0 && <button type="button" data-help-key="novel.result.retryFailed" onClick={() => void retryFailedItems()}><RotateCcw size={14} /> 重试失败项</button>}
           </div>
-          <pre className="novel-ai-json-view">{markdown || "暂无可导出的全书结果。"}</pre>
+          <pre className="novel-ai-json-view" data-selectable-text>{markdown || "暂无可导出的全书结果。"}</pre>
         </section>
       )}
 
@@ -1168,8 +1168,8 @@ function NovelChapterSplitEntry() {
               <strong>等待确认原任务</strong>
               <p role="status">{receiptMessage ?? "已保留任务编号，可查询后端是否收到提交。"}</p>
               <div className="row-actions">
-                <button type="button" disabled={checkingReceipt} onClick={() => void checkReceipt()}>查询原任务</button>
-                <button type="button" disabled={checkingReceipt || !session.document} onClick={() => void createJob({ retrySubmission: true })}>重试同一提交</button>
+                <button data-help-key="novel.queryOriginal" type="button" disabled={checkingReceipt} onClick={() => void checkReceipt()}>查询原任务</button>
+                <button data-help-key="novel.retrySameSubmission" type="button" disabled={checkingReceipt || !session.document} onClick={() => void createJob({ retrySubmission: true })}>重试同一提交</button>
               </div>
               <small>{pendingJobId}</small>
             </div>
@@ -1321,7 +1321,7 @@ function StatusPanel() {
       <aside className="novel-ai-status-panel">
       <div className="novel-diagnostics-heading">
         <p className="novel-muted-note">只读状态；修改模型和预算请前往设置。</p>
-        <button type="button" onClick={() => requestAdvancedTools({ tab: "providers", workspaceNavigation: true })}>
+        <button data-help-key="assistant.providerSettings" type="button" onClick={() => requestAdvancedTools({ tab: "providers", workspaceNavigation: true })}>
           模型设置
         </button>
       </div>
@@ -1388,7 +1388,7 @@ function NovelImportLanding() {
           <label className={`file-button novel-ai-compact-button${isProcessing ? " is-disabled" : ""}`} data-help-key="novel.importFile" aria-disabled={isProcessing}>
             <FileSearch size={16} />
             选择小说文件
-            <input data-help-key="editor.control" type="file" accept=".txt,.md,.epub,.html,.htm,.xhtml,.docx,.json" disabled={isProcessing} onChange={(event) => event.target.files?.[0] && importFile(event.target.files[0])} />
+            <input type="file" accept=".txt,.md,.epub,.html,.htm,.xhtml,.docx,.json" disabled={isProcessing} onChange={(event) => event.target.files?.[0] && importFile(event.target.files[0])} />
           </label>
           <button type="button" className={`primary-action novel-ai-compact-button ai-glow-button${isProcessing ? " ai-flow-active" : ""}`} data-help-key="novel.aiStart" disabled={!document || Boolean(pendingImport) || session.status === "chapters_split" || isProcessing || !model.configured} onClick={() => void startAiAnalysis()}>
             <WandSparkles size={16} />
@@ -1490,7 +1490,7 @@ function NovelAiScanPanel() {
         : <details className="novel-processing-advanced">
             <summary>解析参数</summary>
             <label>自动重试次数
-              <NumberInput aria-label="扫描自动重试次数" min={0} max={10} value={retryLimit} emptyValue={5}
+              <NumberInput data-help-key="novel.analysis.maxRetryCount" aria-label="扫描自动重试次数" min={0} max={10} value={retryLimit} emptyValue={5}
                 onChange={event => updateRetryConfig({ maxRetryCount: Number(event.target.value) })} />
             </label>
           </details>}
@@ -1765,7 +1765,7 @@ function NovelBlueprintGenerationPanel() {
           <button type="button" data-help-key="novel.pauseBlueprint" disabled={!isProcessing} onClick={pause}><Pause size={14} /> 暂停</button>
         )}
         {failedScene && <button type="button" data-help-key="novel.skipScene" onClick={() => { skip(); resumeButton.current?.focus(); }}><SkipForward size={14} /> 跳过「{failedScene.title}」</button>}
-        {lastSkipped && <button type="button" onClick={() => {
+        {lastSkipped && <button data-help-key="novel.undoSkipScene" type="button" onClick={() => {
           undoSkip(lastSkipped.scene_candidate_id); resumeButton.current?.focus();
         }}>撤销跳过「{lastSkipped.title}」</button>}
         <button type="button" data-help-key="novel.cancelBlueprintLine" disabled={!isProcessing} onClick={cancel}><XCircle size={14} /> 取消</button>

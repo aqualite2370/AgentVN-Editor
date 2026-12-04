@@ -492,6 +492,7 @@ function validateAssetReferences(script: RuntimeScript, assets: AssetRef[], node
   const actionLabels: Record<string, string> = {
     background: "设置背景",
     show_image: "显示图片",
+    story_control: "更新剧情控件",
     video: "播放视频",
     sprite: "显示立绘",
     bgm: "播放音乐",
@@ -506,6 +507,8 @@ function validateAssetReferences(script: RuntimeScript, assets: AssetRef[], node
   const fieldLabels: Record<string, string> = {
     background_id: "背景素材",
     image_id: "图片素材",
+    "content.imageAssetId": "控件前景图片",
+    "content.backgroundAssetId": "控件背景图片",
     video_id: "视频素材",
     sprite_id: "立绘素材",
     bgm_id: "音乐素材",

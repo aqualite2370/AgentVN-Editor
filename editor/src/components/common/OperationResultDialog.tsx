@@ -20,7 +20,7 @@ export interface OperationResultContextAction {
 interface OperationResultDialogProps {
   open: boolean;
   tone: OperationResultTone;
-  label: string;
+  label?: string;
   title: string;
   message: string;
   icon: ReactNode;
@@ -36,6 +36,7 @@ interface OperationResultDialogProps {
   returnFocusRef?: RefObject<HTMLElement | null>;
   inertBackground?: boolean;
   reducedMotionDurationMs?: number;
+  onConfirm?: () => void;
   onDismiss: () => void;
 }
 
@@ -66,6 +67,7 @@ export function OperationResultDialog({
   returnFocusRef,
   inertBackground = false,
   reducedMotionDurationMs = 1,
+  onConfirm,
   onDismiss,
 }: OperationResultDialogProps) {
   const [stage, setStage] = useState<"open" | "closing">("open");
@@ -164,6 +166,9 @@ export function OperationResultDialog({
       data-testid={testId}
       data-toolbar-popover-keepopen="true"
       data-hover-help-suppressed={suppressHoverHelp ? "true" : undefined}
+      onMouseDown={(event) => {
+        if (inertBackground && event.target === event.currentTarget) event.preventDefault();
+      }}
     >
       <section
         ref={dialogRef}
@@ -176,7 +181,7 @@ export function OperationResultDialog({
         aria-describedby={messageId}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <button data-help-key="editor.control"
+        <button
           type="button"
           className="operation-result-close project-save-confirm-close"
           aria-label={closeAriaLabel}
@@ -188,7 +193,7 @@ export function OperationResultDialog({
         <div className="operation-result-mark project-save-confirm-mark" aria-hidden="true">
           {icon}
         </div>
-        <span className="toolbar-container-label">{label}</span>
+        {label && <span className="toolbar-container-label">{label}</span>}
         <h3 id={titleId}>{title}</h3>
         <p id={messageId}>{message}</p>
         {details.length > 0 && (
@@ -203,7 +208,7 @@ export function OperationResultDialog({
         )}
         <div className="operation-result-actions project-save-confirm-actions">
           {contextAction && (
-            <button data-help-key="editor.control"
+            <button
               type="button"
               className="operation-result-context-action"
               onClick={() => {
@@ -221,15 +226,23 @@ export function OperationResultDialog({
           {secondaryAction && (
             <button type="button" className="operation-result-context-action"
               disabled={busy || secondaryAction.disabled}
-              onClick={() => void secondaryAction.onClick()}>
+              onClick={() => {
+                if (stage === "closing") return;
+                void secondaryAction.onClick();
+                if (secondaryAction.dismissOnClick) closeDialog();
+              }}>
               {secondaryAction.icon}<span>{secondaryAction.label}</span>
             </button>
           )}
-          <button data-help-key="editor.control"
+          <button
             ref={confirmRef}
             type="button"
             className="operation-result-confirm project-save-confirm-ok"
-            onClick={closeDialog}
+            onClick={() => {
+              if (stage === "closing" || busy) return;
+              onConfirm?.();
+              closeDialog();
+            }}
             disabled={busy}
           >
             {confirmLabel}

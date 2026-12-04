@@ -1,6 +1,6 @@
 [package]
 name = "agentvn-editor"
-version = "2.0.4"
+version = "2.0.9"
 description = "AgentVN Editor"
 authors = ["AquaLite"]
 edition = "2021"
@@ -21,6 +21,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Networking_WinHttp",
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_Registry",

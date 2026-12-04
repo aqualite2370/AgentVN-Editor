@@ -25,7 +25,8 @@ def init_db(conn: sqlite3.Connection) -> None:
             is_active INTEGER NOT NULL DEFAULT 1,
             confidence REAL NOT NULL DEFAULT 1.0,
             source_scene_id TEXT,
-            note TEXT
+            note TEXT,
+            project_id TEXT
         );
 
         CREATE INDEX IF NOT EXISTS idx_relational_graph_active
@@ -44,11 +45,22 @@ def init_db(conn: sqlite3.Connection) -> None:
             source_scene_id TEXT,
             valence REAL NOT NULL DEFAULT 0.0,
             arousal REAL NOT NULL DEFAULT 0.0,
-            dominance REAL NOT NULL DEFAULT 0.0
+            dominance REAL NOT NULL DEFAULT 0.0,
+            project_id TEXT
         );
 
         CREATE INDEX IF NOT EXISTS idx_episodic_memory_character
             ON episodic_memory (character_id, last_accessed_chapter);
+
+        CREATE TABLE IF NOT EXISTS scene_memory_operations (
+            project_id TEXT NOT NULL,
+            operation_id TEXT PRIMARY KEY NOT NULL,
+            fingerprint TEXT,
+            revision INTEGER NOT NULL,
+            applied INTEGER NOT NULL,
+            counts_json TEXT NOT NULL,
+            changes_json TEXT NOT NULL
+        );
 
         CREATE TABLE IF NOT EXISTS app_settings (
             key TEXT PRIMARY KEY,
@@ -85,6 +97,19 @@ def init_db(conn: sqlite3.Connection) -> None:
             FOREIGN KEY (project_id)
                 REFERENCES editor_project_summaries (project_id)
                 ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS editor_story_applications (
+            project_id TEXT NOT NULL,
+            application_id TEXT NOT NULL,
+            fingerprint TEXT NOT NULL,
+            revision TEXT NOT NULL,
+            PRIMARY KEY (project_id, application_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS editor_project_revisions (
+            project_id TEXT PRIMARY KEY,
+            revision TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS novel_processing_records (
@@ -157,12 +182,21 @@ def init_db(conn: sqlite3.Connection) -> None:
         );
         """
     )
-    summary_columns = {
-        row[1]
-        for row in conn.execute("PRAGMA table_info(editor_project_summaries)").fetchall()
-    }
-    if "size_bytes" not in summary_columns:
-        conn.execute(
-            "ALTER TABLE editor_project_summaries ADD COLUMN size_bytes INTEGER NOT NULL DEFAULT 0"
-        )
-    conn.commit()
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for table, name, definition in (
+            ("editor_project_summaries", "size_bytes", "INTEGER NOT NULL DEFAULT 0"),
+            ("relational_graph", "project_id", "TEXT"),
+            ("episodic_memory", "project_id", "TEXT"),
+        ):
+            columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+            if name not in columns:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_relational_graph_project
+            ON relational_graph (project_id, is_active, source, target)
+        """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_episodic_memory_project
+            ON episodic_memory (project_id, character_id, last_accessed_chapter)
+        """)

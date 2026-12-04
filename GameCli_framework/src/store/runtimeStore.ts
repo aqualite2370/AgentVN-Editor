@@ -34,6 +34,7 @@ import type { LibraryGame } from "../types/cartridge";
 import type { SaveData, SaveKind, SaveSlotRef } from "../types/save";
 import type {
   LivePreviewControlMessage,
+  LivePreviewScreen,
   PreviewOptions,
   PreviewStartSpec,
 } from "../../../shared/preview/livePreviewProtocol";
@@ -115,7 +116,7 @@ interface RuntimeStore {
   setRuntimeMode: (mode: RuntimeMode) => void;
   setPresentationMode: (mode: "development" | "release") => void;
   loadGame: (game: LibraryGame, options?: PreviewOptions) => Promise<void>;
-  loadLivePreview: (game: LibraryGame, start?: PreviewStartSpec, options?: PreviewOptions) => Promise<void>;
+  loadLivePreview: (game: LibraryGame, start?: PreviewStartSpec, options?: PreviewOptions, targetScreen?: () => LivePreviewScreen | undefined) => Promise<void>;
   updateLivePreviewAppearance: (game: Pick<LibraryGame, "game_id" | "manifest" | "uiSkin" | "assetUrls">) => void;
   startGame: () => Promise<void>;
   startNewGame: () => Promise<void>;
@@ -125,6 +126,7 @@ interface RuntimeStore {
   continueGame: () => Promise<void>;
   resumeActiveGame: () => Promise<void>;
   next: (automatic?: boolean) => void;
+  resolveDialogReadingPage: (pages: readonly string[], fontScale: number, lineSpacing: number) => number;
   setDialogPagePosition: (pageIndex: number, pageCount: number) => void;
   rollback: () => boolean;
   rollForward: () => boolean;
@@ -330,6 +332,8 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
   const saveQueue = createSerialSaveQueue<void>();
   let autoSaveQueue = createSerialSaveQueue<RuntimeAutoSaveResult>();
   let saveOwner = 0;
+  let deferredPreviewStart: PreviewStartSpec | undefined;
+  let launchingPreviewStart: PreviewStartSpec | undefined;
   let previewUpgrade: { owner: number; promise: Promise<void> } | undefined;
   let galleryOptionsRevision = 0;
   let quickWrite: { owner: number; promise: Promise<void> } | undefined;
@@ -338,6 +342,8 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
   let hiddenPlayback: { playthroughId: number; auto: boolean; toggle: boolean; hold: boolean } | undefined;
 
   function invalidateLaunchForGameLoad(): void {
+    deferredPreviewStart = undefined;
+    launchingPreviewStart = undefined;
     // A new cartridge (including A -> B -> A) owns a new playback session.
     // Late preparation must not start a scene or retain an unresolved caller.
     launchTasks.clear();
@@ -808,7 +814,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       useSettingsStore.getState().loadForGame(game.install_id, game.game_id);
       assetResolver.configure(game.manifest, "", game.assetUrls);
       progressiveAssetLoader.configure(game);
-      engine.loadScript(game.script, game.manifest);
+      engine.loadScript(game.script, game.manifest, game.uiSkin?.storyControls);
       playtimeStartedAt = undefined;
       playtimeBaseSeconds = 0;
       resetAutoSaveTracking();
@@ -856,9 +862,10 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       assetResolver.configure(game.manifest, "", game.assetUrls);
       // Keep the exact engine, screen, settings, typing, history, saves and audio.
       // This is a visual draft, not another cartridge load or playback request.
+      engine.configureStoryControls(game.uiSkin?.storyControls);
       set({ currentGame: { ...current, manifest: game.manifest, uiSkin: game.uiSkin, assetUrls: game.assetUrls } });
     },
-    async loadLivePreview(game, start, options) {
+    async loadLivePreview(game, start, options, targetScreen) {
       const owner = ++saveOwner;
       const unlockAllGallery = get().runtimeMode === "preview" && options?.unlockAllGallery === true;
       saveWrites.setOwner(owner);
@@ -884,7 +891,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       useSettingsStore.getState().loadForGame(game.install_id, game.game_id);
       assetResolver.configure(game.manifest, "", game.assetUrls);
       progressiveAssetLoader.configure(game);
-      engine.loadScript(game.script, game.manifest);
+      engine.loadScript(game.script, game.manifest, game.uiSkin?.storyControls);
       playtimeStartedAt = undefined;
       playtimeBaseSeconds = 0;
       resetAutoSaveTracking();
@@ -898,13 +905,15 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
         ...game,
         gallery: game.gallery.map((item) => ({ ...item, unlocked: unlockAllGallery || unlocked.has(item.anchor_id ?? item.item_id) })),
       };
+      const target = targetScreen?.();
+      const menu = target && target !== "playing" && target !== "help" ? target : undefined;
+      deferredPreviewStart = menu ? start : undefined;
       set({
         currentGame: hydratedGame,
         engineState: snapshotEngineState(engine.state),
-        saves,
-        galleryUnlocks,
+        saves, galleryUnlocks,
         previewUnlockAllGallery: unlockAllGallery,
-        screen: "title_menu",
+        screen: menu ?? "title_menu",
         pendingScreenNavigation: undefined,
         returnScreen: undefined,
         galleryReplayActive: false,
@@ -913,7 +922,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
         skipToggleActive: false,
         skipHoldActive: false,
       });
-      if (start) await get().previewStart(start);
+      if (start && !menu) await get().previewStart(start);
     },
     async openSaveMigration() {
       const game = get().currentGame;
@@ -971,6 +980,9 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       }));
     },
     previewStart: (start) => {
+      if (get().launchIntent?.kind === "preview_start") invalidateLaunchForGameLoad();
+      deferredPreviewStart = undefined;
+      launchingPreviewStart = start;
       return beginLaunch({ kind: "preview_start" }, async () => ({
         kind: "preview_start",
         previewStart: structuredClone(start),
@@ -1030,6 +1042,10 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       }
       engine.next(automatic);
       set({ engineState: snapshotEngineState(engine.state) });
+    },
+    resolveDialogReadingPage: (pages, fontScale, lineSpacing) => {
+      const { dialog, dialogPageIndex } = engine.state;
+      return dialog ? pageAfterReadingPreferenceChange(dialog, pages, dialogPageIndex, fontScale, lineSpacing) : 0;
     },
     setDialogPagePosition: (pageIndex, pageCount) => {
       const previousIndex = engine.state.dialogPageIndex;
@@ -1567,6 +1583,10 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       const state = get();
       if (screen === "playing") {
         if (!state.currentGame) return;
+        if (deferredPreviewStart) {
+          void state.previewStart(deferredPreviewStart);
+          return;
+        }
         // A preview-ready acknowledgement may request the already visible
         // player. Re-entering it starts an unrelated launch that can overlap
         // the next queued live patch and reset the selected scene.
@@ -1580,6 +1600,12 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       }
       const current = get();
       if (!current.currentGame && screen !== "library") return;
+      if (current.runtimeMode === "preview" && current.launchIntent?.kind === "preview_start") {
+        // The toolbar can change pages while the previous scene's cover is in flight.
+        const resume = launchingPreviewStart;
+        invalidateLaunchForGameLoad();
+        deferredPreviewStart = resume;
+      }
       requestScreenNavigation(screen, undefined);
     },
     commitScreenNavigation: (id) => {
@@ -1599,7 +1625,19 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
   };
 });
 
+export function storyControlRuntimeClock() {
+  return { now: engine.cameraClock.now(), paused: engine.cameraClock.paused };
+}
+
+export function activateRuntimeStoryControl(id: string) {
+  const state = useRuntimeStore.getState();
+  if (state.screen === "playing" && !state.isUiHidden && !state.pendingScreenNavigation
+    && state.launchTransition === "idle" && !document.querySelector("[data-runtime-modal='true']"))
+    engine.activateStoryControl(id);
+}
+
 engine.setCameraSuspended("system-ui", true);
+engine.waitForCameraPresentation = true;
 
 useRuntimeStore.subscribe((state, previous) => {
   if (state.screen === previous.screen) return;
@@ -1613,3 +1651,4 @@ if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", syncDocumentVisibility);
   syncDocumentVisibility();
 }
+import { pageAfterReadingPreferenceChange } from "../components/player/dialogReadingPosition";

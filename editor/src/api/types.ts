@@ -20,6 +20,7 @@ export interface ProviderSelectionPayload {
 }
 
 export interface GenerateSceneRequest {
+  project_id?: string;
   current_scene: string;
   target_scene_stub?: string | null;
   previous_summary?: string | null;
@@ -52,6 +53,18 @@ export interface ApplyMemoryUpdateResponse {
   invalidated_relations: number;
   new_relations: number;
   emotion_snapshots: number;
+}
+
+export interface SceneMemoryUpdate {
+  chapter: number;
+  update: MemoryUpdate;
+}
+
+export interface SceneMemoryOperation {
+  projectId: string;
+  operationId: string;
+  backendUrl: string;
+  revision: number;
 }
 
 export interface HealthResponse {
@@ -129,6 +142,7 @@ export interface AssistantComponentDraftValue {
 export interface AssistantComponentDraftBatchResponse {
   components?: AssistantComponentDraftValue[];
   edits?: AssistantElementEditProposalValue[];
+  story_controls?: import("../assistant/storyCreation").StoryProposalControl[];
 }
 
 export interface AssistantElementEditProposalValue {
@@ -163,6 +177,7 @@ export interface AssistantComponentDraftRequest {
   authorized_components?: AssistantAuthorizedComponentPayload[];
   authorized_assets?: Array<{ id: string; filename: string; mime_type: string }>;
   authorized_targets?: AssistantAuthorizedElementTargetPayload[];
+  story_scope?: import("../assistant/storyCreation").StoryProposalScope;
   provider_selection?: ProviderSelectionPayload;
 }
 
@@ -180,7 +195,7 @@ export type AssistantCreationProcessStatus =
 
 export interface AssistantCreationFinalChecks {
   validation: { status: "validated" | "invalid" | "unavailable" | "error" | "unverified" };
-  preview: { status: "rendered" | "invalid" | "unavailable" | "error" | "unverified"; screens?: string[] };
+  preview: { status: "rendered" | "invalid" | "unavailable" | "error" | "unverified"; screens?: string[]; reason?: string };
 }
 
 export interface AssistantCreationProcess {
@@ -211,7 +226,8 @@ export interface AssistantCreationLocalToolResult {
   issues: string[];
   component_count: number;
   preview?: Array<{ screen: string; width: number; height: number; components: number;
-    images: number; missing_images: number; overflow: boolean; clipped: boolean }>;
+    images: number; missing_images: number; overflow: boolean; clipped: boolean;
+    theme?: "agentvn" | "renpy"; control?: number; blocked?: boolean }>;
 }
 
 export interface SharedProjectGraphState {

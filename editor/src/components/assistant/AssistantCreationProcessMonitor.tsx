@@ -44,7 +44,7 @@ export function AssistantCreationProcessMonitor({ processes, onCancel }: {
           <time dateTime={new Date(process.submittedAt).toISOString()}>
             {new Date(process.submittedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}
           </time>
-          {cancellable && <button type="button"
+          {cancellable && <button data-help-key="assistant.creation.cancelRun" type="button"
             aria-label={`取消 ${process.projectTitle || "未命名工程"} 的创作进程`}
             onClick={() => onCancel(process.id)}>取消</button>}
           {process.status === "failed" && <details className="assistant-process-error-details">

@@ -14,7 +14,6 @@ export function ThemeToneSelector() {
       aria-label={`切换到${nextThemeLabel}`}
       aria-pressed={isLight}
       data-help-key="toolbar.theme"
-      data-help="在深色和浅色主题之间切换。选择会记忆到本机，下次打开编辑器会自动恢复；切换时页面会用柔和过渡慢慢变色。"
       onClick={toggleThemeTone}
     >
       <span className="theme-switch-track" aria-hidden="true">

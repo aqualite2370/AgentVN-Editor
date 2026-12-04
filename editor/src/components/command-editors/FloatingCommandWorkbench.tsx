@@ -1,4 +1,6 @@
 import { NumberInput } from "../common/NumberInput";
+import { tgContentFrames, tgSurfaceFrames } from "../../animation/tgSurfaceMotion";
+import { createEditorContainerMorph } from "../../utils/editorContainerMorph";
 import {
   BookOpenText,
   Clapperboard,
@@ -28,6 +30,7 @@ import type { BgmAction, GameCommand, GameCommandType } from "../../types/comman
 import type { CharacterSpriteAnimationConfig } from "../../../../shared/animation/characterAnimation";
 import { compileCharacterAnimation, defaultCharacterAnimationConfig } from "../../../../shared/animation/characterAnimation";
 import { DEFAULT_BGM_FADE_MS } from "../../../../shared/cartridge/bgmTransition";
+import { storyControlCommandError, type StoryControlCommand } from "../../../../shared/cartridge/storyControls";
 import { sanitizeSpriteOffsetX, sanitizeSpriteOffsetY } from "../../../../shared/cartridge/spritePlacement";
 import { DEFAULT_SPRITE_SCALE, sanitizeSpriteScale, spriteScalePercent } from "../../../../shared/cartridge/spriteScale";
 import { commandLabels, defaultCommand } from "../../utils/commandTools";
@@ -41,6 +44,7 @@ import { resolveCharacterSpriteLayout } from "../../utils/spritePlacementApply";
 import { AssetPicker } from "../common/AssetPicker";
 import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
 import { RichSelect } from "../common/RichSelect";
+import { StoryControlCommandEditor } from "./StoryControlCommandEditor";
 import { inspectEditorAnimationAsset } from "../../animation/animationAsset";
 import type { AssetRef } from "../../types/assets";
 
@@ -94,7 +98,7 @@ const workbenchGroups: WorkbenchGroup[] = [
   {
     id: "visuals",
     title: "画面角色",
-    types: ["background", "show_image", "video", "sprite"],
+    types: ["background", "show_image", "story_control", "video", "sprite"],
   },
   {
     id: "branching",
@@ -129,6 +133,7 @@ function commandIcon(type: GameCommandType) {
     case "background":
       return Image;
     case "show_image":
+    case "story_control":
       return ScanSearch;
     case "video":
       return Clapperboard;
@@ -234,10 +239,6 @@ function clampRect(rect: WorkbenchRect): WorkbenchRect {
   };
 }
 
-function quickPanelTitle(type: GameCommandType): string {
-  return commandLabels[type];
-}
-
 export function FloatingCommandWorkbench({
   onAdd,
   onInsert,
@@ -247,6 +248,8 @@ export function FloatingCommandWorkbench({
   onClose,
   onMinimize,
   isClosing = false,
+  getTrigger,
+  onCloseMotionEnd,
   requestedCommand,
 }: {
   onAdd: (command: GameCommand) => void;
@@ -257,6 +260,8 @@ export function FloatingCommandWorkbench({
   onClose?: () => void;
   onMinimize?: () => void;
   isClosing?: boolean;
+  getTrigger?: () => HTMLButtonElement | null;
+  onCloseMotionEnd?: () => void;
   requestedCommand?: { sceneId: string; type: GameCommandType; characterId?: string; nonce: number };
 }) {
   const nodes = useEditorStore((state) => state.nodes);
@@ -269,11 +274,16 @@ export function FloatingCommandWorkbench({
   const initialType = requestedCommand?.sceneId === sceneId ? requestedCommand.type : "bgm";
   const [commandType, setCommandType] = useState<GameCommandType>(initialType);
   const [displayType, setDisplayType] = useState<GameCommandType>(initialType);
+  const [storyControlDraft, setStoryControlDraft] = useState<StoryControlCommand>({
+    type: "story_control", action: "show", controlId: "",
+  });
+  const storyControlCatalog = useProjectStore(state => state.settings.runtimeUILayout?.storyControls);
+  const storyControlBlocked = commandType === "story_control"
+    && Boolean(storyControlCommandError(storyControlDraft, storyControlCatalog, true));
   const [transitionPhase, setTransitionPhase] = useState<"idle" | "leaving" | "entering">("entering");
   const [detailMorphPhase, setDetailMorphPhase] = useState<"idle" | "morphing" | "settled">("idle");
   const [pressedType, setPressedType] = useState<GameCommandType | null>(null);
   const [pulseType, setPulseType] = useState<GameCommandType | null>(null);
-  const [closeRequested, setCloseRequested] = useState(false);
   const [bgmId, setBgmId] = useState("");
   const [bgmAction, setBgmAction] = useState<BgmAction>("play");
   const [bgmFadeMs, setBgmFadeMs] = useState(DEFAULT_BGM_FADE_MS);
@@ -329,6 +339,12 @@ export function FloatingCommandWorkbench({
   const pressTimerRef = useRef<number | undefined>(undefined);
   const pulseTimerRef = useRef<number | undefined>(undefined);
   const detailCardRef = useRef<HTMLElement>(null);
+  const windowRef = useRef<HTMLElement>(null);
+  const windowMotionRef = useRef<ReturnType<typeof createEditorContainerMorph> | null>(null);
+  const windowContentMotionRef = useRef<Animation | null>(null);
+  const windowTitleMotionRef = useRef<Animation | null>(null);
+  const closeMotionEndRef = useRef(onCloseMotionEnd);
+  closeMotionEndRef.current = onCloseMotionEnd;
   const previousDetailRectRef = useRef<DOMRect | null>(null);
   const detailMorphRef = useRef<Animation | null>(null);
   const detailMorphSettleTimerRef = useRef<number | null>(null);
@@ -339,6 +355,90 @@ export function FloatingCommandWorkbench({
     () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
     []
   );
+
+  useLayoutEffect(() => {
+    const panel = windowRef.current;
+    const body = panel?.querySelector<HTMLElement>(".floating-command-workbench-body");
+    const heading = panel?.querySelector<HTMLElement>(":scope > header");
+    if (!panel || !body) return;
+    const previous = windowMotionRef.current;
+    const panelRect = panel.getBoundingClientRect();
+    const from = previous?.shell.getBoundingClientRect();
+    const previousStyle = previous ? getComputedStyle(previous.shell) : undefined;
+    const fromRadius = previousStyle?.borderTopLeftRadius;
+    const fromOpacity = previousStyle ? Number(previousStyle.opacity) : undefined;
+    const opacity = previous ? Number(getComputedStyle(body).opacity) : isClosing ? 1 : 0;
+    const labelOpacity = previous && heading ? Number(getComputedStyle(heading).opacity) : opacity;
+    previous?.animation.cancel();
+    previous?.cleanup();
+    windowContentMotionRef.current?.cancel();
+    windowTitleMotionRef.current?.cancel();
+    if (prefersReducedMotion) {
+      windowMotionRef.current = null;
+      if (isClosing) closeMotionEndRef.current?.();
+      return;
+    }
+
+    const trigger = getTrigger?.();
+    const bounds = trigger?.getBoundingClientRect();
+    const anchored = trigger && bounds && bounds.width > 0 && bounds.height > 0
+      && Boolean(trigger.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)));
+    const originX = anchored ? bounds.x + bounds.width / 2 : panelRect.right - 24;
+    const originY = anchored ? bounds.y + bounds.height / 2 : panelRect.top + 18;
+    // The launcher stays visible independently. Do not leave a second chip over it.
+    const origin = new DOMRect(originX, originY, 0, 0);
+    const start = anchored && !isClosing ? bounds : origin;
+    const duration = isClosing ? 240 : 700;
+    const motion = createEditorContainerMorph(panel, from ?? (isClosing ? panelRect : start),
+      isClosing ? origin : panelRect, duration, {
+        liveRect: panelRect,
+        fromRadius,
+        direction: isClosing ? "exit" : "enter",
+        triggerRadius: anchored && trigger ? getComputedStyle(trigger).borderRadius : "10px",
+        vanish: true,
+        fromOpacity: fromOpacity ?? (isClosing || anchored ? 1 : 0),
+      });
+    const content = body.animate(tgContentFrames(isClosing, opacity, true), { duration, fill: "both" });
+    const title = heading?.animate(tgContentFrames(isClosing, labelOpacity, true), { duration, fill: "both" });
+    const startTime = motion.animation.startTime;
+    if (startTime !== null) {
+      content.startTime = startTime;
+      if (title) title.startTime = startTime;
+    }
+    windowMotionRef.current = motion;
+    windowContentMotionRef.current = content;
+    windowTitleMotionRef.current = title ?? null;
+    motion.animation.onfinish = () => {
+      if (windowMotionRef.current !== motion) return;
+      if (isClosing) {
+        // Keep the final invisible pose through the React unmount. A reversal
+        // can still sample this pose if the launcher is activated first.
+        content.finish();
+        title?.finish();
+        closeMotionEndRef.current?.();
+        return;
+      }
+      windowMotionRef.current = null;
+      windowContentMotionRef.current = null;
+      windowTitleMotionRef.current = null;
+      motion.cleanup();
+      motion.animation.cancel();
+      content.cancel();
+      title?.cancel();
+    };
+    // Retain the current presentation until the next layout effect samples it.
+    return () => { motion.animation.onfinish = null; };
+  }, [isClosing]);
+
+  useLayoutEffect(() => () => {
+    windowMotionRef.current?.animation.cancel();
+    windowMotionRef.current?.cleanup();
+    windowContentMotionRef.current?.cancel();
+    windowTitleMotionRef.current?.cancel();
+    windowMotionRef.current = null;
+    windowContentMotionRef.current = null;
+    windowTitleMotionRef.current = null;
+  }, []);
 
   useEffect(() => {
     window.localStorage.setItem(storageKey, JSON.stringify(rect));
@@ -385,6 +485,11 @@ export function FloatingCommandWorkbench({
     setInsertPopoverOpen(false);
     setInsertAfterInput("");
     setInsertError("");
+  }
+
+  function dismissInsertPopover() {
+    insertTriggerRef.current?.focus({ preventScroll: true });
+    closeInsertPopover();
   }
 
   useEffect(() => {
@@ -454,11 +559,11 @@ export function FloatingCommandWorkbench({
   }
 
   useEffect(() => {
+    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
     if (commandType === displayType) {
       setTransitionPhase("idle");
       return;
     }
-    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
     if (prefersReducedMotion) {
       setDisplayType(commandType);
       setTransitionPhase("idle");
@@ -492,19 +597,11 @@ export function FloatingCommandWorkbench({
     detailMorphRef.current?.cancel();
     setDetailMorphPhase("morphing");
     const animation = node.animate(
-      [
-        {
-          transform: `translate(${deltaX}px, ${deltaY}px) scale(${scaleX}, ${scaleY})`,
-          opacity: 0.96,
-        },
-        {
-          transform: "translate(0, 0) scale(1, 1)",
-          opacity: 1,
-        },
-      ],
+      tgSurfaceFrames(false, (x, y) => ({
+        transform: `translate(${deltaX * (1 - x)}px, ${deltaY * (1 - y)}px) scale(${scaleX + (1 - scaleX) * x}, ${scaleY + (1 - scaleY) * y})`,
+      })),
       {
         duration: detailMorphMs,
-        easing: "cubic-bezier(0.18, 0.9, 0.18, 1)",
         fill: "both",
       }
     );
@@ -574,6 +671,7 @@ export function FloatingCommandWorkbench({
   }
 
   function buildCommand(): GameCommand {
+    if (commandType === "story_control") return storyControlDraft;
     if (commandType === "bgm") {
       return { type: "bgm", bgm_id: bgmId || null, action: bgmAction, volume: 0.8, fade_ms: bgmFadeMs };
     }
@@ -650,16 +748,17 @@ export function FloatingCommandWorkbench({
   }, [requestedCommand, sceneId]);
 
   function requestMinimize() {
-    if (closeRequested) return;
+    if (isClosing) return;
     (onMinimize ?? onClose)?.();
   }
 
   function requestClose() {
-    if (!onClose || closeRequested) return;
+    if (!onClose || isClosing) return;
     onClose();
   }
 
   function submitCommand() {
+    if (storyControlBlocked) return;
     if (commandType === "animation" && (animationAssetPending || animationAssetError)) return;
     if (commandType === "camera" && onOpenCameraStudio) {
       onOpenCameraStudio();
@@ -669,7 +768,7 @@ export function FloatingCommandWorkbench({
   }
 
   function openInsertPopover() {
-    if (!onInsert || commands.length === 0 || commandType === "camera") return;
+    if (!onInsert || commands.length === 0 || commandType === "camera" || storyControlBlocked) return;
     setInsertAfterInput("");
     setInsertError("");
     setInsertPopoverOpen(true);
@@ -677,7 +776,7 @@ export function FloatingCommandWorkbench({
 
   function submitInsert(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!onInsert) return;
+    if (!onInsert || storyControlBlocked) return;
     if (commandType === "animation" && (animationAssetPending || animationAssetError)) return;
     const afterIndex = Number(insertAfterInput);
     if (!Number.isInteger(afterIndex) || afterIndex < 1 || afterIndex > commands.length) {
@@ -690,13 +789,13 @@ export function FloatingCommandWorkbench({
   }
 
   function renderQuickFields() {
+    if (displayType === "story_control") {
+      return <StoryControlCommandEditor command={storyControlDraft} onChange={setStoryControlDraft} />;
+    }
     const characterOptions = Array.from(new Set(["alice", ...characterIds, spriteCharacterId].filter((id) => id && id !== "selected" && id !== "all")));
     if (displayType === "bgm") {
       return (
         <div className="workbench-quick-fields">
-          <strong>
-            <Music2 size={15} /> 背景音乐
-          </strong>
           {bgmAction === "play" && (
             <AssetPicker
               label="背景音乐素材"
@@ -757,9 +856,6 @@ export function FloatingCommandWorkbench({
     if (displayType === "show_image") {
       return (
         <div className="workbench-quick-fields">
-          <strong>
-            <ScanSearch size={15} /> 展示图片
-          </strong>
           <AssetPicker
             label="聚焦图片素材"
             field="image_id"
@@ -789,9 +885,6 @@ export function FloatingCommandWorkbench({
     if (displayType === "sprite") {
       return (
         <div className="workbench-quick-fields character-workbench-fields">
-          <strong>
-            <MonitorPlay size={15} /> 角色立绘
-          </strong>
           <div className="character-target-panel">
             <label>
               角色
@@ -852,7 +945,7 @@ export function FloatingCommandWorkbench({
               调整立绘
             </button>
           </section>
-          <label className="check-row"><input type="checkbox" checked={spriteInheritsAnimation}
+          <label className="check-row"><input data-help-key="command.sprite.inheritAnimation" type="checkbox" checked={spriteInheritsAnimation}
             aria-label="继承全局立绘动画" onChange={event => setSpriteInheritsAnimation(event.target.checked)} />
             继承全局{spriteVisible ? "入场" : "退场"}动画
           </label>
@@ -872,9 +965,6 @@ export function FloatingCommandWorkbench({
       const targetOptions = Array.from(new Set(["selected", "all", ...characterOptions, spriteTargetId].filter(Boolean)));
       return (
         <div className="workbench-quick-fields">
-          <strong>
-            <Maximize2 size={15} /> 演出动画
-          </strong>
           <AssetPicker
             label="演出动画素材"
             field="animation_asset_id"
@@ -916,31 +1006,24 @@ export function FloatingCommandWorkbench({
         </div>
       );
     }
-    if (displayType === "camera") {
-      return (
-        <div className="workbench-quick-fields">
-          <strong>
-            <Clapperboard size={15} /> 运镜
-          </strong>
-        </div>
-      );
-    }
     return null;
   }
 
-  const detailHasSettings = displayType === "bgm" || displayType === "show_image" || displayType === "sprite" || displayType === "animation" || displayType === "camera";
+  const detailHasSettings = displayType === "story_control" || displayType === "bgm" || displayType === "show_image"
+    || displayType === "sprite" || displayType === "animation";
 
   const workbench = (
     <aside
-      className={`floating-command-workbench${isClosing || closeRequested ? " is-closing" : ""}`}
+      ref={windowRef}
+      className={`floating-command-workbench${isClosing ? " is-closing" : ""}`}
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
       aria-label="事件工作台"
+      inert={isClosing}
     >
       <header onPointerDown={startMove}>
         <span className="floating-command-title">
           <Sparkles size={15} /> 事件工作台
         </span>
-        <small>拖拽标题移动</small>
         {(onMinimize || onClose) && (
           <span className="floating-command-window-actions" role="group" aria-label="事件工作台窗口操作">
             {(onMinimize || onClose) && (
@@ -1003,6 +1086,7 @@ export function FloatingCommandWorkbench({
                         className={`workbench-type-button${commandType === type ? " is-active" : ""}${pressedType === type ? " is-pressing" : ""}${pulseType === type ? " is-pulsing" : ""}`}
                         data-help-key="workbench.commandType"
                         data-command-type={type}
+                        aria-pressed={commandType === type}
                         onClick={() => handleTypeSelect(type)}
                       >
                         <Icon size={15} aria-hidden="true" />
@@ -1020,12 +1104,12 @@ export function FloatingCommandWorkbench({
           className={`workbench-detail-card ${detailHasSettings ? "has-settings" : "is-compact"} is-${transitionPhase}${detailMorphPhase !== "idle" ? ` is-${detailMorphPhase}` : ""}`}
         >
           <header>
-            <strong>{quickPanelTitle(displayType)}</strong>
+            <strong>{commandLabels[displayType]}</strong>
           </header>
           <div className="workbench-detail-content">{renderQuickFields()}</div>
         </section>
         <div className="workbench-submit-actions">
-          <button type="button" className="workbench-submit" data-testid="workbench-add-command" data-help-key="workbench.addCommand" disabled={commandType === "animation" && (animationAssetPending || Boolean(animationAssetError))} onClick={submitCommand}>
+          <button type="button" className="workbench-submit" data-testid="workbench-add-command" data-help-key="workbench.addCommand" disabled={storyControlBlocked || (commandType === "animation" && (animationAssetPending || Boolean(animationAssetError)))} onClick={submitCommand}>
             {commandType === "camera" ? "打开运镜工作室" : "添加到场景末尾"}
           </button>
           <button
@@ -1036,7 +1120,7 @@ export function FloatingCommandWorkbench({
             data-help-key="workbench.insertCommand"
             aria-haspopup="dialog"
             aria-expanded={insertPopoverOpen}
-            disabled={!onInsert || commands.length === 0 || commandType === "camera" || (commandType === "animation" && (animationAssetPending || Boolean(animationAssetError)))}
+            disabled={!onInsert || commands.length === 0 || commandType === "camera" || storyControlBlocked || (commandType === "animation" && (animationAssetPending || Boolean(animationAssetError)))}
             title={commandType === "camera" ? "运镜请在事件列表中用＋运镜选择位置" : undefined}
             onClick={insertPopoverOpen ? closeInsertPopover : openInsertPopover}
           >
@@ -1052,7 +1136,7 @@ export function FloatingCommandWorkbench({
   return createPortal(
     <>
       {workbench}
-      {insertPopoverOpen && createPortal(
+      {insertPopoverOpen && !isClosing && createPortal(
         <section
           ref={insertPopoverRef}
           className="workbench-insert-popover"
@@ -1067,6 +1151,13 @@ export function FloatingCommandWorkbench({
             width: insertPopoverPosition.width,
           }}
           onPointerDown={(event) => event.stopPropagation()}
+          onKeyDownCapture={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              dismissInsertPopover();
+            }
+          }}
         >
           <div className="workbench-insert-popover-copy">
             <strong id="workbench-insert-title">
@@ -1076,7 +1167,7 @@ export function FloatingCommandWorkbench({
           </div>
           <form className="workbench-insert-form" noValidate onSubmit={submitInsert}>
             <label htmlFor="workbench-insert-index">事件序号</label>
-            <NumberInput data-help-key="editor.control"
+            <NumberInput data-help-key="command.list.insertIndex"
               ref={insertInputRef}
               id="workbench-insert-index"
               type="number"
@@ -1092,16 +1183,10 @@ export function FloatingCommandWorkbench({
                 setInsertAfterInput(event.target.value);
                 if (insertError) setInsertError("");
               }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  closeInsertPopover();
-                }
-              }}
             />
             <div className="workbench-insert-actions">
-              <button data-help-key="editor.control" type="button" onClick={closeInsertPopover}>取消</button>
-              <button data-help-key="editor.control" type="submit" className="workbench-insert-confirm">确认插入</button>
+              <button type="button" onClick={dismissInsertPopover}>取消</button>
+              <button data-help-key="workbench.confirmInsert" type="submit" className="workbench-insert-confirm">确认插入</button>
             </div>
           </form>
           {insertError && <p id="workbench-insert-error" className="workbench-insert-error" role="alert">{insertError}</p>}

@@ -7,6 +7,8 @@ import { OpeningScreen } from "../components/common/OpeningScreen";
 import { OpeningAudioPlayer } from "../components/common/OpeningAudioPlayer";
 import { RuntimeAudio } from "../components/player/RuntimeAudio";
 import { ExitGameDialog } from "../components/shell/ExitGameDialog";
+import { ConfirmationPreviewDialog } from "../components/common/confirmationCopy";
+import { isConfirmationPreviewKind, type ConfirmationPreviewKind } from "../../../shared/cartridge/confirmationLayout";
 import { useLibraryStore } from "../store/libraryStore";
 import { useRuntimeStore } from "../store/runtimeStore";
 import { QuickLoadDialog } from "../components/shell/QuickLoadDialog";
@@ -28,13 +30,13 @@ import {
   isLivePreviewEditorMessage,
   type LivePreviewEditorMessage,
   type LivePreviewScreen,
+  type LivePreviewStatusQuery,
   type LivePreviewRuntimeMessage,
   type PreviewStartSpec,
 } from "../../../shared/preview/livePreviewProtocol";
 import { resolveLivePreviewPatchStart } from "../../../shared/preview/livePreviewPatch";
 import { buildGalleryManifestFromScript } from "../../../shared/cartridge/gallery";
 import type { LibraryGame } from "../types/cartridge";
-import { installNativeInteractionGuards } from "../../../shared/ui/nativeInteractionGuards";
 import { reportFrontendError } from "../../../shared/logging/frontendErrorLogger";
 import { validateUISkinLayout } from "../../../shared/cartridge/uiSkin";
 import { installRuntimeDiagnostics, recordRuntimeAudio, recordRuntimeError, recordRuntimeScreen } from "../utils/runtimeDiagnostics";
@@ -107,6 +109,7 @@ async function isolateExternalPreviewSaves(game: LibraryGame): Promise<LibraryGa
 }
 
 interface RuntimePreviewMessage {
+  kind?: unknown;
   type?: string;
   cartridgeBytes?: number[];
   cartridgeBuffer?: ArrayBuffer;
@@ -260,6 +263,7 @@ export function App() {
   const initialize = useLibraryStore((state) => state.initialize);
   const screen = useRuntimeStore((state) => state.screen);
   const exitConfirmationOpen = useRuntimeStore((state) => state.exitConfirmationOpen);
+  const [confirmationPreview, setConfirmationPreview] = useState<ConfirmationPreviewKind>();
   const currentGame = useRuntimeStore((state) => state.currentGame);
   const currentGameTitle = useRuntimeStore((state) => state.currentGame?.title);
   const launchTransition = useRuntimeStore((state) => state.launchTransition);
@@ -295,6 +299,9 @@ export function App() {
     setStartupAudioActive(false);
   }, []);
   const processedPreviewNoncesRef = useRef<string[]>([]);
+  const embeddedPreview = window.parent !== window && new URLSearchParams(location.search).get("embedded") === "1";
+  const livePreviewInitReceipt = useRef<LivePreviewRuntimeMessage>();
+  const requestedPreviewScreen = useRef<LivePreviewScreen>();
   const livePreviewRevisionRef = useRef(0);
   const livePreviewActiveRef = useRef(false);
   const livePreviewSessionRef = useRef("");
@@ -311,7 +318,6 @@ export function App() {
     document.documentElement.removeAttribute("data-runtime-transitions-disabled");
     return () => document.documentElement.removeAttribute("data-runtime-transitions-disabled");
   }, []);
-  useEffect(() => installNativeInteractionGuards(document), []);
   useEffect(() => installRuntimeDiagnostics(), []);
   useEffect(() => {
     recordRuntimeScreen(screen);
@@ -560,11 +566,27 @@ export function App() {
   }, [initialize, loadGame, setRuntimeMode]);
 
   useEffect(() => {
+    const announceBoot = () => window.parent.postMessage({
+      type: "agentvn.live-preview.ready", protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION,
+      sessionId: "runtime-boot", revision: 0, requestId: "runtime-ready", runId: "runtime-boot",
+    } satisfies LivePreviewRuntimeMessage, "*");
     async function handlePreviewMessage(event: MessageEvent<RuntimePreviewMessage>) {
       const allowedOrigin = event.origin === window.location.origin
         || event.origin === "http://127.0.0.1:6767"
         || (window.parent !== window && event.source === window.parent);
       if (!allowedOrigin) return;
+      if (event.data?.type === "agentvn.live-preview.status") {
+        if (window.parent === window || event.source !== window.parent || event.origin !== window.location.origin) return;
+        const query = event.data as LivePreviewStatusQuery;
+        if (query.protocolVersion !== LIVE_PREVIEW_PROTOCOL_VERSION) return;
+        if (!query.init) { announceBoot(); return; }
+        const receipt = livePreviewInitReceipt.current;
+        if (receipt && receipt.sessionId === query.init.sessionId && receipt.revision === query.init.revision
+          && receipt.requestId === query.init.requestId && receipt.runId === query.init.runId) {
+          window.parent.postMessage(receipt, event.origin);
+        }
+        return;
+      }
       if (isLivePreviewEditorMessage(event.data)) {
         const message = event.data;
         if (message.type === "agentvn.live-preview.init" && message.sessionId !== livePreviewSessionRef.current) {
@@ -589,6 +611,8 @@ export function App() {
           };
         }
         const respond = (response: LivePreviewRuntimeMessage) => {
+          if (message.type === "agentvn.live-preview.init" && message.sessionId === livePreviewSessionRef.current
+            && message.revision === livePreviewRevisionRef.current) livePreviewInitReceipt.current = response;
           event.source?.postMessage(response, { targetOrigin: event.origin });
         };
         if (message.type === "agentvn.live-preview.freeze-frame.request") {
@@ -608,6 +632,8 @@ export function App() {
         try {
           const runtime = useRuntimeStore.getState();
           if (message.type === "agentvn.live-preview.init") {
+            livePreviewInitReceipt.current = undefined;
+            requestedPreviewScreen.current = message.screen;
             if (event.source) livePreviewScreenTargetRef.current = {
               source: event.source,
               origin: event.origin,
@@ -617,6 +643,7 @@ export function App() {
               },
             };
             livePreviewActiveRef.current = true;
+            setConfirmationPreview(undefined);
             setBootError(undefined);
             setBooting(false);
             setBootStage("opening");
@@ -632,17 +659,15 @@ export function App() {
                 || message.revision !== livePreviewRevisionRef.current) return;
               livePreviewStartRef.current = structuredClone(message.start);
               livePreviewRunRef.current = message.runId;
-              await useRuntimeStore.getState().loadLivePreview(livePreviewGame(message), message.start, message.previewOptions);
-              if (message.sessionId !== livePreviewSessionRef.current
-                || message.revision !== livePreviewRevisionRef.current) return;
-              if (message.screen && message.screen !== "playing")
-                useRuntimeStore.getState().openPreviewScreen(message.screen);
+              await useRuntimeStore.getState().loadLivePreview(livePreviewGame(message), message.start, message.previewOptions,
+                () => requestedPreviewScreen.current);
             });
             livePreviewPatchQueueRef.current = queuedInit.then(() => undefined, () => undefined);
             await queuedInit;
           } else if (message.type === "agentvn.live-preview.start") {
             livePreviewStartRef.current = structuredClone(message.start);
             livePreviewRunRef.current = message.runId;
+            requestedPreviewScreen.current = "playing";
             await runtime.previewStart(message.start);
           } else if (message.type === "agentvn.live-preview.patch") {
             const queuedPatch = livePreviewPatchQueueRef.current.then(async () => {
@@ -670,7 +695,11 @@ export function App() {
               const start = resolveLivePreviewPatchStart(nextGame.script, requestedStart, message.requestId);
               livePreviewStartRef.current = structuredClone(start);
               livePreviewRunRef.current = message.runId;
-              await latestRuntime.loadLivePreview(nextGame, start, { unlockAllGallery: latestRuntime.previewUnlockAllGallery });
+              const currentPage = latestRuntime.pendingScreenNavigation?.toScreen ?? latestRuntime.screen;
+              const menu = currentPage !== "playing" && currentPage !== "library" && currentPage !== "main_menu" ? currentPage : undefined;
+              requestedPreviewScreen.current = menu;
+              await latestRuntime.loadLivePreview(nextGame, start, { unlockAllGallery: latestRuntime.previewUnlockAllGallery },
+                () => requestedPreviewScreen.current);
             });
             livePreviewPatchQueueRef.current = queuedPatch.then(
               () => undefined,
@@ -715,13 +744,20 @@ export function App() {
         if (window.parent !== window && event.source === window.parent
           && livePreviewActiveRef.current && event.data.sessionId === livePreviewSessionRef.current
           && event.data.revision === livePreviewRevisionRef.current) {
-          useRuntimeStore.getState().openExitConfirmation();
+          if (isConfirmationPreviewKind(event.data.kind) && event.data.kind !== "exit") {
+            useRuntimeStore.getState().closeExitConfirmation();
+            setConfirmationPreview(event.data.kind);
+          } else {
+            setConfirmationPreview(undefined);
+            useRuntimeStore.getState().openExitConfirmation();
+          }
         }
         return;
       }
       if (event.data?.type === "agentvn.runtime.screen") {
         const screen = event.data.screen;
         if (screen === "title_menu" || screen === "playing" || screen === "settings" || screen === "save_load" || screen === "history" || screen === "gallery" || screen === "about" || screen === "help") {
+          requestedPreviewScreen.current = screen;
           useRuntimeStore.getState().openPreviewScreen(screen);
         }
         return;
@@ -747,16 +783,7 @@ export function App() {
     }
 
     window.addEventListener("message", handlePreviewMessage);
-    if (window.parent !== window) {
-      window.parent.postMessage({
-        type: "agentvn.live-preview.ready",
-        protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION,
-        sessionId: "runtime-boot",
-        revision: 0,
-        requestId: "runtime-ready",
-        runId: "runtime-boot",
-      } satisfies LivePreviewRuntimeMessage, "*");
-    }
+    if (window.parent !== window) announceBoot();
     return () => window.removeEventListener("message", handlePreviewMessage);
   }, [loadPreviewCartridge]);
 
@@ -898,14 +925,15 @@ export function App() {
     <UISkinProvider>
       <div ref={bootContentRef} className="runtime-boot-content" tabIndex={-1}
         data-runtime-boot-blocking={bootBlocking ? "" : undefined}>
-        <RuntimeScreenNavigator loadScreen={preloadRuntimeScreen}
-          renderScreen={renderRuntimeScreen} fallback={<RuntimeScreenLoading />} />
+        {(!embeddedPreview || currentGame) && <RuntimeScreenNavigator loadScreen={preloadRuntimeScreen}
+          renderScreen={renderRuntimeScreen} fallback={<RuntimeScreenLoading />} />}
       </div>
       <RuntimeAudio />
       {/* Startup owns background input until its overlay releases it. Mounting
           a modal earlier would later restore the boot's obsolete inert state. */}
       {!bootBlocking && bootInputReleased && <>
         {exitConfirmationOpen && <ExitGameDialog />}
+        {confirmationPreview && <ConfirmationPreviewDialog kind={confirmationPreview} onClose={() => setConfirmationPreview(undefined)} />}
         <QuickLoadDialog />
         <SaveMigrationDialog />
       </>}

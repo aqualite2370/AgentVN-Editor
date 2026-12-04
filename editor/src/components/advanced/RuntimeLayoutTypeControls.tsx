@@ -62,13 +62,13 @@ export function RuntimeLayoutTypeControls({ activeType, dirty, disabled, canSave
       data-testid="runtime-layout-type-control" aria-busy={busy}>
       <div className="runtime-layout-type-switch" role="group" aria-label="布局类型"
         aria-describedby="runtime-layout-type-description">
-        <button type="button" aria-pressed={activeType === "agentvn"} data-layout-type-option="agentvn"
+        <button data-help-key="layout.type.agentvn" type="button" aria-pressed={activeType === "agentvn"} data-layout-type-option="agentvn"
           disabled={disabled || busy} onClick={() => requestSwitch("agentvn")}>AgentVN</button>
-        <button type="button" aria-pressed={activeType === "renpy"} data-layout-type-option="renpy"
+        <button data-help-key="layout.type.renpy" type="button" aria-pressed={activeType === "renpy"} data-layout-type-option="renpy"
           disabled={disabled || busy} onClick={() => requestSwitch("renpy")}>Ren’Py</button>
       </div>
       <label className="runtime-layout-advanced-toggle">
-          <input type="checkbox" aria-label="Ren’Py进阶代码编辑" checked={advancedEnabled}
+          <input data-help-key="layout.renpy.advanced" type="checkbox" aria-label="Ren’Py进阶代码编辑" checked={advancedEnabled}
             disabled={activeType !== "renpy" || disabled || busy}
             onChange={event => onAdvancedChange?.(event.currentTarget.checked)} />
           <span>进阶</span>

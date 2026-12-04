@@ -67,7 +67,7 @@ export function AnimationCommandEditor({
       {command.animation_asset_id && <small>当前使用素材文件；演出参数可覆盖素材值，留空对象则沿用素材。重新选素材会清除参数覆盖。</small>}
       <label>
         演出动画代称 <FieldHelp field="animation_display_name" />
-        <input data-help-key="editor.control"
+        <input data-help-key="field.animation_display_name"
           value={command.animation_display_name ?? ""}
           placeholder="例如：闪白强调、镜头震动"
           onChange={(event) => onChange({ ...command, animation_display_name: event.target.value || null })}
@@ -91,7 +91,7 @@ export function AnimationCommandEditor({
         </div>
       )}
       <label>
-        演出目标 <FieldHelp field="target" />
+        演出目标 <FieldHelp field="target" helpKey="command.animation.target" />
         <LocalizedValueSelect
           value={command.target}
           options={animationTargetOptions}
@@ -101,7 +101,7 @@ export function AnimationCommandEditor({
         />
       </label>
       <label>
-        演出参数 <FieldHelp field="params" />
+        演出参数 <FieldHelp field="params" helpKey="command.animation.params" />
         <textarea
           value={JSON.stringify(command.params)}
           data-help-key="command.animation.params"

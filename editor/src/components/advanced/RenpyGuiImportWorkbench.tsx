@@ -377,7 +377,7 @@ export function RenpyGuiImportWorkbench({
   };
 
   return <>
-    <button ref={modal.triggerRef} type="button" data-testid="renpy-gui-import-open" onClick={modal.open}>
+    <button data-help-key="layout.gui.library" ref={modal.triggerRef} type="button" data-testid="renpy-gui-import-open" onClick={modal.open}>
       GUI资源包库…
     </button>
     {modal.present && createPortal(<div ref={modal.backdropRef} className="renpy-gui-import-backdrop"
@@ -405,7 +405,7 @@ export function RenpyGuiImportWorkbench({
             <div><strong>{pack.name}</strong>
               <small>修订 {pack.revision} · {pack.assetCount} 个素材 · {pack.issueCount} 条扫描说明
                 · 来源 {pack.sourceName} · {new Date(pack.createdAt).toLocaleString()}</small></div>
-            <button type="button" disabled={busy} onClick={() => void loadPack(pack.id)}>预览并选择应用</button>
+            <button data-help-key="layout.gui.preview" type="button" disabled={busy} onClick={() => void loadPack(pack.id)}>预览并选择应用</button>
           </article>)}
           {stage !== "library" && <button type="button" disabled={busy} onClick={() => {
             setScan(undefined); setStage("library"); setError("");
@@ -433,7 +433,7 @@ export function RenpyGuiImportWorkbench({
           {stage === "import" && <div className="renpy-gui-import-section">
             <label>资源包名称<input aria-label="资源包名称" maxLength={160} value={packName}
               onChange={event => setPackName(event.currentTarget.value)} /></label>
-            <RichSelect ariaLabel="资源包修订来源" portalContainer={modal.backdropRef.current}
+            <RichSelect helpKey="layout.gui.revisionSource" ariaLabel="资源包修订来源" portalContainer={modal.backdropRef.current}
               value={revisionBase} onChange={setRevisionBase}
               options={[{ value: "", label: "保存为独立新资源包" }, ...packs.map(pack => ({
                 value: pack.id, label: `${pack.name} · 从修订 ${pack.revision} 新建修订（保留原件）`,
@@ -441,11 +441,11 @@ export function RenpyGuiImportWorkbench({
           </div>}
           {stage === "apply" && <section className="renpy-gui-import-section" data-testid="renpy-gui-impact">
             <h4>应用影响 · 当前工程：{useProjectStore.getState().title}</h4>
-            <RichSelect ariaLabel="资源包应用范围" portalContainer={modal.backdropRef.current}
+            <RichSelect helpKey="layout.gui.scope" ariaLabel="资源包应用范围" portalContainer={modal.backdropRef.current}
               value={scopeKind} onChange={changeScope} options={[
                 { value: "project", label: "当前Ren’Py布局" }, { value: "page", label: "单个页面" },
                 { value: "control", label: "单个控件" }]} />
-            {scopeKind !== "project" && <RichSelect ariaLabel="目标页面" portalContainer={modal.backdropRef.current}
+            {scopeKind !== "project" && <RichSelect helpKey="layout.gui.targetPage" ariaLabel="目标页面" portalContainer={modal.backdropRef.current}
               value={scopeScreen} onChange={screenId => {
                 setScopeScreen(screenId); setAssetBindings({}); setParameterSelection({});
                 setScopeControl(layout.screens.find(screen => screen.screen_id === screenId)?.components.find(c => !c.locked)?.component_id ?? "");
@@ -453,12 +453,12 @@ export function RenpyGuiImportWorkbench({
                 ({ title: "标题", player: "对白", preferences: "设置", save_load: "存读档", history: "历史",
                   gallery: "画廊", about: "关于", help: "帮助", game_menu: "游戏菜单" })[screen.screen_id] }))} />}
             {scopeKind === "control" && <>
-              <RichSelect ariaLabel="目标控件" portalContainer={modal.backdropRef.current}
+              <RichSelect helpKey="layout.gui.targetControl" ariaLabel="目标控件" portalContainer={modal.backdropRef.current}
                 value={scopeControl} onChange={setScopeControl}
                 options={(layout.screens.find(screen => screen.screen_id === scopeScreen)?.components ?? [])
                   .filter(component => !component.locked).map(component => ({
                     value: component.component_id, label: component.label || component.component_id }))} />
-              <RichSelect ariaLabel="目标控件状态" portalContainer={modal.backdropRef.current}
+              <RichSelect helpKey="layout.renpy.controlState" ariaLabel="目标控件状态" portalContainer={modal.backdropRef.current}
                 value={scopeState} onChange={setScopeState} options={[
                   { value: "normal", label: "普通" }, { value: "hover", label: "悬停 / 焦点" },
                   { value: "selected", label: "选中" }, { value: "disabled", label: "禁用" }]} />
@@ -472,7 +472,7 @@ export function RenpyGuiImportWorkbench({
             <h4>静态参数 · {stage === "apply" ? "选中后应用到指定范围" : "选中后收入资源包"}</h4>
             <div className="renpy-gui-import-rows">
               {rows.map((row) => <label key={row.key} className="renpy-gui-import-row">
-                <input type="checkbox" checked={parameterSelection[row.key] ?? false}
+                <input data-help-key="layout.gui.includeParameter" type="checkbox" checked={parameterSelection[row.key] ?? false}
                   disabled={stage === "apply" && !guiPackParameterAllowed(scope, row.key)}
                   onChange={(event) => {
                     const checked = event.currentTarget.checked;
@@ -496,7 +496,7 @@ export function RenpyGuiImportWorkbench({
                     <strong>{asset.path}</strong>
                     <small>{hint.purpose} · {hint.state}状态建议 · {asset.sizeBytes.toLocaleString()} B</small>
                   </div>
-                  <RichSelect<RenpyGuiAssetImportChoice> ariaLabel={`${asset.path} 导入操作`}
+                    <RichSelect<RenpyGuiAssetImportChoice> helpKey="layout.gui.assetImport" ariaLabel={`${asset.path} 导入操作`}
                     portalContainer={modal.backdropRef.current}
                     value={assetSelection[asset.path] ?? "skip"}
                     onChange={(choice) => {
@@ -505,7 +505,7 @@ export function RenpyGuiImportWorkbench({
                       { value: "add", label: stage === "apply" ? "复制为新素材" : "收入资源包" },
                       { value: "skip", label: "跳过" },
                     ]} />
-                  <RichSelect<GuiPackBinding | ""> ariaLabel={`${asset.path} 游戏界面用途`}
+                    <RichSelect<GuiPackBinding | ""> helpKey="layout.gui.assetBinding" ariaLabel={`${asset.path} 游戏界面用途`}
                     portalContainer={modal.backdropRef.current}
                     value={assetBindings[asset.path] ?? ""}
                     onChange={(binding) => setAssetBindings((current) => ({ ...current, [asset.path]: binding || undefined }))}
@@ -548,9 +548,9 @@ export function RenpyGuiImportWorkbench({
         {error && <p className="renpy-gui-import-error" role="alert">{error}</p>}
         <footer>
           <button type="button" disabled={commitInFlightRef.current} onClick={dismiss}>取消，不修改工程</button>
-          {stage === "import" && <button type="button" className="is-primary"
+          {stage === "import" && <button data-help-key="layout.gui.save" type="button" className="is-primary"
             disabled={!canApply || !packName.trim()} onClick={() => void importIntoLibrary()}>确认入库，不修改工程</button>}
-          {stage === "apply" && <button type="button" className="is-primary" disabled={!canApply}
+          {stage === "apply" && <button data-help-key="layout.gui.apply" type="button" className="is-primary" disabled={!canApply}
             onClick={apply}>确认应用到当前工程</button>}
         </footer>
       </section>

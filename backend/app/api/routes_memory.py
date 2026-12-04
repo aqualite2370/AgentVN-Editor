@@ -1,12 +1,15 @@
 """Memory routes."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.deps import get_memory_manager, get_memory_service
+from app.memory.chronicle_graph import ChronicleGraph
+from app.memory.emotion_trace import EmotionTrace
 from app.memory.manager import MemoryManager
+from app.memory.scene_history import SceneMemoryConflict, SceneMemoryHistory
 from app.models.memory import EpisodicMemory, MemoryUpdate, RelationEdge
-from app.schemas.requests import SetMemoryModeRequest
-from app.schemas.responses import ApplyMemoryUpdateResponse, MemoryModeResponse
+from app.schemas.requests import ApplySceneMemoryRequest, ReplaySceneMemoryRequest, SetMemoryModeRequest
+from app.schemas.responses import ApplyMemoryUpdateResponse, MemoryModeResponse, ReplaySceneMemoryResponse
 from app.services.memory_service import MemoryService
 
 router = APIRouter()
@@ -21,30 +24,60 @@ def apply_update(
     return service.apply_update(update, chapter)
 
 
+@router.post("/memory/scene-operations/apply", response_model=ApplyMemoryUpdateResponse)
+def apply_scene_memory(
+    request: ApplySceneMemoryRequest,
+    service: MemoryService = Depends(get_memory_service),
+) -> ApplyMemoryUpdateResponse:
+    try:
+        return service.apply_scene_operation(
+            request.project_id, request.operation_id, [(entry.chapter, entry.update) for entry in request.updates],
+        )
+    except SceneMemoryConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/memory/scene-operations/replay", response_model=ReplaySceneMemoryResponse)
+def replay_scene_memory(
+    request: ReplaySceneMemoryRequest,
+    manager: MemoryManager = Depends(get_memory_manager),
+) -> ReplaySceneMemoryResponse:
+    try:
+        revision = SceneMemoryHistory(manager).replay(
+            request.project_id, request.operation_id, revision=request.revision, applied=request.applied,
+        )
+    except SceneMemoryConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return ReplaySceneMemoryResponse(revision=revision)
+
+
 @router.get("/relations", response_model=list[RelationEdge])
 def relations(
     source: str | None = None,
     target: str | None = None,
+    project_id: str | None = Query(default=None, min_length=1, max_length=200),
     manager: MemoryManager = Depends(get_memory_manager),
 ) -> list[RelationEdge]:
-    return manager.get_active_relations(source=source, target=target)
+    return ChronicleGraph(manager.conn, project_id).get_active_relations(source=source, target=target)
 
 
 @router.get("/relations/history", response_model=list[RelationEdge])
 def relation_history(
     source: str | None = None,
     target: str | None = None,
+    project_id: str | None = Query(default=None, min_length=1, max_length=200),
     manager: MemoryManager = Depends(get_memory_manager),
 ) -> list[RelationEdge]:
-    return manager.get_relation_history(source=source, target=target)
+    return ChronicleGraph(manager.conn, project_id).get_relation_history(source=source, target=target)
 
 
 @router.get("/memories", response_model=list[EpisodicMemory])
 def memories(
     character_id: str | None = Query(default=None),
+    project_id: str | None = Query(default=None, min_length=1, max_length=200),
     manager: MemoryManager = Depends(get_memory_manager),
 ) -> list[EpisodicMemory]:
-    return manager.list_memories(character_id=character_id)
+    return EmotionTrace(manager.conn, manager.settings, project_id).list_memories(character_id=character_id)
 
 
 @router.get("/memory/mode", response_model=MemoryModeResponse)

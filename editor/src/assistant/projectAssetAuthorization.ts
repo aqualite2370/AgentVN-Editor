@@ -1,5 +1,6 @@
 import type { AssetRef } from "../types/assets";
 import { readStandaloneIconSourceBlob } from "../packaging/standaloneIcon";
+import { backendClient } from "../api/backendClient";
 import type { AssistantCreationAuthorizedAsset } from "./creationAgent";
 
 const supportedMimes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
@@ -24,7 +25,7 @@ function imageSignatureMatches(bytes: Uint8Array, mime: string): boolean {
 
 /** Read only the selected project assets. Metadata and paths never leave this module. */
 export async function readProjectCreationAssetAuthorization(
-  assets: readonly AssetRef[], selectedIds: readonly string[],
+  assets: readonly AssetRef[], selectedIds: readonly string[], signal?: AbortSignal,
 ): Promise<{ context: Array<{ id: string; filename: string; mime_type: string }>; assets: AssistantCreationAuthorizedAsset[] }> {
   if (selectedIds.length > 16 || new Set(selectedIds).size !== selectedIds.length) {
     throw new Error("每个创造会话最多授权 16 张工程图片，且不能重复选择。");
@@ -37,6 +38,7 @@ export async function readProjectCreationAssetAuthorization(
   const copies: AssistantCreationAuthorizedAsset[] = [];
   let total = 0;
   for (const [index, asset] of selected.entries()) {
+    signal?.throwIfAborted();
     const mimeType = projectCreationAssetMime(asset);
     if (!mimeType) throw new Error("当前组件只支持 PNG、JPEG、WebP、GIF 工程图片；请选择兼容素材。");
     if ((asset.metadata.size_bytes ?? 0) > maxAssetBytes || (asset.metadata.bytes?.byteLength ?? 0) > maxAssetBytes) {
@@ -46,7 +48,10 @@ export async function readProjectCreationAssetAuthorization(
     try {
       const source = await readStandaloneIconSourceBlob({ ...asset, metadata: { ...asset.metadata, mime_type: mimeType } }, {
         fetch: async (input, init) => {
-          const response = await fetch(input, { ...init, signal: AbortSignal.timeout(10000) });
+          const source = typeof input === "string" ? backendClient.resolveProjectAssetUrl(input) : input;
+          const timeout = AbortSignal.timeout(10000);
+          const response = await fetch(source, { ...init, cache: "no-store",
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
           if (!response.ok) throw new Error("Source unavailable");
           if (Number(response.headers.get("content-length")) > maxAssetBytes) throw new Error("Image too large");
           const reader = response.body?.getReader();
@@ -74,9 +79,11 @@ export async function readProjectCreationAssetAuthorization(
       if (!source.blob.size || source.blob.size > maxAssetBytes) throw new Error("Image empty or too large");
       bytes = new Uint8Array(await source.blob.arrayBuffer());
     } catch {
+      signal?.throwIfAborted();
       // File paths, source URLs and raw backend errors are private local diagnostics.
       throw new Error(`工程图片“${asset.metadata.display_name || "未命名图片"}”读取失败或超过 8 MiB；未发起模型请求。`);
     }
+    signal?.throwIfAborted();
     if (!imageSignatureMatches(bytes, mimeType)) throw new Error("工程图片内容与声明格式不一致；未发起模型请求。");
     total += bytes.byteLength;
     if (total > 32 * 1024 * 1024) throw new Error("本次授权素材总量超过 32 MiB，未发起模型请求。");

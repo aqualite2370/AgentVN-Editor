@@ -17,25 +17,43 @@
   position: relative;
   grid-column: 1;
   grid-row: 1 / -1;
-  align-self: center;
   min-width: 0;
-  max-height: 100%;
+  min-height: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  color: var(--renpy-ink, var(--ink));
+  pointer-events: none;
+}
+
+.renpy-menu-navigation-list,
+.renpy-menu-navigation-footer {
+  grid-column: 1;
+  min-width: 0;
   box-sizing: border-box;
   padding-left: var(--renpy-nav-x);
   padding-right: calc(12px * var(--renpy-menu-scale));
-  z-index: 5;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+}
+
+.renpy-menu-navigation-list {
+  grid-row: 2;
   gap: var(--renpy-nav-gap);
-  color: var(--renpy-ink, var(--ink));
   pointer-events: auto;
 }
 
-/* One presentation owner for the page label and body. The navigation and
-   bottom return remain outside this layer, so menu crossfades never animate
-   or rebuild their controls. The navigator supplies the existing opacity
-   transaction; no second animation/timer is needed here. */
+.renpy-menu-navigation-footer {
+  grid-row: 3;
+  align-self: center;
+}
+
+.renpy-menu-navigation-footer > button {
+  pointer-events: auto;
+}
+
+/* The left rail stays mounted while the page title and content crossfade. */
 .renpy-menu-body {
   position: absolute;
   inset: max(8px, var(--runtime-safe-top, 0px)) max(8px, var(--runtime-safe-right, 0px))
@@ -63,19 +81,6 @@
   line-height: 1.2;
   color: var(--renpy-hover, var(--accent));
   pointer-events: none;
-}
-
-.renpy-menu-return {
-  position: absolute;
-  left: calc(max(8px, var(--runtime-safe-left, 0px)) + var(--renpy-nav-x));
-  bottom: calc(max(8px, var(--runtime-safe-bottom, 0px)) + var(--renpy-menu-bottom));
-  max-width: calc(var(--renpy-menu-rail) - var(--renpy-nav-x));
-  z-index: 5;
-}
-
-.renpy-menu-return[data-return-placement="top"] {
-  top: max(8px, var(--runtime-safe-top, 0px));
-  bottom: auto;
 }
 
 .renpy-menu-navigation-action {
@@ -201,20 +206,6 @@
   box-sizing: border-box;
 }
 
-/* The preview grid is positioned against the full layout frame. Its toolbar,
-   menu rail and animated grid pages still use their existing owners. */
-.renpy-menu-body:has(.save-load-screen[data-author-preview-grid]) {
-  inset: 0;
-  padding: max(8px, var(--runtime-safe-top, 0px)) max(8px, var(--runtime-safe-right, 0px))
-    max(8px, var(--runtime-safe-bottom, 0px)) max(8px, var(--runtime-safe-left, 0px));
-}
-
-.ui-skin-scope[data-layout-type="renpy"] .renpy-menu-outlet:has(> .save-load-screen[data-author-preview-grid]),
-.ui-skin-scope[data-layout-type="renpy"] .renpy-menu-outlet > .save-load-screen[data-author-preview-grid] {
-  position: static;
-  overflow: visible;
-}
-
 /* Position within the content region, never the full-frame authored rect.
    These overrides are scoped to the Ren'Py frame; AgentVN remains untouched. */
 .ui-skin-scope[data-layout-type="renpy"] .renpy-menu-content > :is(
@@ -331,6 +322,30 @@
 .ui-skin-scope[data-layout-type="renpy"] .renpy-menu-content .settings-footer-actions {
   flex-wrap: wrap;
   min-width: 0;
+}
+
+@media (orientation: landscape) {
+  .ui-skin-scope[data-layout-type="renpy"][data-ui-form-factor="handheld"] .settings-footer {
+    padding: 2px 8px;
+    gap: 4px;
+  }
+
+  .ui-skin-scope[data-layout-type="renpy"][data-ui-form-factor="handheld"] .settings-footer .ui-button {
+    min-height: clamp(36px, 10vh, 44px);
+    padding-block: 2px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 380px) {
+  .ui-skin-scope[data-layout-type="renpy"][data-ui-form-factor="handheld"] .renpy-menu-content .settings-tabs {
+    gap: 0;
+    padding: 0 6px;
+    scrollbar-width: none;
+  }
+
+  .ui-skin-scope[data-layout-type="renpy"][data-ui-form-factor="handheld"] .renpy-menu-content .settings-tabs::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @media (max-width: 600px) {

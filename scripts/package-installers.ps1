@@ -39,7 +39,7 @@ function Set-PackageVersion {
     param([string]$PackageVersion)
     $VersionPaths = @()
     if ($Target -ne "player") { $VersionPaths += @("editor\src-tauri\tauri.conf.json", "editor\src-tauri\Cargo.toml") }
-    if ($Target -ne "editor") { $VersionPaths += @("GameCli_framework\src-tauri\tauri.conf.json", "GameCli_framework\src-tauri\Cargo.toml") }
+    $VersionPaths += @("GameCli_framework\src-tauri\tauri.conf.json", "GameCli_framework\src-tauri\Cargo.toml")
     foreach ($RelativePath in $VersionPaths) {
         $Path = Resolve-WorkspacePath $RelativePath
         # The Tauri player config can contain a Unicode project title. Windows
@@ -47,11 +47,15 @@ function Set-PackageVersion {
         # corrupt that JSON before the build starts. Read every versioned file
         # as UTF-8 explicitly, then write it back with the matching encoding.
         $Original = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
-        $script:VersionFileBackups[$Path] = $Original
+        $script:VersionFileBackups[$Path] = [IO.File]::ReadAllBytes($Path)
         if ($Path -like "*.json") {
-            $Updated = [regex]::Replace($Original, '("version"\s*:\s*")[^"]+("\s*[,}])', "`${1}$PackageVersion`${2}", 1)
+            $VersionPattern = [regex]::new('(?m)^([ \t]*"version"\s*:\s*")[^"]+(")')
+            if (-not $VersionPattern.IsMatch($Original)) { throw "No Tauri version field in $Path" }
+            $Updated = $VersionPattern.Replace($Original, "`${1}$PackageVersion`${2}", 1)
         } else {
-            $Updated = [regex]::Replace($Original, '(?m)^version\s*=\s*"[^"]+"', "version = `"$PackageVersion`"", 1)
+            $VersionPattern = [regex]::new('(?m)^(version[ \t]*=[ \t]*")[^"]+(")')
+            if (-not $VersionPattern.IsMatch($Original)) { throw "No Cargo package version field in $Path" }
+            $Updated = $VersionPattern.Replace($Original, "`${1}$PackageVersion`${2}", 1)
         }
         Write-Utf8NoBom -Path $Path -Content $Updated
     }
@@ -59,7 +63,7 @@ function Set-PackageVersion {
 
 function Restore-PackageVersion {
     foreach ($Entry in $script:VersionFileBackups.GetEnumerator()) {
-        Write-Utf8NoBom -Path $Entry.Key -Content $Entry.Value
+        [IO.File]::WriteAllBytes($Entry.Key, $Entry.Value)
     }
     $script:VersionFileBackups = @{}
 }
@@ -190,8 +194,15 @@ function Remove-WorkspacePath {
     $Resolved = (Resolve-Path -LiteralPath $Path).Path
     $RootCompare = Normalize-PathForCompare $Root
     $ResolvedCompare = Normalize-PathForCompare $Resolved
-    if (-not $ResolvedCompare.StartsWith($RootCompare, [System.StringComparison]::OrdinalIgnoreCase)) {
+    if (-not $ResolvedCompare.StartsWith($RootCompare + "\", [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Refusing to remove a path outside the workspace: $Resolved"
+    }
+    $Cursor = Get-Item -LiteralPath $Resolved -Force
+    while ($Cursor -and (Normalize-PathForCompare $Cursor.FullName) -ne $RootCompare) {
+        if (($Cursor.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Refusing to clean a linked build directory: $($Cursor.FullName)"
+        }
+        $Cursor = $Cursor.Parent
     }
     for ($Attempt = 1; $Attempt -le 6; $Attempt += 1) {
         try {
@@ -254,9 +265,8 @@ function Sync-EditorPlayerResource {
 function Build-EditorInstaller {
     Write-Host "[AgentVN] Packaging AgentVN Editor installers..." -ForegroundColor Cyan
     Clear-BundleOutput "editor\src-tauri"
-    # Editor-only packaging reuses the checked native preview resource. The
-    # Editor's static Runtime preview remains part of its frontend build.
-    & (Join-Path $PSScriptRoot "build-editor-windows.ps1") -SkipGameCliPlayer:($Target -eq "editor")
+    # Editor-only releases still ship a native player from the same sources.
+    & (Join-Path $PSScriptRoot "build-editor-windows.ps1")
     if ($LASTEXITCODE -ne 0) {
         throw "Editor packaging failed with exit code $LASTEXITCODE."
     }
@@ -329,9 +339,8 @@ Write-Host "[AgentVN] Target: $Target" -ForegroundColor Cyan
 Write-Host "[AgentVN] Version: $script:PackageVersion" -ForegroundColor Cyan
 Write-Host "[AgentVN] Release root: $script:ReleaseRootPath" -ForegroundColor Cyan
 
-Set-PackageVersion $script:PackageVersion
-
 try {
+Set-PackageVersion $script:PackageVersion
 
 Add-CargoToPath
 Import-VisualStudioBuildEnvironment

@@ -3584,3 +3584,63 @@ body:has(.project-entry-loading-overlay)::-webkit-scrollbar {
   transform: scale(0.22);
   filter: none !important;
 }
+.story-control-canvas-sample {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  pointer-events: none;
+}
+.story-control-canvas-sample > img,
+.story-control-trial .story-control-sample > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.story-control-canvas-sample > .story-control-canvas-background,
+.story-control-trial .story-control-sample > .story-control-sample-background { object-fit: cover; }
+.story-control-canvas-sample > span,
+.story-control-trial .story-control-sample > span {
+  position: relative;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.story-control-trial { grid-column: 1 / -1; }
+.story-control-command-media,
+.story-control-command-form > .field-note { grid-column: 1 / -1; }
+.story-control-command-media > summary { cursor: pointer; width: fit-content; }
+.story-control-command-media-fields { display: grid; gap: 8px; margin-top: 8px; }
+.floating-command-workbench .story-control-command-form {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.floating-command-workbench .story-control-command-text { grid-column: 1 / -1; }
+.floating-command-workbench .story-control-command-text textarea { min-height: 46px; }
+.floating-command-workbench .story-control-command-media-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.floating-command-workbench .story-control-trial {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+}
+.floating-command-workbench .story-control-trial .story-control-sample {
+  min-height: 38px;
+  margin: 0;
+}
+.story-control-trial .story-control-sample {
+  position: relative;
+  min-height: 4rem;
+  display: grid;
+  place-items: center;
+  margin-top: .5rem;
+  overflow: hidden;
+  background-position: center;
+  background-size: cover;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+}

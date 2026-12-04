@@ -7,6 +7,8 @@
   HealthResponse,
   MemoryModeResponse,
   MemoryUpdate,
+  SceneMemoryOperation,
+  SceneMemoryUpdate,
   RelationEdge,
   TestProviderConnectionRequest,
   TestProviderConnectionResponse,
@@ -54,10 +56,33 @@ export class BackendProjectImportUnavailableError extends Error {
   }
 }
 
+class BackendResponseError extends Error {}
+
 export class BackendClient {
   private baseUrl: string;
   private timeoutMs: number;
   private projectStateWrites: Promise<void> = Promise.resolve();
+  private projectRevisions = new Map<string, string>();
+  private storyWrites = new Map<string, string>();
+  private storyWriteEpoch = 0;
+
+  knownProjectRevision(projectId: string) {
+    return this.projectRevisions.get(projectId);
+  }
+
+  resolveStoryWrite(projectId: string, id: string, revision?: string) {
+    if (revision) this.projectRevisions.set(projectId, revision);
+    if (this.storyWrites.get(projectId) === id) this.storyWrites.delete(projectId);
+  }
+
+  private assertStoryWriteClear(projectId: string) {
+    if (this.storyWrites.has(projectId)) throw new Error("请先在创造工作台查询剧情控件的保存结果。");
+  }
+
+  private importRevisions() {
+    return Object.fromEntries([...this.projectRevisions.entries()]
+      .filter(([id]) => !this.storyWrites.has(id) && id.length <= 200).slice(-32));
+  }
 
   constructor(options: BackendClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? import.meta.env.VITE_BACKEND_URL ?? "http://127.0.0.1:8278";
@@ -118,6 +143,40 @@ export class BackendClient {
     });
   }
 
+  async applySceneMemory(operation: SceneMemoryOperation, updates: SceneMemoryUpdate[]): Promise<ApplyMemoryUpdateResponse> {
+    this.assertSceneMemoryBackend(operation);
+    return this.request("/api/memory/scene-operations/apply", {
+      method: "POST",
+      body: JSON.stringify({ project_id: operation.projectId, operation_id: operation.operationId, updates }),
+    }, { allowLegacyRetry: false });
+  }
+
+  async replaySceneMemory(operation: SceneMemoryOperation, applied: boolean): Promise<number> {
+    const replay = async () => {
+      this.assertSceneMemoryBackend(operation);
+      return this.request<{ revision: number }>("/api/memory/scene-operations/replay", {
+        method: "POST",
+        body: JSON.stringify({
+          project_id: operation.projectId, operation_id: operation.operationId, revision: operation.revision, applied,
+        }),
+      }, { allowLegacyRetry: false, timeoutMs: 8000 });
+    };
+    let result: { revision: number };
+    try {
+      result = await replay();
+    } catch (error) {
+      // A lost response can follow a committed transaction. Resend the same revision, never a new command.
+      if (error instanceof BackendResponseError || this.getBaseUrl() !== operation.backendUrl) throw error;
+      result = await replay();
+    }
+    if (result.revision !== operation.revision + 1) throw new Error("记忆历史回执与当前操作不一致。");
+    return result.revision;
+  }
+
+  private assertSceneMemoryBackend(operation: SceneMemoryOperation) {
+    if (this.getBaseUrl() !== operation.backendUrl) throw new Error("后端地址已变化。请恢复生成时的后端地址后重试。");
+  }
+
   async getRelations(source?: string, target?: string): Promise<RelationEdge[]> {
     const params = new URLSearchParams();
     if (source) params.set("source", source);
@@ -148,14 +207,23 @@ export class BackendClient {
     data: SharedEditorStateUpdate | Record<string, unknown> | (() => SharedEditorStateUpdate | Record<string, unknown>),
     options: { onPersisted?: (state: SharedEditorState) => void } = {},
   ): Promise<SharedEditorState> {
+    const epoch = this.storyWriteEpoch;
     return this.enqueueProjectWrite(async () => {
       const payload = typeof data === "function" ? data() : data;
-      const response = await this.request<{ ok: boolean; data: SharedEditorState }>("/api/project/state", {
+      const projectId = (payload.project_metadata as { projectId?: string } | undefined)?.projectId;
+      if (projectId) {
+        this.assertStoryWriteClear(projectId);
+        if (typeof data !== "function" && epoch !== this.storyWriteEpoch) throw new Error("保存排队时工程已更新，请使用当前内容重新保存。");
+      }
+      const response = await this.request<{ ok: boolean; data: SharedEditorState; revision?: string }>("/api/project/state", {
         method: "POST",
         cache: "no-store",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, project_revision: projectId ? this.projectRevisions.get(projectId) : undefined }),
       }, { timeoutMs: 180000 });
       // Commit local state before a queued autosave takes its fresh snapshot.
+      if (projectId && response.revision && response.data.project_metadata.projectId === projectId) {
+        this.projectRevisions.set(projectId, response.revision);
+      }
       options.onPersisted?.(response.data);
       return response.data;
     });
@@ -165,6 +233,32 @@ export class BackendClient {
     const write = this.projectStateWrites.then(operation);
     this.projectStateWrites = write.then(() => undefined, () => undefined);
     return write;
+  }
+
+  storyProjectRevision(projectId: string) {
+    return this.request<{ revision: string }>(`/api/project/projects/${encodeURIComponent(projectId)}/story-revision`);
+  }
+
+  getStoryApplication(projectId: string, id: string) {
+    return this.request<{ receipt: { revision: string } | null }>(
+      `/api/project/projects/${encodeURIComponent(projectId)}/story-applications/${encodeURIComponent(id)}`);
+  }
+
+  applyStoryApplication(projectId: string, id: string, candidate: () => {
+    revision: string; project: import("../types/nodes").EditorProjectFile;
+  }, onPersisted: (receipt: { revision: string }) => void) {
+    return this.enqueueProjectWrite(async () => {
+      this.assertStoryWriteClear(projectId);
+      const payload = candidate();
+      this.storyWrites.set(projectId, id);
+      this.storyWriteEpoch++;
+      const result = await this.request<{ receipt: { revision: string } }>(
+        `/api/project/projects/${encodeURIComponent(projectId)}/story-applications/${encodeURIComponent(id)}`,
+        { method: "PUT", body: JSON.stringify(payload) }, { timeoutMs: 180000, allowLegacyRetry: false });
+      onPersisted(result.receipt);
+      this.resolveStoryWrite(projectId, id, result.receipt.revision);
+      return result;
+    });
   }
 
   async loadProjectState(options: { includeProject?: boolean; includeRecentProjects?: boolean } = {}): Promise<SharedEditorState | null> {
@@ -186,8 +280,10 @@ export class BackendClient {
     return response.data;
   }
 
-  async loadProject(projectId: string): Promise<import("../types/nodes").EditorProjectFile> {
-    const response = await this.request<{ ok: boolean; data: import("../types/nodes").EditorProjectFile }>(`/api/project/projects/${encodeURIComponent(projectId)}`);
+  async loadProject(projectId: string, adoptRevision = false): Promise<import("../types/nodes").EditorProjectFile> {
+    const response = await this.request<{ ok: boolean; data: import("../types/nodes").EditorProjectFile; revision?: string }>(
+      `/api/project/projects/${encodeURIComponent(projectId)}`, { cache: "no-store" });
+    if (adoptRevision && response.data.project_id === projectId && response.revision) this.projectRevisions.set(projectId, response.revision);
     return response.data;
   }
 
@@ -195,14 +291,20 @@ export class BackendClient {
     project: import("../types/nodes").EditorProjectFile,
     options: { sourceSizeBytes?: number } = {},
   ): Promise<import("../types/nodes").EditorProjectFile> {
+    const epoch = this.storyWriteEpoch;
     return this.enqueueProjectWrite(async () => {
-      const response = await this.request<{ ok: boolean; data: import("../types/nodes").EditorProjectFile }>(`/api/project/projects/${encodeURIComponent(project.project_id)}`, {
+      this.assertStoryWriteClear(project.project_id);
+      if (epoch !== this.storyWriteEpoch) throw new Error("保存排队时工程已更新，请使用当前内容重新保存。");
+      const revision = this.projectRevisions.get(project.project_id);
+      const headers: Record<string, string> = {};
+      if (revision) headers["X-AgentVN-Project-Revision"] = revision;
+      if (options.sourceSizeBytes !== undefined) headers["X-AgentVN-Source-Size-Bytes"] = String(Math.max(0, Math.round(options.sourceSizeBytes)));
+      const response = await this.request<{ ok: boolean; data: import("../types/nodes").EditorProjectFile; revision?: string }>(`/api/project/projects/${encodeURIComponent(project.project_id)}`, {
         method: "PUT",
-        headers: options.sourceSizeBytes !== undefined
-          ? { "X-AgentVN-Source-Size-Bytes": String(Math.max(0, Math.round(options.sourceSizeBytes))) }
-          : undefined,
+        headers,
         body: JSON.stringify(project),
       }, { timeoutMs: 180000 });
+      if (response.revision) this.projectRevisions.set(project.project_id, response.revision);
       return response.data;
     });
   }
@@ -217,6 +319,7 @@ export class BackendClient {
         headers: {
           "Content-Type": "application/octet-stream",
           "X-AgentVN-Filename": encodeURIComponent(file.name),
+          "X-AgentVN-Import-Revisions": encodeURIComponent(JSON.stringify(this.importRevisions())),
         },
         body: file,
         signal: controller.signal,
@@ -232,7 +335,9 @@ export class BackendClient {
       const payload = await response.json() as {
         ok: boolean;
         data: import("../types/nodes").EditorProjectFile;
+        revision?: string;
       };
+      if (payload.revision) this.projectRevisions.set(payload.data.project_id, payload.revision);
       return payload.data;
     } catch (error) {
       let reportedError = error;
@@ -261,10 +366,12 @@ export class BackendClient {
       const response = await this.request<{
         ok: boolean;
         data: import("../types/nodes").EditorProjectFile;
+        revision?: string;
       }>(validatedProjectTicketRoute, {
         method: "POST",
-        body: JSON.stringify({ token }),
+        body: JSON.stringify({ token, project_revisions: this.importRevisions() }),
       }, { timeoutMs: 30 * 60 * 1000 });
+      if (response.revision) this.projectRevisions.set(response.data.project_id, response.revision);
       return response.data;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -281,6 +388,7 @@ export class BackendClient {
     const response = await this.request<{ ok: boolean; deleted: boolean }>(`/api/project/projects/${encodeURIComponent(projectId)}`, {
       method: "DELETE",
     });
+    if (response.deleted) this.projectRevisions.delete(projectId);
     return response.deleted;
   }
 
@@ -458,10 +566,10 @@ export class BackendClient {
           if (response.ok) return (await response.json()) as T;
           const retryText = await response.text();
           const retryDetail = parseBackendErrorText(retryText) || response.statusText;
-          throw new Error(`后端请求失败 ${response.status}：${retryDetail}`);
+          throw new BackendResponseError(`后端请求失败 ${response.status}：${retryDetail}`);
         }
         const detail = parseBackendErrorText(text) || response.statusText;
-        throw new Error(`后端请求失败 ${response.status}：${detail}`);
+        throw new BackendResponseError(`后端请求失败 ${response.status}：${detail}`);
       }
       return (await response.json()) as T;
     } catch (error) {

@@ -9,7 +9,7 @@ export function GalleryPresentationSettings({ draft, disabled, onChange }: {
   const config = draft.galleryPresentation ?? DEFAULT_GALLERY_PRESENTATION;
   return <section className="renpy-property" aria-label="画廊统一容器">
     <h4>画廊统一容器</h4>
-    <RichSelect ariaLabel="画廊容器比例" disabled={disabled}
+    <RichSelect helpKey="layout.gallery.ratio" ariaLabel="画廊容器比例" disabled={disabled}
       value={`${config.width}:${config.height}`}
       options={[{ value: "1600:900", label: "16:9" }, { value: "1600:1000", label: "16:10" },
         { value: "1200:900", label: "4:3" }, { value: "1000:1000", label: "1:1" },

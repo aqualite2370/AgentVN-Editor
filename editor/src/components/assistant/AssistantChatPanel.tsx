@@ -1,6 +1,11 @@
 import { Archive, Bot, ChevronDown, History, MessageCircle, RotateCcw, Send, Sparkles, Trash2, User, Wand2, SlidersHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { backendClient } from "../../api/backendClient";
+import { assistantInputLabel, assistantName } from "../../assistant/branding";
+import { StoryCreationAuthorization, StoryCreationReview, type StoryAuthorizationInput } from "./AssistantStoryCreation";
+import { readStoryProposal, storyImageDigest } from "../../assistant/storyCreation";
+import { applyReviewedStory, queryReviewedStory, storyApplicationPending } from "../../assistant/storyApplication";
+import { useEditorStore } from "../../store/editorStore";
 import { retrieveAssistantDocs } from "../../assistant/retrieval";
 import { readLayoutHelpContext } from "../../assistant/layoutHelpContext";
 import { assistantCreationDefaultRect } from "../../assistant/creationPlacement";
@@ -63,7 +68,6 @@ import { readProjectCreationAssetAuthorization } from "../../assistant/projectAs
 import { executeAssistantCreationLocalTool } from "../../assistant/creationLocalTools";
 import type { AssistantCreationProcess } from "../../api/types";
 
-const disclaimer = "大模型会阅读AgentVN各个功能的文档，综合考量来返回答案，不一定准确，请详细甄别。开发者提醒您：可以在官方群聊和用户一起交流呀～";
 
 const quickQuestions = [
   "如何添加背景音乐并预览？",
@@ -114,6 +118,7 @@ export interface AssistantChatPanelProps {
   onCreationDraftChange?: (draft: AssistantCreationDraft | undefined) => void;
   creationDraftOverride?: AssistantCreationDraft;
   onChooseCreationExample?: (prompt: string) => void;
+  onOpenStoryLayout?: (id: string) => void;
 }
 
 export function AssistantChatPanel({
@@ -124,6 +129,7 @@ export function AssistantChatPanel({
   onCreationDraftChange,
   creationDraftOverride,
   onChooseCreationExample,
+  onOpenStoryLayout,
 }: AssistantChatPanelProps = {}) {
   const { requestDeleteConfirmation, deleteConfirmation } = useEditorDeleteConfirmation();
   const recoveryInFlightRef = useRef(new Set<string>());
@@ -150,6 +156,9 @@ export function AssistantChatPanel({
   const [activeReadOnly, setActiveReadOnly] = useState(false);
   const [recoveryFeedback, setRecoveryFeedback] = useState<{ id: string; text: string; querying?: boolean }>();
   const [creationDraft, setCreationDraft] = useState<AssistantCreationDraft>();
+  const [storyMode, setStoryMode] = useState(false);
+  const [showStaticWorkspace, setShowStaticWorkspace] = useState(false);
+  const [storyAuthorization, setStoryAuthorization] = useState<StoryAuthorizationInput>();
   const [creationReviewItems, setCreationReviewItems] = useState<AssistantCreationReviewItem[]>();
   const [creationElementEditItems, setCreationElementEditItems] =
     useState<AssistantCreationElementEditReviewItem[]>();
@@ -184,6 +193,8 @@ export function AssistantChatPanel({
     process.status === "queued" || process.status === "running" || process.status === "cancelling");
   const pendingCreation = mode === "creation" ? activeConversationRef.current?.creationPendingProcess : undefined;
   const pendingFeedback = recoveryFeedback?.id === pendingCreation?.id ? recoveryFeedback : undefined;
+  const storyDraft = activeConversationRef.current?.storyCreationDraft;
+  const storyWorkspace = storyMode || Boolean((storyDraft || pendingCreation?.story) && !showStaticWorkspace);
 
   messagesRef.current = messages;
   citationsRef.current = citations;
@@ -264,21 +275,22 @@ export function AssistantChatPanel({
       {pendingCreation && !loading && (
         <div className="assistant-creation-pending">
           <small role="status">{pendingFeedback?.text ?? "本对话还有任务未确认。先查询原任务，不会重复提交。"}</small>
-          <button type="button" aria-disabled={pendingFeedback?.querying || undefined}
+          <button data-help-key="assistant.queryOriginal" type="button" aria-disabled={pendingFeedback?.querying || undefined}
             onClick={event => { const conversation = activeConversationRef.current;
               if (conversation && !pendingFeedback?.querying) void recoverCreationProcess(conversation, event.currentTarget);
             }}>查询原任务</button>
         </div>
       )}
       <div className="assistant-input-field">
-        <small>{mode === "inquiry"
-          ? disclaimer
-          : "仅发送本创造会话中的需求、隔离草稿及本次明确授权控件的最小描述；不附带工程图、工程文件或未授权素材。所有提案需通过本地结构与基线校验。"}</small>
+        {mode === "creation" && (
+          <small>仅发送本创造会话中的需求、隔离草稿及本次明确授权控件的最小描述；不附带工程图、工程文件或未授权素材。所有提案需通过本地结构与基线校验。</small>
+        )}
         <textarea
           ref={inputRef}
           value={input}
           rows={3}
-          aria-label="向大模型助手提问"
+          aria-label={assistantInputLabel}
+          data-testid="assistant-message-input"
           data-help-key="assistant.input"
           disabled={!historyReady}
           placeholder={mode === "inquiry"
@@ -318,6 +330,9 @@ export function AssistantChatPanel({
     setHistoryStatus("正在读取本机会话…");
     setHistoryOpen(false);
     setActiveReadOnly(false);
+    setStoryMode(false);
+    setShowStaticWorkspace(false);
+    setStoryAuthorization(undefined);
     setPersonalComponents([]);
     setAuthorizedComponentIds([]);
     setAuthorizedProjectAssetIds([]);
@@ -656,6 +671,25 @@ export function AssistantChatPanel({
       setStatus("本对话还有任务未确认；请先查询原任务。");
       return;
     }
+    if (storyDraft && storyApplicationPending(projectId, storyDraft.id)) {
+      setStatus("请先查询待确认的剧情控件保存结果。");
+      return;
+    }
+    let story = storyWorkspace && creationWorkbenchLayout ? storyAuthorization : undefined;
+    if (storyWorkspace && creationWorkbenchLayout && (!story || story.context.project.project_id !== projectId
+      || story.generation !== useEditorStore.getState().projectLoadGeneration)) {
+      setStatus("请先确认本次剧情授权。");
+      return;
+    }
+    if (story) {
+      const { project, nodeId } = story.context;
+      const source = project.nodes.find(node => node.id === nodeId)?.data.scene;
+      const current = useEditorStore.getState().nodes.find(node => node.id === nodeId)?.data.scene;
+      if (!source || stableSerialize(source) !== stableSerialize(current)) {
+        setStatus("目标场景已变化。请重新确认剧情授权。");
+        return;
+      }
+    }
     if (question.length > 4000) {
       setStatus("组件需求最多 4,000 个字符，请先精简后重试。");
       return;
@@ -670,15 +704,22 @@ export function AssistantChatPanel({
     const preparationGeneration = loadGenerationRef.current;
     const preparationConversation = activeConversationRef.current;
     const assetsAtPreparation = useProjectStore.getState().assetManifest;
+    const assetIdsForRequest = story?.assetIds ?? authorizedProjectAssetIds;
     assetPreparationRef.current = true;
     setLoading(true);
     try {
-      authorization = buildAssistantCreationAuthorization(authorizedComponents);
-      projectAuthorization = await readProjectCreationAssetAuthorization(assetsAtPreparation, authorizedProjectAssetIds);
+      authorization = buildAssistantCreationAuthorization(story ? [] : authorizedComponents);
+      projectAuthorization = await readProjectCreationAssetAuthorization(assetsAtPreparation, assetIdsForRequest);
+      if (story) {
+        const imageDigests = Object.fromEntries(await Promise.all(projectAuthorization.assets.map(async asset =>
+          [asset.id, await storyImageDigest(asset.bytes)] as const)));
+        story = { ...story, context: { ...story.context, imageDigests } };
+      }
       if (loadGenerationRef.current !== preparationGeneration || activeProjectRef.current !== projectId
         || activeConversationRef.current?.id !== preparationConversation?.id
-        || stableSerialize(activeConversationRef.current?.authorizedProjectAssetIds ?? []) !== stableSerialize(authorizedProjectAssetIds)
-        || authorizedProjectAssetIds.some(id => useProjectStore.getState().assetManifest.find(asset => asset.asset_id === id)
+        || (story ? story.generation !== useEditorStore.getState().projectLoadGeneration
+          : stableSerialize(activeConversationRef.current?.authorizedProjectAssetIds ?? []) !== stableSerialize(authorizedProjectAssetIds))
+        || assetIdsForRequest.some(id => useProjectStore.getState().assetManifest.find(asset => asset.asset_id === id)
           !== assetsAtPreparation.find(asset => asset.asset_id === id))) return;
       authorization.authorizedAssets.push(...projectAuthorization.assets);
       if (authorization.authorizedAssets.reduce((sum, asset) => sum + asset.bytes.byteLength, 0) > 32 * 1024 * 1024) {
@@ -694,7 +735,7 @@ export function AssistantChatPanel({
       assetPreparationRef.current = false;
       if (loadGenerationRef.current === preparationGeneration && activeProjectRef.current === projectId) setLoading(false);
     }
-    const authorizedTargetsAtSubmission = [...authorizedElementTargets];
+    const authorizedTargetsAtSubmission = story ? [] : [...authorizedElementTargets];
     if (authorizedTargetsAtSubmission.length > 8) {
       setStatus("每次请求最多授权修改 8 个现有控件。");
       return;
@@ -734,7 +775,7 @@ export function AssistantChatPanel({
     }
     let projectBaseline: AssistantCreationDraft["projectBaseline"];
     const projectStateAtSubmission = useProjectStore.getState();
-    if (projectStateAtSubmission.projectId === projectId
+    if (!story && projectStateAtSubmission.projectId === projectId
       && projectStateAtSubmission.settings.runtimeUILayoutProfiles?.activeType === "renpy"
       && projectStateAtSubmission.settings.runtimeUILayout) {
       try {
@@ -766,6 +807,7 @@ export function AssistantChatPanel({
       creationDraft,
       creationReviewItems,
       creationElementEditItems,
+      storyCreationDraft: conversation.storyCreationDraft,
       authorizedComponentIds,
       authorizedProjectAssetIds,
       updatedAt: new Date().toISOString(),
@@ -784,6 +826,7 @@ export function AssistantChatPanel({
       draft: AssistantCreationDraft | undefined = creationDraft,
       reviewItems: AssistantCreationReviewItem[] | undefined = creationReviewItems,
       elementEditItems: AssistantCreationElementEditReviewItem[] | undefined = creationElementEditItems,
+      storyDraft = pendingConversation.storyCreationDraft,
     ) => {
       const updated: AssistantConversation = {
         ...pendingConversation,
@@ -796,6 +839,7 @@ export function AssistantChatPanel({
         creationDraft: draft,
         creationReviewItems: reviewItems,
         creationElementEditItems: elementEditItems,
+        storyCreationDraft: storyDraft,
         updatedAt: new Date().toISOString(),
       };
       if (!await saveAssistantConversationRecovery(pendingConversation, updated)) {
@@ -820,6 +864,7 @@ export function AssistantChatPanel({
       pendingConversation.creationPendingProcess = {
         version: 1, id: processId, baseline: projectBaseline,
         authorizedAssets: authorization.authorizedAssets, targets: authorizedTargetsAtSubmission,
+        ...(story ? { story: story.context } : {}),
         previewLayout: projectBaseline ? structuredClone(projectStateAtSubmission.settings.runtimeUILayout) : undefined,
         previewAssets: projectBaseline ? projectStateAtSubmission.assetManifest.map(asset => ({
           asset_id: asset.asset_id, asset_type: asset.asset_type, metadata: {
@@ -852,10 +897,10 @@ export function AssistantChatPanel({
       }, {
         user_request: question,
         agent_tools: true,
-        messages: previousMessages
+        messages: (story ? [] : previousMessages)
           .filter((message) => message.content.trim())
           .slice(-8),
-        current_draft: creationDraft
+        current_draft: !story && creationDraft
           ? {
             name: creationDraft.name,
             description: creationDraft.description,
@@ -866,10 +911,22 @@ export function AssistantChatPanel({
         authorized_components: authorization.components,
         authorized_assets: projectAuthorization.context,
         authorized_targets: authorizedTargetPayload,
+        ...(story ? { story_scope: story.scope } : {}),
         provider_selection: providerSelection,
       });
       const { result: response, finalChecks } = await process.result;
       terminal = true;
+      if (story) {
+        const controls = readStoryProposal("story_controls" in response ? response.story_controls : undefined, story.context);
+        const storyDraft = { id: processId, context: story.context, controls };
+        const nextMessages = replaceLastAssistantMessage(outgoingMessages, `已生成 ${controls.length} 个待审剧情控件。${describeFinalCreationChecks(finalChecks)}请预览、检验并选择所属组。`);
+        if (await persist(nextMessages, creationDraft, creationReviewItems, creationElementEditItems, storyDraft) && isCurrentConversation()) {
+          messagesRef.current = nextMessages;
+          setMessages(nextMessages);
+          setStatus(undefined);
+        }
+        return;
+      }
       const result = parseAssistantCreationDraftBatchValue(response, new Date().toISOString(), {
         authorizedAssets: authorization.authorizedAssets,
         authorizedTargets: authorizedTargetsAtSubmission,
@@ -1343,6 +1400,8 @@ export function AssistantChatPanel({
     setMessages(conversation.messages);
     setCitations(conversation.citations);
     setCreationDraft(undefined);
+    setStoryAuthorization(undefined);
+    setShowStaticWorkspace(false);
     setCreationReviewItems(undefined);
     setCreationElementEditItems(undefined);
     setAuthorizedElementTargets([]);
@@ -1364,6 +1423,9 @@ export function AssistantChatPanel({
     setMessages(conversation.messages);
     setCitations(conversation.citations);
     setCreationDraft(conversation.creationDraft);
+    setStoryAuthorization(undefined);
+    setShowStaticWorkspace(false);
+    setStoryMode(Boolean(conversation.storyCreationDraft || conversation.creationPendingProcess?.story));
     setCreationReviewItems(conversation.creationReviewItems);
     setCreationElementEditItems(conversation.creationElementEditItems);
     setAuthorizedElementTargets([]);
@@ -1512,31 +1574,31 @@ export function AssistantChatPanel({
       {deleteConfirmation}
       <header className="assistant-workbench-header">
         <div>
-          <h3>大模型助手</h3>
+          {!creationWorkbenchLayout && <h3>{assistantName}</h3>}
           <span className="assistant-history-status" role="status">
-            {historyStatus ?? `${mode === "inquiry" ? "问询" : "创造"}模式 · 会话按工程保存在本机`}
+            {historyStatus ?? "会话按工程保存在本机"}
           </span>
         </div>
         <div className="assistant-header-actions">
           {!creationWorkbenchLayout && <div className="assistant-mode-switch" role="group" aria-label="助手工作模式">
-            <button type="button" aria-pressed={mode === "inquiry"} disabled={loading || !historyReady}
+            <button type="button" data-help-key="assistant.mode.inquiry" aria-pressed={mode === "inquiry"} disabled={loading || !historyReady}
               onClick={() => void switchMode("inquiry")}>
               <MessageCircle size={15} /> 问询模式
             </button>
-            <button type="button" aria-pressed={mode === "creation"} disabled={loading || !historyReady}
+            <button type="button" data-help-key="assistant.mode.creation" aria-pressed={mode === "creation"} disabled={loading || !historyReady}
               onClick={() => void switchMode("creation")}>
               <Sparkles size={15} /> 创造模式
             </button>
           </div>}
           {mode === "creation" && onOpenCreationWorkbench && !creationWorkbenchLayout && (
-            <button type="button" data-testid="open-creation-workbench"
+            <button type="button" data-testid="open-creation-workbench" data-help-key="assistant.openCreationWorkbench"
               aria-label="在独立窗口打开创造工作台"
               onClick={onOpenCreationWorkbench}>
               <Sparkles size={16} /> 独立工作台
             </button>
           )}
           {status && <span className="assistant-inline-status">{status}</span>}
-          <button type="button" data-testid="assistant-new-conversation" disabled={loading || !historyReady}
+          <button type="button" data-testid="assistant-new-conversation" data-help-key="assistant.newConversation" disabled={loading || !historyReady}
             onClick={() => void startNewConversation()}>
             <History size={16} /> 新对话
           </button>
@@ -1615,10 +1677,6 @@ export function AssistantChatPanel({
         {mode === "inquiry" ? <>
           <span>会参考 AgentVN 文档与当前编辑上下文，结果请甄别。</span>
           {budgetReport?.compression_triggered && <span className="assistant-budget-pill">{contextBudgetHint(budgetReport)}</span>}
-          <details className="assistant-context-details">
-            <summary>说明 <ChevronDown size={13} /></summary>
-            <p>{disclaimer}</p>
-          </details>
         </> : <>
           <span data-testid="assistant-creation-capabilities">AI 只提交隔离的组件或已授权控件提案；个人组件和工程图片仅在你勾选后进入本会话。</span>
           <details className="assistant-context-details">
@@ -1644,7 +1702,24 @@ export function AssistantChatPanel({
             {chatBody}
             {inputArea}
           </div>
-          <AssistantCreationWorkbenchStudio
+          <div className="assistant-story-track">
+            <div className="assistant-story-kind" role="group" aria-label="创造内容">
+              <button type="button" aria-pressed={!storyWorkspace} disabled={loading}
+                onClick={() => { setStoryMode(false); setShowStaticWorkspace(true); }}>界面组件</button>
+              <button type="button" aria-pressed={storyWorkspace} disabled={loading}
+                onClick={() => { setStoryMode(true); setShowStaticWorkspace(false); }}>剧情控件</button>
+            </div>
+            {storyWorkspace ? <>
+              <details className="assistant-story-authorization" open={storyDraft ? undefined : true}>
+                <summary>场景、素材和变量授权</summary>
+                <StoryCreationAuthorization key={`${projectId}:${activeConversationRef.current?.id}`}
+                  disabled={loading || activeReadOnly || creationSaveBusy} onChange={setStoryAuthorization} />
+              </details>
+              {storyDraft && <StoryCreationReview key={storyDraft.id} draft={storyDraft} disabled={loading || activeReadOnly}
+                onApply={(candidate, id) => applyReviewedStory(candidate, id)}
+                onQuery={() => queryReviewedStory(storyDraft)}
+                onOpenLayout={id => onOpenStoryLayout?.(id)} />}
+            </> : <AssistantCreationWorkbenchStudio
             draft={creationDraftOverride ?? creationDraft}
             reviewItems={creationReviewItems}
             busy={creationSaveBusy || loading || activeReadOnly}
@@ -1665,7 +1740,8 @@ export function AssistantChatPanel({
               setInput(prompt);
               onChooseCreationExample?.(prompt);
             }}
-          />
+          />}
+          </div>
         </div>
       ) : <>
         {chatBody}

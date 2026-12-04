@@ -103,11 +103,11 @@ export function RenpyButtonRoleEditor({ draft, page, roles = RENPY_BUTTON_ROLES,
     data-role-page={rolePage}>
     <h4>按钮角色与状态</h4>
     <label>按钮角色
-      <RichSelect ariaLabel="按钮角色" value={role} onChange={setRole}
+      <RichSelect helpKey="layout.renpy.role" ariaLabel="按钮角色" value={role} onChange={setRole}
         options={roles.map((id) => ({ value: id, label: roleLabels[id] }))} />
     </label>
     <label>编辑范围
-      <RichSelect ariaLabel="按钮样式范围" value={scope} onChange={setScope}
+      <RichSelect helpKey="layout.renpy.scope" ariaLabel="按钮样式范围" value={scope} onChange={setScope}
         options={[{ value: "shared", label: "共享样式" }, {
           value: "page", label: rolePage === "player" ? "剧情页面覆盖" : "当前页面覆盖",
         }]} />
@@ -117,7 +117,7 @@ export function RenpyButtonRoleEditor({ draft, page, roles = RENPY_BUTTON_ROLES,
       {scope === "page" ? (roleConfig ? "覆盖" : "继承共享") : (selectedConfig ? "自定义" : "内置基准")}
     </output></div>
     <label>按钮状态
-      <RichSelect ariaLabel="按钮状态" value={state} onChange={setState}
+      <RichSelect helpKey="layout.renpy.state" ariaLabel="按钮状态" value={state} onChange={setState}
         options={RENPY_BUTTON_STATES.map((id) => ({ value: id, label: stateLabels[id] }))} />
     </label>
     <div className="renpy-button-role-grid">
@@ -144,7 +144,7 @@ export function RenpyButtonRoleEditor({ draft, page, roles = RENPY_BUTTON_ROLES,
       </label>;
     })}
     <label>边框宽度
-      <NumberInput aria-label="按钮边框宽度" type="number" min={0} max={32} step={0.5}
+      <NumberInput data-help-key="layout.renpy.roleBorder" aria-label="按钮边框宽度" type="number" min={0} max={32} step={0.5}
         value={resolved.states[state].borderWidth ?? 0}
         onChange={(event) => {
           const value = event.currentTarget.valueAsNumber;
@@ -152,14 +152,14 @@ export function RenpyButtonRoleEditor({ draft, page, roles = RENPY_BUTTON_ROLES,
         }} />
     </label>
     <label>不透明度
-      <NumberInput aria-label="按钮不透明度" type="number" min={0} max={1} step={0.05}
+      <NumberInput data-help-key="layout.renpy.roleOpacity" aria-label="按钮不透明度" type="number" min={0} max={1} step={0.05}
         value={resolved.states[state].opacity ?? 1}
         onChange={(event) => {
           const value = event.currentTarget.valueAsNumber;
           if (Number.isFinite(value)) updateState("opacity", value);
         }} />
     </label>
-    {scope === "page" && roleConfig && <button type="button" onClick={clearRole}>恢复此角色共享继承</button>}
-    {scope === "shared" && selectedConfig && <button type="button" onClick={clearRole}>恢复内置基准</button>}
+    {scope === "page" && roleConfig && <button data-help-key="layout.renpy.restoreRole" type="button" onClick={clearRole}>恢复此角色共享继承</button>}
+    {scope === "shared" && selectedConfig && <button data-help-key="layout.renpy.restoreRoleDefault" type="button" onClick={clearRole}>恢复内置基准</button>}
   </section>;
 }

@@ -18,7 +18,10 @@ import "./styles/editor-number-input.css";
 import { App } from "./app/App";
 import "../../shared/ui/slowFocusGlow.css";
 import { installGlobalErrorLogging } from "../../shared/logging/frontendErrorLogger";
+import { installNativeInteractionGuards } from "../../shared/ui/nativeInteractionGuards";
 
+const removeInteractionGuards = installNativeInteractionGuards(document);
+import.meta.hot?.dispose(removeInteractionGuards);
 installGlobalErrorLogging("editor", async (source, message) => {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke("append_frontend_error", { source, message });

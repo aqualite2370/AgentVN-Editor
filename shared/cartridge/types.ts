@@ -126,6 +126,7 @@ export type BubblePositionConfig =
   | { mode: "fixed"; x: number; y: number };
 
 export type GameCommand =
+  | import("./storyControls").StoryControlCommand
   | { type: "dialog"; presentation_mode?: DialogPresentationMode; bubble_position?: BubblePositionConfig; clear_nvl_page_before?: boolean; character_id: string; text: string; emotion?: string | null; portrait?: string | null; voice?: string | null; side?: "left" | "right" | "center" | null; font_asset_id?: string | null; dialog_style?: DialogVisualStyle | null; dialog_style_mode?: "inherit" | "manual" }
   | { type: "narration"; presentation_mode?: DialogPresentationMode; bubble_position?: BubblePositionConfig; clear_nvl_page_before?: boolean; text: string; font_asset_id?: string | null; dialog_style?: DialogVisualStyle | null; dialog_style_mode?: "inherit" | "manual"; narration_style?: "dialog" | "centered" }
   | { type: "hide_dialog" }

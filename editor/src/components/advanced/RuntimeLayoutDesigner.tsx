@@ -1,6 +1,8 @@
 import { NumberInput } from "../common/NumberInput";
+import { DEFAULT_STORY_GROUP, newStoryControlCatalog, storyControlCatalogErrors, type StoryControlDefinition } from "../../../../shared/cartridge/storyControls";
+import { StoryControlGroups, StoryControlLayoutFields } from "./StoryControlLayoutFields";
 import { Copy, EyeOff, History, Layers, List, Lock, Move, Plus, Redo2, RotateCw, Save, SkipForward, Trash2, Timer, Undo2, UploadCloud } from "lucide-react";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type MouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   normalizeExternalUrl,
   validateExternalUrl,
@@ -70,6 +72,7 @@ import {
   toUILayoutAssetReference,
 } from "../../utils/uiLayoutAssetReference";
 import { resolveQuickMenuPresentation } from "../../../../shared/cartridge/quickMenuMetrics";
+import { authoredQuickMenuLabel, RENPY_QUICK_MENU_LABELS } from "../../../../shared/cartridge/quickMenuDefaults";
 import {
   QUICK_MENU_DEFAULT_ACTION_STYLE,
   QUICK_MENU_DEFAULT_SURFACE_STYLE,
@@ -161,14 +164,19 @@ function LazyRuntimeLayoutFieldset({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const userOpened = useRef(false);
   return (
     <details
       className={className}
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        const next = event.currentTarget.open;
+        if (!next) userOpened.current = false;
+        setOpen(next);
+      }}
     >
-      <summary>{summary}</summary>
-      {open ? children : null}
+      <summary onClick={() => { userOpened.current = !open; }}>{summary}</summary>
+      {open && <div className={`runtime-layout-disclosed${userOpened.current ? " is-entering" : ""}`}>{children}</div>}
     </details>
   );
 }
@@ -193,6 +201,7 @@ const screenLabels: Record<UILayoutScreenId, string> = {
 };
 
 const componentLabels: Record<string, string> = {
+  story_control: "剧情控件",
   mask: "遮罩",
   stage_background: "舞台背景",
   main_menu_hero: "标题信息",
@@ -222,6 +231,11 @@ const componentLabels: Record<string, string> = {
   help_panel: "帮助面板",
   import_panel: "导入面板",
 };
+
+function isDefaultDialogueControl(component: UILayoutComponent) {
+  return component.component_type === "dialog_panel" || component.component_type === "dialog_text"
+    || component.component_type === "speaker_label" || component.component_type === "continue_indicator";
+}
 
 const presetLabels: Record<PresetId, string> = {
   default: "默认视觉小说",
@@ -498,6 +512,20 @@ function clampAnchorPosition(rect: UILayoutRect, x: number, y: number): { x: num
     x: Math.max(rect.width * factor.x, Math.min(100 - rect.width * (1 - factor.x), x)),
     y: Math.max(rect.height * factor.y, Math.min(100 - rect.height * (1 - factor.y), y)),
   };
+}
+
+function boundedStoryPosition(x: number, y: number) {
+  return { x: Math.max(-20, Math.min(120, x)), y: Math.max(-20, Math.min(120, y)) };
+}
+
+function StoryControlCanvasSample({ control, assets }: { control: StoryControlDefinition; assets: AssetRef[] }) {
+  const image = assetPreviewUrl(assets, control.content?.imageAssetId ?? undefined);
+  const background = assetPreviewUrl(assets, control.content?.backgroundAssetId ?? undefined);
+  return <span className="story-control-canvas-sample" aria-hidden="true">
+    {background && <img className="story-control-canvas-background" src={background} alt="" draggable={false} />}
+    {image && <img src={image} alt="" draggable={false} />}
+    {control.content?.text && <span>{control.content.text}</span>}
+  </span>;
 }
 
 function applyCanvasAnchorPreset(rect: UILayoutRect, anchor?: UILayoutAnchor): UILayoutRect {
@@ -1122,7 +1150,7 @@ function RuntimeLayoutExpectedPreview({
                 } as CSSProperties}
               >
                 <div className="preview-quick-menu-toggle-layer">
-                <button data-help-key="editor.control"
+                <button
                   type="button"
                   className="preview-quick-menu-toggle"
                   data-preview-quick-menu-icon={quickMenuExpanded ? "close" : "expand"}
@@ -1153,7 +1181,7 @@ function RuntimeLayoutExpectedPreview({
                         const iconName = quickButtonIconNames[button.component_id] ?? "menu";
                         const buttonImageOwned = Boolean(resolveUILayoutImagePreview(button.style?.backgroundImage, assetManifest).source);
                         return (
-                          <button data-help-key="editor.control"
+                          <button
                             key={button.component_id}
                             type="button"
                             className={`preview-quick-menu-button${buttonImageOwned ? " is-image-owned" : ""}`}
@@ -1172,7 +1200,8 @@ function RuntimeLayoutExpectedPreview({
                             } as CSSProperties}
                           >
                             <PreviewPrecisionIcon name={iconName} size={18} />
-                            <span className="preview-quick-menu-button-label">{quickButtonDisplayLabels[button.component_id] ?? componentLabel(button)}</span>
+                            <span className="preview-quick-menu-button-label">{authoredQuickMenuLabel(button.component_id, button.label)
+                              ?? quickButtonDisplayLabels[button.component_id] ?? componentLabel(button)}</span>
                           </button>
                         );
                       })}
@@ -1230,7 +1259,19 @@ function RuntimeLayoutExpectedPreview({
   );
 }
 
-export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefObject<RuntimeLayoutDesignerSession> }) {
+function matchesStoryAddPointer(
+  event: PointerEvent,
+  { bounds, pointerId, pointerType }: { bounds: DOMRect; pointerId: number; pointerType: string },
+): boolean {
+  return event.button === 0 && event.pointerId === pointerId
+    && event.pointerType === pointerType && event.clientX >= bounds.left && event.clientX < bounds.right
+    && event.clientY >= bounds.top && event.clientY < bounds.bottom;
+}
+
+export function RuntimeLayoutDesigner({ sessionRef, storySelection }: {
+  sessionRef?: MutableRefObject<RuntimeLayoutDesignerSession>;
+  storySelection?: { id: string; storyControlId?: string };
+}) {
   const savedSkin = useProjectStore((state) => state.settings.runtimeUILayout);
   const projectId = useProjectStore((state) => state.projectId);
   const projectTitle = useProjectStore((state) => state.title);
@@ -1274,6 +1315,14 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   const screenId = resolveRuntimeLayoutEditorScreen(layoutType, screenIds[layoutType]);
   const [selectedId, setSelectedId] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const storyAddPointerGuard = useRef<{
+    session: typeof layoutSessionRef.current;
+    projectId: string;
+    bounds: DOMRect;
+    pointerId: number;
+    pointerType: string;
+    secondPress: boolean;
+  } | null>(null);
   const [zoomModes, setZoomModes] = useState<Partial<Record<RuntimeLayoutType, ZoomMode>>>(
     () => sessionRef?.current.zoomModes ?? {},
   );
@@ -1299,6 +1348,9 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   const quickMenuPreviewVariant = "C" as const;
   const [quickMenuPreviewExpanded, setQuickMenuPreviewExpanded] = useState(() => sessionRef?.current.quickMenuExpanded ?? false);
   const [renpyPlayerRuntimePreview, setRenpyPlayerRuntimePreview] = useState(false);
+  const [mobileReadingConfirmation, setMobileReadingConfirmation] = useState<string>();
+  const mobileReadingToggleRef = useRef<HTMLInputElement>(null);
+  const [runtimePlayerFrameReady, setRuntimePlayerFrameReady] = useState(false);
   const [portraitPreviewOwner, setPortraitPreviewOwner] = useState<string>();
   const [dialogueModes, setDialogueModes] = useState<Partial<Record<RuntimeLayoutType, DialogueLayoutMode>>>(
     () => sessionRef?.current.dialogueModes ?? {},
@@ -1306,6 +1358,11 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   const dialogueMode = dialogueModes[layoutType] ?? "dialog";
   const portraitPreviewKey = JSON.stringify([projectId, layoutType, screenId, dialogueMode]);
   const portraitPreview = portraitPreviewOwner === portraitPreviewKey;
+  const mobileLayout = renpyPreviewModes[layoutType] === "mobile";
+  const mobileReadingOwner = JSON.stringify([projectId, layoutType, screenId, mobileLayout]);
+  useLayoutEffect(() => setMobileReadingConfirmation(undefined), [mobileReadingOwner]);
+  const autoOptimizeMobileReading = draft.mobileReading?.autoOptimize === true;
+  const usesRuntimePlayerFrame = screenId === "player" && (layoutType === "renpy" || mobileLayout || renpyPlayerRuntimePreview || portraitPreview);
   useEffect(() => setPortraitPreviewOwner(undefined), [portraitPreviewKey]);
   const designerRef = useRef<HTMLElement>(null);
   const revealRequested = useRef(false);
@@ -1337,9 +1394,61 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
     () => sessionRef?.current.confirmationPages ?? {},
   );
   const confirmationEditorActive = confirmationPages[layoutType] ?? false;
+  useLayoutEffect(() => {
+    const guard = storyAddPointerGuard.current;
+    if (guard && (guard.projectId !== projectId || layoutType !== "renpy"
+      || screenId !== "player" || confirmationEditorActive)) {
+      storyAddPointerGuard.current = null;
+    }
+  }, [projectId, layoutType, screenId, confirmationEditorActive]);
+  useEffect(() => {
+    const clearGuard = () => { storyAddPointerGuard.current = null; };
+    const trackPress = (event: PointerEvent) => {
+      const guard = storyAddPointerGuard.current;
+      if (!guard) return;
+      if (!event.isTrusted || !event.isPrimary || guard.secondPress
+        || !designerRef.current?.contains(event.target as Node)
+        || !matchesStoryAddPointer(event, guard)) {
+        clearGuard();
+        return;
+      }
+      guard.secondPress = true;
+    };
+    function clearOutsideClick(event: globalThis.MouseEvent) {
+      if (!designerRef.current?.contains(event.target as Node)) clearGuard();
+    }
+    window.addEventListener("pointerdown", trackPress, true);
+    window.addEventListener("click", clearOutsideClick, true);
+    window.addEventListener("pointercancel", clearGuard, true);
+    window.addEventListener("keydown", clearGuard, true);
+    window.addEventListener("wheel", clearGuard, true);
+    window.addEventListener("blur", clearGuard);
+    return () => {
+      clearGuard();
+      window.removeEventListener("pointerdown", trackPress, true);
+      window.removeEventListener("click", clearOutsideClick, true);
+      window.removeEventListener("pointercancel", clearGuard, true);
+      window.removeEventListener("keydown", clearGuard, true);
+      window.removeEventListener("wheel", clearGuard, true);
+      window.removeEventListener("blur", clearGuard);
+    };
+  }, []);
   const modeEditorActive = screenId === "player" && dialogueMode !== "dialog";
-  const selectDialogueMode = (mode: DialogueLayoutMode) =>
-    setDialogueModes(current => ({ ...current, [layoutType]: mode }));
+  const dialogueOwner = JSON.stringify([projectId, layoutType, screenId]);
+  const seenDialogueNotice = useRef<string | undefined>(undefined);
+  const dialogueNoticeSource = useRef<HTMLElement | null>(null);
+  const [dialogueNotice, setDialogueNotice] = useState<{ owner: string; proceed: () => void }>();
+  function confirmDefaultDialogue(proceed: () => void): boolean {
+    if (seenDialogueNotice.current === dialogueOwner) return true;
+    dialogueNoticeSource.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDialogueNotice({ owner: dialogueOwner, proceed });
+    return false;
+  }
+  function selectDialogueMode(mode: DialogueLayoutMode) {
+    const proceed = () => setDialogueModes(current => ({ ...current, [layoutType]: mode }));
+    if (mode === "dialog" || confirmDefaultDialogue(proceed)) proceed();
+  }
+  useEffect(() => setDialogueNotice(undefined), [dialogueOwner]);
   const [customButtonImageImport, setCustomButtonImageImport] = useState<CustomButtonImageImportState | undefined>();
   const [customButtonUrlTest, setCustomButtonUrlTest] = useState<CustomButtonUrlTestState | undefined>();
   const [layoutSaveState, setLayoutSaveState] = useState<LayoutSaveState>("idle");
@@ -1366,8 +1475,14 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   const layoutComponents = screen.components.filter(component => (isLayoutEditableComponent(component)
     || (layoutType === "renpy" && component.component_type === "choice_option"))
     && !(layoutType === "renpy" && component.component_id === "quick_main_menu_button"));
-  const selectedSource = layoutComponents.find((component) => component.component_id === selectedId) ?? layoutComponents[0];
+  const selectedSource = layoutComponents.find((component) => component.component_id === selectedId)
+    ?? (screenId === "player" ? layoutComponents.find(component => !isDefaultDialogueControl(component)) : undefined)
+    ?? layoutComponents[0];
   const selected = selectedSource ? { ...selectedSource, style: resolveTitleButtonStyle(selectedSource) } : undefined;
+  const storyCatalog = draft.storyControls ?? newStoryControlCatalog();
+  const storyControlLimitMessage = storyCatalog.controls.length >= 256 ? "最多添加 256 个自定义控件" : undefined;
+  const editStoryControl = storyCatalog.controls.find(control => control.id === selected?.component_id);
+  const storyIssues = storyControlCatalogErrors(draft.storyControls);
   const selectedIsStyleOnly = Boolean(selected && isStyleOnlyComponent(selected));
   const selectedRect = selected && !selectedIsStyleOnly ? getRect(selected) : undefined;
   const selectedIsFixedQuickMenu = selected?.component_type === "quick_menu";
@@ -1640,6 +1755,18 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   }, [applySessionState, projectId, layoutType, savedSkin, screenId]);
 
   useEffect(() => {
+    const id = storySelection?.storyControlId;
+    if (!id) return;
+    setScreenIds(previous => ({ ...previous, [layoutType]: "player" }));
+    setDialogueModes(previous => ({ ...previous, [layoutType]: "dialog" }));
+    setConfirmationPages(previous => ({ ...previous, [layoutType]: false }));
+    setRenpyPlayerRuntimePreview(false);
+    setPortraitPreviewOwner(undefined);
+    setSelectedId(id);
+    setSelectedIds([id]);
+  }, [storySelection?.id]);
+
+  useEffect(() => {
     if (isDirty && layoutSaveState === "saved") {
       setLayoutSaveState("idle");
     }
@@ -1678,7 +1805,8 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   function selectScreen(next: UILayoutScreenId) {
     setConfirmationPages(current => ({ ...current, [layoutType]: false }));
     const nextScreen = getScreen(draft, next);
-    const nextId = nextScreen.components.find(isLayoutEditableComponent)?.component_id ?? "";
+    const nextId = nextScreen.components.find(component => isLayoutEditableComponent(component)
+      && (next !== "player" || !isDefaultDialogueControl(component)))?.component_id ?? "";
     setScreenIds((current) => ({ ...current, [layoutType]: next }));
     setSelectedId(nextId);
     setSelectedIds(nextId ? [nextId] : []);
@@ -1686,11 +1814,19 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   }
 
   function selectComponent(componentId: string, additive = false) {
-    setSelectedId(componentId);
-    setSelectedIds((current) => {
-      if (!additive) return [componentId];
-      return current.includes(componentId) ? current.filter((id) => id !== componentId) : [...current, componentId];
-    });
+    const proceed = () => {
+      setSelectedId(componentId);
+      setSelectedIds((current) => {
+        if (!additive) return [componentId];
+        return current.includes(componentId) ? current.filter((id) => id !== componentId) : [...current, componentId];
+      });
+    };
+    const component = layoutComponents.find(item => item.component_id === componentId);
+    if (screenId === "player" && component && isDefaultDialogueControl(component) && !confirmDefaultDialogue(proceed)) {
+      return false;
+    }
+    proceed();
+    return true;
   }
 
   function addCustomTitleButton() {
@@ -1822,8 +1958,60 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
     commitUpdater((current) => updateComponent(current, screenId, selected.component_id, updater));
   }
 
+  function storyReferences(id: string, group: boolean): string[] {
+    return useEditorStore.getState().nodes.flatMap(node => (node.data.scene?.commands ?? []).flatMap((command, index) => {
+      if (command.type !== "story_control") return [];
+      const matches = command.action === "switch_group" ? group && command.groupId === id : !group && command.controlId === id;
+      return matches ? [`${node.data.scene?.title ?? node.id} · 事件 ${index + 1}`] : [];
+    }));
+  }
+
+  function addStoryControl(event: MouseEvent<HTMLButtonElement>) {
+    const project = useProjectStore.getState();
+    const session = layoutSessionRef.current;
+    if (event.detail > 1 || project.projectId !== projectId || session.projectKey !== projectId
+      || (project.settings.runtimeUILayoutProfiles?.activeType ?? "agentvn") !== layoutType
+      || lastLayoutTypeRef.current !== layoutType) return;
+    const currentCatalog = session.draft.storyControls ?? newStoryControlCatalog();
+    if (currentCatalog.controls.length >= 256) return;
+    const nativeClick = event.nativeEvent;
+    const pointer = renpyStructuredPage && event.detail === 1 && nativeClick.isTrusted
+      && nativeClick instanceof PointerEvent && nativeClick.pointerId >= 0 && nativeClick.button === 0
+      ? { bounds: event.currentTarget.getBoundingClientRect(), pointerId: nativeClick.pointerId,
+        pointerType: nativeClick.pointerType }
+      : null;
+    const id = `story_${crypto.randomUUID()}`;
+    const name = `控件 ${currentCatalog.controls.length + 1}`;
+    selectDialogueMode("dialog");
+    selectScreen("player");
+    setRenpyPlayerRuntimePreview(false);
+    commit(updateScreenComponents({
+      ...session.draft,
+      storyControls: { ...currentCatalog, controls: [...currentCatalog.controls, { id, name, groupId: DEFAULT_STORY_GROUP }] },
+    }, "player", components => [...components, {
+      component_id: id, component_type: "story_control", label: name, zIndex: 32,
+      rect: { x: 6, y: 8, width: 24, height: 12 },
+      style: { padding: 12, backgroundColor: "transparent" },
+    }]));
+    selectComponent(id);
+    if (pointer) {
+      storyAddPointerGuard.current = {
+        ...pointer, projectId, session: layoutSessionRef.current, secondPress: false,
+      };
+    }
+  }
+
+  function updateStoryControl(control: StoryControlDefinition) {
+    commitUpdater(current => updateComponent({
+      ...current,
+      storyControls: { ...storyCatalog, controls: storyCatalog.controls.map(item => item.id === control.id ? control : item) },
+    }, "player", control.id, component => ({ ...component, label: control.name })));
+  }
+
   function setSelectedRect(rect: UILayoutRect) {
     if (!selected || selectedGeometryLocked || selectedQuickMenuGeometryFixed) return;
+    if (editStoryControl) rect = { ...rect, ...boundedStoryPosition(rect.x, rect.y),
+      width: Math.max(2, Math.min(120, rect.width)), height: Math.max(2, Math.min(120, rect.height)) };
     if (selectedIsCustomButtonContainer) {
       commitUpdater((current) => updateScreenComponents(
         current,
@@ -2021,9 +2209,9 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   }
 
   function startDrag(component: UILayoutComponent, event: ReactPointerEvent<HTMLButtonElement>) {
-    selectComponent(component.component_id, event.ctrlKey || event.metaKey);
+    if (!selectComponent(component.component_id, event.ctrlKey || event.metaKey)) return;
     if (isGeometryLocked(component, screen.components)) return;
-    const stage = stageRef.current;
+    const stage = event.currentTarget.closest(".story-control-editor-overlay") ?? stageRef.current;
     if (!stage) return;
     const rect = getRect(component);
     const startX = event.clientX;
@@ -2047,7 +2235,9 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
       if (!bounds.width || !bounds.height) return;
       const dx = ((moveEvent.clientX - startX) / bounds.width) * 100;
       const dy = ((moveEvent.clientY - startY) / bounds.height) * 100;
-      const desired = clampAnchorPosition(rect, rect.x + dx, rect.y + dy);
+      const clamp = (x: number, y: number) => component.component_type === "story_control"
+        ? boundedStoryPosition(x, y) : clampAnchorPosition(rect, x, y);
+      const desired = clamp(rect.x + dx, rect.y + dy);
       const snapped = snapLayoutRect({ ...rect, x: desired.x, y: desired.y }, {
         frame: { width: bounds.width, height: bounds.height },
         toggles: { grid: snapGrid, edges: snapEdges, center: snapCenter, safe: snapSafe },
@@ -2062,7 +2252,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
       });
       activeSnapRef.current = snapped.activeSnap;
       setSnapGuides(snapped.guides);
-      const target = clampAnchorPosition(rect, snapped.rect.x, snapped.rect.y);
+      const target = clamp(snapped.rect.x, snapped.rect.y);
       updateDraft((current) => updateScreenComponents(current, screenId, (components) => {
         if (isCustomButtonContainer(component)) {
           return translateCustomButtonContainer(components, target.x, target.y);
@@ -2080,7 +2270,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   function startResize(component: UILayoutComponent, event: ReactPointerEvent<HTMLSpanElement>) {
     event.stopPropagation();
     if (isGeometryLocked(component, screen.components) || isCustomButtonContainer(component)) return;
-    const stage = stageRef.current;
+    const stage = event.currentTarget.closest(".story-control-editor-overlay") ?? stageRef.current;
     if (!stage) return;
     const rect = getRect(component);
     const visual = visualRect(rect);
@@ -2102,8 +2292,9 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
       if (!bounds.width || !bounds.height) return;
       const pointerX = ((moveEvent.clientX - bounds.left) / bounds.width) * 100;
       const pointerY = ((moveEvent.clientY - bounds.top) / bounds.height) * 100;
-      const width = Math.max(2, Math.min(100 - visual.x, pointerX - visual.x));
-      const height = Math.max(2, Math.min(100 - visual.y, pointerY - visual.y));
+      const isStoryControl = component.component_type === "story_control";
+      const width = Math.max(2, Math.min(isStoryControl ? 120 : 100 - visual.x, pointerX - visual.x));
+      const height = Math.max(2, Math.min(isStoryControl ? 120 : 100 - visual.y, pointerY - visual.y));
       const desired = {
         ...rect,
         x: roundLayoutValue(visual.x + width * factor.x),
@@ -2128,7 +2319,8 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
       setSnapGuides(snapped.guides);
       updateDraft((current) => updateScreenComponents(current, screenId, (components) => {
         const next = components.map((item) => item.component_id === component.component_id
-          ? setRect(item, snapped.rect)
+          ? setRect(item, isStoryControl ? { ...snapped.rect, ...boundedStoryPosition(snapped.rect.x, snapped.rect.y),
+            width: Math.max(2, Math.min(120, snapped.rect.width)), height: Math.max(2, Math.min(120, snapped.rect.height)) } : snapped.rect)
           : item);
         return component.component_type === "main_menu_custom_button"
           ? fitCustomButtonContainer(next)
@@ -2229,7 +2421,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
   }
 
   async function saveLayout() {
-    if (layoutSaveState === "saving" || hasInvalidPresentation) return;
+    if (layoutSaveState === "saving" || hasInvalidPresentation || storyIssues.length) return;
     const saveStarted = beginRuntimeLayoutSave(layoutSessionRef.current);
     applySessionState(saveStarted.session);
     const runtimeUILayout = migrateLegacyUISkinLayout(cloneSkin(saveStarted.request.draft));
@@ -2343,11 +2535,50 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
     }
   }
 
+  const editMobileBodySize = mobileLayout && screenId === "player" && selected?.component_type === "dialog_text";
+  function setMobileBodySize(fontSize: number | undefined) {
+    if (fontSize === draft.mobileReading?.fontSize) return;
+    commitUpdater(current => ({ ...current, mobileReading: { ...current.mobileReading, fontSize } }));
+  }
+  const mobileBodySizeField = (inInspector: boolean) => {
+    const fontSize = draft.mobileReading?.fontSize;
+    const disabled = autoOptimizeMobileReading || (inInspector && selectedLocked);
+    return <label>手机版字号
+      <NumberInput data-help-key="layout.mobileReading.fontSize" aria-label="手机版字号" type="number" min={10} max={96} step={1}
+        emptyValue="" value={autoOptimizeMobileReading ? undefined : fontSize}
+        placeholder={autoOptimizeMobileReading ? "自动优化" : "继承"}
+        disabled={disabled}
+        onChange={event => {
+          const input = event.currentTarget;
+          if (input.value === "") setMobileBodySize(undefined);
+          else if (Number.isFinite(input.valueAsNumber)) {
+            setMobileBodySize(Math.max(10, Math.min(96, Math.round(input.valueAsNumber))));
+          }
+        }} />
+      {inInspector && <button data-help-key="layout.mobileReading.inheritSize" type="button" disabled={disabled || fontSize === undefined}
+        aria-label="手机版字号恢复继承" onClick={() => setMobileBodySize(undefined)}>恢复继承</button>}
+    </label>;
+  };
+
   return (
     <section
       ref={designerRef}
       className="runtime-layout-designer"
       onPointerDownCapture={cancelCodeReveal}
+      onClickCapture={(event) => {
+        const guard = storyAddPointerGuard.current;
+        if (!guard) return;
+        storyAddPointerGuard.current = null;
+        // Only swallow the browser's second click at the old add button.
+        const nativeClick = event.nativeEvent;
+        if (!guard.secondPress || event.detail !== 2 || !nativeClick.isTrusted
+          || !(nativeClick instanceof PointerEvent) || !matchesStoryAddPointer(nativeClick, guard)
+          || projectId !== guard.projectId || useProjectStore.getState().projectId !== projectId
+          || layoutSessionRef.current !== guard.session || layoutType !== "renpy"
+          || screenId !== "player" || confirmationEditorActive) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onWheelCapture={cancelCodeReveal}
       onKeyDownCapture={cancelCodeReveal}
       inert={typeSwitching}
@@ -2357,7 +2588,8 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
       data-active-dialogue-mode={screenId === "player" ? dialogueMode : undefined}
       data-renpy-editor={renpyStructuredPage ? screenId : undefined}
       aria-busy={typeSwitching}
-      data-advanced-tab-ready={renpyStructuredPage || modeEditorActive || (stageSize.width > 0 && stageSize.height > 0) ? "true" : "false"}
+      data-advanced-tab-ready={renpyStructuredPage || modeEditorActive
+        || (usesRuntimePlayerFrame ? runtimePlayerFrameReady : (stageSize.width > 0 && stageSize.height > 0)) ? "true" : "false"}
     >
       <header className="runtime-layout-header">
         <div>
@@ -2366,7 +2598,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
         <div className="row-actions">
           <RuntimeLayoutTypeControls key={projectId} activeType={layoutType} dirty={isDirty}
             disabled={layoutSaveState === "saving" || typeSwitching}
-            canSave={!hasBlankCustomButtonLabel && !hasInvalidCustomButtonAction && !hasInvalidPresentation}
+            canSave={!hasBlankCustomButtonLabel && !hasInvalidCustomButtonAction && !hasInvalidPresentation && !storyIssues.length}
             advancedEnabled={Boolean(draft.advancedPresentationEnabled)}
             onAdvancedChange={enabled => {
               cancelCodeReveal();
@@ -2376,7 +2608,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
             }}
             onSwitch={switchLayoutType} />
           <RichSelect<GameAspectRatio> value={viewportDesign.aspectRatio}
-            ariaLabel="画面比例" variant="compact"
+            ariaLabel="画面比例" variant="compact" className="runtime-layout-aspect-select" menuMinWidth={124}
             helpTitle="游戏画面比例" helpText="窗口和设备保留此比例，空余区域留边；控件位置相对于游戏画面。"
             disabled={layoutSaveState === "saving" || typeSwitching}
             options={GAME_ASPECT_RATIOS.map(value => ({ value, label: value }))}
@@ -2400,7 +2632,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
             data-help-key="layout.save"
             data-save-state={layoutSaveState}
             className={isDirty ? "is-primary" : ""}
-            disabled={hasBlankCustomButtonLabel || hasInvalidCustomButtonAction || hasInvalidPresentation || layoutSaveState === "saving" || typeSwitching}
+            disabled={hasBlankCustomButtonLabel || hasInvalidCustomButtonAction || hasInvalidPresentation || !!storyIssues.length || layoutSaveState === "saving" || typeSwitching}
             aria-busy={layoutSaveState === "saving"}
             title={
               hasBlankCustomButtonLabel
@@ -2454,7 +2686,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
           <summary>预设</summary>
           <div className="runtime-layout-menu-stack">
             <RichSelect value={preset} ariaLabel="布局预设" helpKey="layout.preset" variant="compact" options={Object.entries(presetLabels).map(([value, label]) => ({ value, label }))} onChange={(value) => setPreset(value as PresetId)} />
-            <RichSelect value={presetScope} ariaLabel="预设页面范围" helpKey="layout.preset" variant="compact" options={[{ value: "current", label: "当前页面" }, { value: "all", label: "全部页面" }]} onChange={(value) => setPresetScope(value as PresetScope)} />
+            <RichSelect value={presetScope} ariaLabel="预设页面范围" helpKey="layout.presetScope" variant="compact" options={[{ value: "current", label: "当前页面" }, { value: "all", label: "全部页面" }]} onChange={(value) => setPresetScope(value as PresetScope)} />
             <p className="runtime-layout-menu-note" role="note">{canApplyPreset
               ? "预设仅支持播放页几何；其他页面、主题及用户素材保持不变。"
               : `预设仅支持播放页；当前是${screenLabels[screenId]}，请切换到播放页或选择全部页面。`}</p>
@@ -2466,6 +2698,45 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
         </details>
       </div>}
 
+      <OperationResultDialog
+        open={dialogueNotice?.owner === dialogueOwner}
+        tone="warning"
+        title="编辑默认对话框"
+        icon={<Layers size={20} />}
+        message="这里修改的是默认样式。角色在事件工作台中设置了个性化对话框时，优先使用角色的样式。"
+        confirmLabel="继续编辑"
+        closeAriaLabel="取消编辑默认对话框"
+        secondaryAction={{ label: "取消", dismissOnClick: true, onClick: () => {} }}
+        testId="default-dialogue-notice"
+        inertBackground
+        suppressHoverHelp
+        returnFocusRef={dialogueNoticeSource}
+        onConfirm={() => {
+          if (dialogueNotice?.owner !== dialogueOwner) return;
+          seenDialogueNotice.current = dialogueOwner;
+          dialogueNotice.proceed();
+        }}
+        onDismiss={() => setDialogueNotice(undefined)}
+      />
+      <OperationResultDialog
+        open={mobileReadingConfirmation === mobileReadingOwner && mobileLayout && screenId === "player" && !confirmationEditorActive}
+        tone="warning"
+        surfaceTone="accent"
+        title="开启手机阅读自动优化？"
+        message="手机端的普通对白和行内旁白会优先按玩家选择的字号分页。放不下时，会扩展或移动正文区，必要时上移姓名栏，避开立绘、快捷栏和继续指示器。长文可能分成更多页，空间仍不足时会缩小字号。保存布局后生效。"
+        icon={<Layers size={20} />}
+        confirmLabel="开启自动优化"
+        closeAriaLabel="取消开启自动优化"
+        secondaryAction={{ label: "取消", dismissOnClick: true, onClick: () => {} }}
+        testId="mobile-reading-confirmation"
+        inertBackground
+        suppressHoverHelp
+        returnFocusRef={mobileReadingToggleRef}
+        onConfirm={() => commitUpdater(current => ({
+          ...current, mobileReading: { ...current.mobileReading, autoOptimize: true },
+        }))}
+        onDismiss={() => setMobileReadingConfirmation(undefined)}
+      />
       <OperationResultDialog
         open={restoreAllConfirmation?.projectId === projectId}
         tone="warning"
@@ -2512,6 +2783,8 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
           useProjectStore.getState().setAssetManifest(nextAssets);
         }}
         onConfirmation={() => setConfirmationPages(current => ({ ...current, [layoutType]: true }))}
+        onAddStoryControl={addStoryControl}
+        storyControlLimitMessage={storyControlLimitMessage}
         onOtherPages={() => selectScreen("player")} /> : modeEditorActive
           ? <DialogueModeLayoutEditor key={`${projectId}:${layoutType}:${dialogueMode}`} draft={draft} previewDraft={presentationPreview}
             onAssets={setAssetManifest} mode={dialogueMode}
@@ -2521,14 +2794,14 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
           : <div className="runtime-layout-grid">
         <GlassSelectionGroup as="aside" className="runtime-layout-sidebar" selectedKey={screenId}>
           <strong>页面</strong>
-          {screenId === "player" && <RichSelect ariaLabel="对白布局模式" value={dialogueMode}
+          {screenId === "player" && <RichSelect helpKey="layout.dialogue.mode" ariaLabel="对白布局模式" value={dialogueMode}
             options={[...DIALOGUE_LAYOUT_MODES]}
             onChange={value => selectDialogueMode(value as DialogueLayoutMode)} />}
           <div className="runtime-layout-screen-list">
             {screenOrder.filter(id => id !== "help" && (layoutType === "renpy" || id !== "game_menu"))
               .map((id) => <button type="button" key={id} className={id === screenId ? "is-active" : ""} data-glass-selected={id === screenId} data-help-key="layout.screen" onClick={() => selectScreen(id)}>{screenLabels[id]}</button>)}
           </div>
-          <button type="button" onClick={() => setConfirmationPages(current => ({ ...current, [layoutType]: true }))}>
+          <button data-help-key="layout.confirmation.open" type="button" onClick={() => setConfirmationPages(current => ({ ...current, [layoutType]: true }))}>
             确认提示
           </button>
           <div className="runtime-layout-component-heading">
@@ -2556,8 +2829,13 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                   <span>添加按钮</span>
                 </button>
               )}
+              {screenId === "player" && <button data-help-key="layout.storyControl.add" type="button" className="runtime-layout-add-component"
+                disabled={Boolean(storyControlLimitMessage)} onClick={addStoryControl}>
+                <Plus size={15} />添加自定义控件
+              </button>}
             </div>
           </div>
+          {screenId === "player" && storyControlLimitMessage && <small role="status">{storyControlLimitMessage}</small>}
           <div className="runtime-layout-component-list">
             {layoutComponents.map((component) => <label key={component.component_id} className={component.component_id === selected?.component_id ? "is-active" : ""} data-component-id={component.component_id} data-style-only={isStyleOnlyComponent(component) ? "true" : undefined}><input type="checkbox" disabled={isStyleOnlyComponent(component)} checked={selectedIds.includes(component.component_id)} data-help-key="layout.component" data-component-id={component.component_id} onChange={() => selectComponent(component.component_id, true)} /><button type="button" data-help-key="layout.component" data-component-id={component.component_id} onClick={(event) => selectComponent(component.component_id, event.ctrlKey || event.metaKey)}><span>{componentLabel(component)}</span><small>{isStyleOnlyComponent(component) ? "按钮样式" : `层级 ${component.zIndex ?? 0}`}</small></button></label>)}
           </div>
@@ -2566,17 +2844,44 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
         <div className="runtime-layout-center">
           {screenId === "player" && (
             <div className="runtime-quick-menu-preview-controls" data-testid="runtime-quick-menu-preview-controls">
-              <span>{layoutType === "renpy" ? "快捷栏预览" : "快捷菜单预览（固定位置与尺寸）"}</span>
-              <button type="button"
+              <div className="runtime-mobile-reading-controls" aria-label="手机布局">
+                <button type="button" data-help-key="layout.mobileReading.preview" aria-pressed={mobileLayout} onClick={() => {
+                  setRuntimePlayerFrameReady(false);
+                  setRenpyPreviewModes(current => ({ ...current, [layoutType]: mobileLayout ? "desktop" : "mobile" }));
+                }}>手机布局</button>
+                {mobileLayout && <>
+                  <label>
+                    <input data-help-key="layout.mobileReading.auto" ref={mobileReadingToggleRef} type="checkbox" checked={autoOptimizeMobileReading}
+                      onChange={event => {
+                        if (event.target.checked) {
+                          setMobileReadingConfirmation(mobileReadingOwner);
+                        } else {
+                          commitUpdater(current => ({
+                            ...current, mobileReading: { ...current.mobileReading, autoOptimize: false },
+                          }));
+                        }
+                      }} />
+                    自动优化
+                  </label>
+                  {!autoOptimizeMobileReading && !editMobileBodySize && mobileBodySizeField(false)}
+                </>}
+              </div>
+              <button data-help-key="layout.quickBar.openStyle" type="button" data-testid="bottom-bar-style"
+                aria-pressed={selectedIsFixedQuickMenu}
+                onClick={() => {
+                  const menu = layoutComponents.find(component => component.component_type === "quick_menu");
+                  if (menu) selectComponent(menu.component_id);
+                }}>底部栏样式</button>
+              <button data-help-key="layout.preview.runtime" type="button"
                 data-testid="renpy-player-runtime-preview-toggle"
                 aria-pressed={renpyPlayerRuntimePreview}
-                disabled={portraitPreview}
+                disabled={portraitPreview || (layoutType === "agentvn" && mobileLayout)}
                 onClick={() => setRenpyPlayerRuntimePreview((value) => !value)}>
                 {layoutType === "renpy" ? renpyPlayerRuntimePreview ? "返回控件编辑" : "体验实际交互"
                   : renpyPlayerRuntimePreview ? "返回布局画布" : "实际 Runtime 预览"}
               </button>
               <div className="runtime-quick-menu-preview-control-group" aria-label="预览状态" data-preview-quick-menu-state-controls>
-                <button data-help-key="editor.control"
+                <button
                   type="button"
                   className={!quickMenuPreviewExpanded ? "is-active" : ""}
                   aria-pressed={!quickMenuPreviewExpanded}
@@ -2585,7 +2890,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                 >
                   收缩
                 </button>
-                <button data-help-key="editor.control"
+                <button
                   type="button"
                   className={quickMenuPreviewExpanded ? "is-active" : ""}
                   aria-pressed={quickMenuPreviewExpanded}
@@ -2597,12 +2902,34 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
               </div>
             </div>
           )}
-          {screenId === "player" && (layoutType === "renpy" || renpyPlayerRuntimePreview || portraitPreview)
+          {usesRuntimePlayerFrame
             ? <RenpyRuntimePreview draft={presentationPreview} page="player"
+              onFrameReady={setRuntimePlayerFrameReady}
               portraitPreview={portraitPreview} interactive={!portraitPreview}
               choicePreview={!portraitPreview && (selected?.component_type === "choice_option" || selected?.component_type === "choice_list")}
               onSelectControl={layoutType === "renpy" && !renpyPlayerRuntimePreview ? id => selectComponent(id, false) : undefined}
-              mobile={(renpyPreviewModes.renpy ?? "desktop") === "mobile"} fitToStage />
+              mobile={mobileLayout} fitToStage
+              overlay={layoutType === "renpy" && !renpyPlayerRuntimePreview && !portraitPreview && storyCatalog.controls.length > 0
+                ? <div className="story-control-editor-overlay">
+                  {layoutComponents.filter(component => component.component_type === "story_control").map(component => {
+                    const control = storyCatalog.controls.find(item => item.id === component.component_id);
+                    const active = selectedIds.includes(component.component_id);
+                    const locked = isGeometryLocked(component, screen.components);
+                    return <button key={component.component_id} type="button"
+                      className={`runtime-layout-block${active ? " is-selected" : ""}${locked ? " is-locked" : ""}${component.visible === false ? " is-hidden" : ""}`}
+                      style={{ ...rectToStyle(getRect(component)), ...componentStyle(component, assetManifest),
+                        zIndex: active ? 60 : component.zIndex }}
+                      data-component-id={component.component_id} data-component-type="story_control"
+                      data-help-key="layout.component" onPointerDown={event => startDrag(component, event)}
+                      onClick={event => { if (event.detail === 0) selectComponent(component.component_id, event.ctrlKey || event.metaKey); }}>
+                      {active && control && <StoryControlCanvasSample control={control} assets={assetManifest} />}
+                      <Move size={14} /><span className="runtime-layout-block-label">{componentLabel(component)}</span>
+                      {locked && <Lock size={13} />}
+                      {component.visible === false && <EyeOff size={13} />}
+                      {active && !locked && <span className="runtime-layout-resize-handle" onPointerDown={event => startResize(component, event)} />}
+                    </button>;
+                  })}
+                </div> : undefined} />
             : <div className={`runtime-layout-stage-wrap${showGrid ? "" : " no-grid"}${showSafeArea ? "" : " no-safe"}${showNames ? "" : " no-names"}`}>
             <div className="runtime-layout-stage" ref={setStageNode} style={zoomStyle}>
               <RuntimeLayoutExpectedPreview
@@ -2671,6 +2998,8 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                       selectComponent(component.component_id, event.ctrlKey || event.metaKey);
                     }
                   }} onPointerDown={styleOnly || quickMenuComponent ? undefined : (event) => startDrag(component, event)}>
+                    {component.component_type === "story_control" && editStoryControl?.id === component.component_id
+                      && <StoryControlCanvasSample control={editStoryControl} assets={assetManifest} />}
                     {!styleOnly && !quickMenuComponent && <Move size={14} />} {!styleOnly && !quickMenuComponent && <span className="runtime-layout-block-label">{componentLabel(component)}</span>}{isGeometryLocked(component, screen.components) && !styleOnly && !quickMenuComponent && <Lock size={13} />}{component.visible === false && <EyeOff size={13} />}{!styleOnly && !quickMenuComponent && !isGeometryLocked(component, screen.components) && !isCustomButtonContainer(component) && selectedIds.includes(component.component_id) && <span className="runtime-layout-resize-handle" onPointerDown={(event) => startResize(component, event)} />}
                   </button>
                 );
@@ -2681,6 +3010,16 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
         </div>
 
         <aside className="runtime-layout-inspector">
+          {screenId === "player" && <StoryControlGroups catalog={storyCatalog} references={storyReferences}
+            onChange={storyControls => commitUpdater(current => ({ ...current, storyControls }))} />}
+          {storyIssues.length > 0 && <p className="field-note" role="alert">{storyIssues[0]}</p>}
+          {editStoryControl && <StoryControlLayoutFields key={editStoryControl.id} control={editStoryControl} catalog={storyCatalog}
+            references={storyReferences} onChange={updateStoryControl} onDelete={() => {
+              commitUpdater(current => updateScreenComponents({
+                ...current,
+                storyControls: { ...storyCatalog, controls: storyCatalog.controls.filter(item => item.id !== editStoryControl.id) },
+              }, "player", components => components.filter(component => component.component_id !== editStoryControl.id)));
+            }} />}
           {screenId === "player" && <DialogPortraitLayoutEditor key={portraitPreviewKey} draft={draft}
             onSamplePreview={show => setPortraitPreviewOwner(show ? portraitPreviewKey : undefined)}
             onChange={next => commitUpdater(() => next)} />}
@@ -2688,17 +3027,40 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
             page="player" onChange={(next) => commitUpdater(() => next)} /></details>}
           {selected ? <>
             <header><strong>{componentLabel(selected)}</strong><small>{selectedIsStyleOnly ? "重复控件样式" : "布局组件"}</small></header>
+            {editMobileBodySize && layoutType !== "renpy" && mobileBodySizeField(true)}
             {selectedIsFixedQuickMenu && layoutType === "renpy" && <details className="runtime-layout-fieldset" open
               data-testid="renpy-quick-placement">
               <summary>快捷栏位置</summary>
-              <RichSelect ariaLabel="快捷栏位置" value={selected.style?.quickMenuPlacement ?? "bottom"}
+              <RichSelect helpKey="layout.quickBar.placement" ariaLabel="快捷栏位置" value={selected.style?.quickMenuPlacement ?? "bottom"}
                 disabled={selectedLocked} options={[
                   { value: "bottom", label: "底部居中" }, { value: "custom", label: "自定义位置" },
                 ]} onChange={setQuickMenuPlacement} />
             </details>}
+            {selected.component_type === "quick_menu" && <details className="runtime-layout-fieldset">
+              <summary>按钮文案</summary>
+              {(layoutType === "renpy" ? RENPY_QUICK_MENU_LABELS : QUICK_MENU_BUTTON_DEFINITIONS.map(definition => ({
+                id: definition.component_id, label: definition.displayLabel,
+              }))).map(({ id, label }) => {
+                const component = screen.components.find(item => item.component_id === id);
+                const fallback = QUICK_MENU_BUTTON_DEFINITIONS.find(item => item.component_id === id)?.label;
+                return <label key={id}>{label}
+                  <input data-help-key="layout.quickBar.buttonText" aria-label={`${label}按钮文案`} value={component?.label === fallback ? "" : component?.label ?? ""}
+                    placeholder={label} maxLength={48} disabled={selectedLocked || component?.locked}
+                    onChange={event => {
+                      const value = event.currentTarget.value;
+                      commitUpdater(current => updateScreenComponents(current, "player", components => {
+                        const existing = components.find(item => item.component_id === id);
+                        if (existing) return components.map(item => item === existing
+                          ? { ...item, label: value.trim() ? value : fallback } : item);
+                        return value.trim() ? [...components, { component_id: id, component_type: "quick_button", label: value }] : components;
+                      }));
+                    }} />
+                </label>;
+              })}
+            </details>}
             <GalleryGridSettings component={selected} onChange={setSelectedStyle}
               draft={draft} onLayoutChange={next => commitUpdater(() => next)} />
-            {layoutType !== "renpy" && <QuickBarSurfaceSettings component={selected} onChange={setSelectedStyle} />}
+            {layoutType !== "renpy" && <QuickBarSurfaceSettings component={selected} onChange={setSelectedStyle} editBackgroundColor />}
             {["gallery_item", "gallery_pagination"].includes(selected.component_type) && layoutType !== "renpy"
               && <RenpyControlAppearanceEditor component={selected} assets={assetManifest}
                 advancedEnabled={draft.advancedPresentationEnabled} onStyle={setSelectedStyle}
@@ -2709,6 +3071,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                 onImport={(asset, patch) => { setAssetManifest([asset, ...assetManifest]); setSelectedStyle(patch); }} />}
             {layoutType === "renpy" && <RenpyControlAppearanceEditor key={`${screenId}:${selected.component_id}`}
               component={selected} assets={assetManifest} advancedEnabled={draft.advancedPresentationEnabled}
+              fontSizeField={editMobileBodySize ? mobileBodySizeField(true) : undefined}
               onStyle={setSelectedStyle}
               onFont={selected.component_type === "mask" ? undefined : fontAssetId => setSelectedStyle({ fontAssetId })}
               onStateStyle={(state, patch) => updateSelectedComponent(component => ({
@@ -2724,7 +3087,9 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
               <summary>位置与尺寸</summary>
               {(["x", "y", "width", "height"] as const).map((field) => {
                 const autoSizedField = selectedIsCustomButtonContainer && (field === "width" || field === "height");
-                return <label key={field}>{field}<div className="runtime-layout-input-pair"><RangeControl disabled={selectedGeometryLocked || autoSizedField || selectedQuickMenuGeometryFixed} ariaLabel={`${field} slider`} value={selectedRect[field]} min={field === "width" || field === "height" ? 2 : 0} max={100} step={1} helpKey="layout.rect" onChange={(value) => updateSelectedComponentRectField(field, value)} /><NumberInput aria-label={`控件${field}`} disabled={selectedGeometryLocked || autoSizedField || selectedQuickMenuGeometryFixed} type="number" value={selectedRect[field]} min={field === "width" || field === "height" ? 2 : 0} max={100} data-help-key="layout.rect" onChange={(event) => updateSelectedComponentRectField(field, Number(event.target.value))} /></div></label>;
+                const min = field === "width" || field === "height" ? 2 : editStoryControl ? -20 : 0;
+                const max = editStoryControl ? 120 : 100;
+                return <label key={field}>{field}<div className="runtime-layout-input-pair"><RangeControl disabled={selectedGeometryLocked || autoSizedField || selectedQuickMenuGeometryFixed} ariaLabel={`${field} slider`} value={selectedRect[field]} min={min} max={max} step={1} helpKey="layout.rect" onChange={(value) => updateSelectedComponentRectField(field, value)} /><NumberInput aria-label={`控件${field}`} disabled={selectedGeometryLocked || autoSizedField || selectedQuickMenuGeometryFixed} type="number" value={selectedRect[field]} min={min} max={max} data-help-key="layout.rect" onChange={(event) => updateSelectedComponentRectField(field, Number(event.target.value))} /></div></label>;
               })}
               {selectedIsCustomButtonContainer && (
                 <div className="runtime-layout-auto-size-note" role="note">
@@ -2748,10 +3113,11 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                   : "位置、尺寸、锚点和展开方向由游戏客户端统一管理；此处仅可编辑材质。"}</span>
               </div>
             )}
-            {!selected.required && !selectedIsCustomButton && !selectedIsCustomButtonContainer
+            {!editStoryControl && !selected.required && !selectedIsCustomButton && !selectedIsCustomButtonContainer
               && !selectedIsMask && !selectedIsStyleOnly && !selectedIsFixedQuickMenu && (
               <label className="runtime-layout-custom-toggle">
                 <input
+                  data-help-key="layout.component.visibility"
                   type="checkbox"
                   data-testid="runtime-layout-component-visible"
                   checked={selected.visible !== false}
@@ -2791,8 +3157,8 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                 <label>
                   背景颜色
                   <div className="runtime-layout-color-row">
-                    <input data-help-key="editor.control" disabled={selectedLocked} type="color" value={selected.style?.backgroundColor?.startsWith("#") ? selected.style.backgroundColor : "#0d121f"} onChange={(event) => setSelectedStyle({ backgroundColor: event.target.value })} />
-                    <input data-help-key="editor.control" disabled={selectedLocked} value={selected.style?.backgroundColor ?? ""} onChange={(event) => setSelectedStyle({ backgroundColor: event.target.value || undefined })} />
+                    <input disabled={selectedLocked} type="color" value={selected.style?.backgroundColor?.startsWith("#") ? selected.style.backgroundColor : "#0d121f"} onChange={(event) => setSelectedStyle({ backgroundColor: event.target.value })} />
+                    <input data-help-key="layout.mask.colorText" disabled={selectedLocked} value={selected.style?.backgroundColor ?? ""} onChange={(event) => setSelectedStyle({ backgroundColor: event.target.value || undefined })} />
                   </div>
                 </label>
                 {(selected.style?.maskMode ?? "blur") === "blur" && (
@@ -2800,7 +3166,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                     背景模糊
                     <div className="runtime-layout-input-pair">
                       <RangeControl disabled={selectedLocked} ariaLabel="背景模糊" min={0} max={48} step={1} value={Number(selected.style?.backdropBlur ?? 12)} helpKey="layout.mask.blur" onChange={(value) => setSelectedStyle({ backdropBlur: value })} />
-                      <NumberInput data-help-key="editor.control" disabled={selectedLocked} type="number" min={0} max={48} value={Number(selected.style?.backdropBlur ?? 12)} onChange={(event) => setSelectedStyle({ backdropBlur: Math.max(0, Math.min(48, Number(event.target.value))) })} />
+                      <NumberInput data-help-key="layout.mask.blur" disabled={selectedLocked} type="number" min={0} max={48} value={Number(selected.style?.backdropBlur ?? 12)} onChange={(event) => setSelectedStyle({ backdropBlur: Math.max(0, Math.min(48, Number(event.target.value))) })} />
                     </div>
                   </label>
                 )}
@@ -2808,7 +3174,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                   不透明度
                   <div className="runtime-layout-input-pair">
                     <RangeControl disabled={selectedLocked} ariaLabel="遮罩不透明度" min={0.1} max={1} step={0.05} value={Number(selected.style?.opacity ?? 1)} helpKey="layout.mask.opacity" onChange={(value) => setSelectedStyle({ opacity: value })} />
-                    <NumberInput data-help-key="editor.control" disabled={selectedLocked} type="number" min={0.1} max={1} step={0.05} value={Number(selected.style?.opacity ?? 1)} onChange={(event) => setSelectedStyle({ opacity: Math.max(0.1, Math.min(1, Number(event.target.value))) })} />
+                    <NumberInput data-help-key="layout.mask.opacity" disabled={selectedLocked} type="number" min={0.1} max={1} step={0.05} value={Number(selected.style?.opacity ?? 1)} onChange={(event) => setSelectedStyle({ opacity: Math.max(0.1, Math.min(1, Number(event.target.value))) })} />
                   </div>
                 </label>
                 {(selected.style?.maskMode ?? "blur") === "image" && (
@@ -2843,21 +3209,21 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                   圆角
                   <div className="runtime-layout-input-pair">
                     <RangeControl disabled={selectedLocked} ariaLabel="遮罩圆角" min={0} max={96} step={1} value={Number(selected.style?.borderRadius ?? 12)} helpKey="layout.mask.radius" onChange={(value) => setSelectedStyle({ borderRadius: value })} />
-                    <NumberInput data-help-key="editor.control" disabled={selectedLocked} type="number" min={0} max={96} value={Number(selected.style?.borderRadius ?? 12)} onChange={(event) => setSelectedStyle({ borderRadius: Math.max(0, Math.min(96, Number(event.target.value))) })} />
+                    <NumberInput data-help-key="layout.mask.radius" disabled={selectedLocked} type="number" min={0} max={96} value={Number(selected.style?.borderRadius ?? 12)} onChange={(event) => setSelectedStyle({ borderRadius: Math.max(0, Math.min(96, Number(event.target.value))) })} />
                   </div>
                 </label>
                 <label>
                   边框颜色
                   <div className="runtime-layout-color-row">
-                    <input data-help-key="editor.control" disabled={selectedLocked} type="color" value={selected.style?.borderColor?.startsWith("#") ? selected.style.borderColor : "#ffffff"} onChange={(event) => setSelectedStyle({ borderColor: event.target.value })} />
-                    <input data-help-key="editor.control" disabled={selectedLocked} value={selected.style?.borderColor ?? ""} onChange={(event) => setSelectedStyle({ borderColor: event.target.value || undefined })} />
+                    <input disabled={selectedLocked} type="color" value={selected.style?.borderColor?.startsWith("#") ? selected.style.borderColor : "#ffffff"} onChange={(event) => setSelectedStyle({ borderColor: event.target.value })} />
+                    <input data-help-key="layout.mask.borderColorText" disabled={selectedLocked} value={selected.style?.borderColor ?? ""} onChange={(event) => setSelectedStyle({ borderColor: event.target.value || undefined })} />
                   </div>
                 </label>
                 <label>
                   边框宽度
                   <div className="runtime-layout-input-pair">
                     <RangeControl disabled={selectedLocked} ariaLabel="遮罩边框宽度" min={0} max={8} step={1} value={Number(selected.style?.borderWidth ?? 1)} helpKey="layout.mask.borderWidth" onChange={(value) => setSelectedStyle({ borderWidth: value })} />
-                    <NumberInput data-help-key="editor.control" disabled={selectedLocked} type="number" min={0} max={8} value={Number(selected.style?.borderWidth ?? 1)} onChange={(event) => setSelectedStyle({ borderWidth: Math.max(0, Math.min(8, Number(event.target.value))) })} />
+                    <NumberInput data-help-key="layout.mask.borderWidth" disabled={selectedLocked} type="number" min={0} max={8} value={Number(selected.style?.borderWidth ?? 1)} onChange={(event) => setSelectedStyle({ borderWidth: Math.max(0, Math.min(8, Number(event.target.value))) })} />
                   </div>
                 </label>
                 <label>
@@ -2872,7 +3238,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                   />
                 </label>
                 <label className="runtime-layout-custom-toggle">
-                  <input data-help-key="editor.control" type="checkbox" disabled={selectedLocked} checked={selected.visible !== false} onChange={(event) => updateSelectedComponent((component) => ({ ...component, visible: event.target.checked }))} />
+                  <input type="checkbox" disabled={selectedLocked} checked={selected.visible !== false} onChange={(event) => updateSelectedComponent((component) => ({ ...component, visible: event.target.checked }))} />
                   <span><strong>显示遮罩</strong><small>关闭后只在设计器中保留，不会出现在客户端。</small></span>
                 </label>
                 <div className="runtime-layout-danger-zone">
@@ -3073,6 +3439,7 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                     {renpyPlayerStyleIsDefault ? "继承 Ren'Py 默认样式" : "自定义覆盖"}
                   </strong></span>
                   <button
+                    data-help-key="layout.renpy.restoreBuiltInStyle"
                     type="button"
                     aria-label="恢复内置默认样式"
                     disabled={selectedLocked || renpyPlayerStyleIsDefault}
@@ -3083,25 +3450,41 @@ export function RuntimeLayoutDesigner({ sessionRef }: { sessionRef?: MutableRefO
                 </div>
               )}
               {isBuiltinTitleButton(selected) && <p className="inline-note">标题按钮默认纯文字，优先于项目设置与主题。此处明确设置的外观保存后优先；移动或缩放按钮不会启用旧样式。</p>}
-              {(["backgroundColor", "color", "borderColor"] as const).map((field) => <label key={field}>{field}<div className="runtime-layout-color-row"><input disabled={selectedLocked} type="color" value={(selected.style?.[field] as string | undefined) ?? "#0d121f"} data-help-key="layout.color" onChange={(event) => setSelectedStyle({ [field]: event.target.value })} /><input disabled={selectedLocked} value={(selected.style?.[field] as string | undefined) ?? ""} data-help-key="layout.color" onChange={(event) => setSelectedStyle({ [field]: event.target.value || undefined })} /></div></label>)}
+              {(["backgroundColor", "color", "borderColor"] as const)
+                .filter(field => !selectedIsFixedQuickMenu || field !== "backgroundColor")
+                .map(field => {
+                  const label = { backgroundColor: "背景颜色", color: "文字颜色", borderColor: "边框颜色" }[field];
+                  return <label key={field}>{label}
+                    <div className="runtime-layout-color-row">
+                      <input aria-label={`${label}取色器`} disabled={selectedLocked} type="color"
+                        value={selected.style?.[field] ?? "#0d121f"} data-help-key="layout.color"
+                        onChange={event => setSelectedStyle({ [field]: event.target.value })} />
+                      <input aria-label={`${label}值`} disabled={selectedLocked} value={selected.style?.[field] ?? ""}
+                        data-help-key="layout.color" onChange={event => setSelectedStyle({ [field]: event.target.value || undefined })} />
+                    </div>
+                  </label>;
+                })}
               {supportsUILayoutOpacityLayers(selected.component_type) && ([
                 ["backgroundOpacity", "页面背景不透明度"], ["contentOpacity", "页面内容不透明度"],
               ] as const).map(([field, label]) => <label key={field}>{label}
                 <div className="runtime-layout-input-pair">
-                  <RangeControl disabled={selectedLocked} ariaLabel={`${label}滑块`} min={0} max={1} step={0.05}
+                  <RangeControl helpKey="layout.control.opacity" disabled={selectedLocked} ariaLabel={`${label}滑块`} min={0} max={1} step={0.05}
                     value={selected.style?.[field] ?? (field === "backgroundOpacity"
                       ? resolveUILayoutBackgroundOpacity(selected.component_type, selected.style) : selected.style?.opacity ?? 1)}
                     onChange={value => setSelectedStyle({ [field]: value })} />
-                  <NumberInput disabled={selectedLocked} type="number" aria-label={label} min={0} max={1} step={0.05}
+                  <NumberInput data-help-key="layout.control.opacity" disabled={selectedLocked} type="number" aria-label={label} min={0} max={1} step={0.05}
                     value={selected.style?.[field] ?? (field === "backgroundOpacity"
                       ? resolveUILayoutBackgroundOpacity(selected.component_type, selected.style) : selected.style?.opacity ?? 1)}
                     onChange={event => { const value = event.currentTarget.valueAsNumber;
                       if (Number.isFinite(value)) setSelectedStyle({ [field]: Math.max(0, Math.min(1, value)) }); }} />
                 </div>
-                <button type="button" disabled={selectedLocked || selected.style?.[field] === undefined}
+                <button data-help-key="layout.restoreProperty" type="button" disabled={selectedLocked || selected.style?.[field] === undefined}
                   aria-label={`${label}恢复继承`} onClick={() => setSelectedStyle({ [field]: undefined })}>恢复继承</button>
               </label>)}
-              {(selectedIsStyleOnly ? ["borderWidth", "borderRadius", "opacity"] as const : ["borderWidth", "borderRadius", "opacity", "padding", "gap", "backdropBlur", "fontSize"] as const).filter(field => field !== "opacity" || !supportsUILayoutOpacityLayers(selected.component_type)).map((field, index) => <label key={field}>{field}<div className="runtime-layout-input-pair"><RangeControl disabled={selectedLocked} ariaLabel={`${field} slider`} min={field === "opacity" ? 0.1 : 0} max={field === "fontSize" ? 40 : 48} step={field === "opacity" ? 0.05 : 1} value={Number(selected.style?.[field] ?? (field === "opacity" ? 1 : 0))} helpKey="layout.styleNumber" onChange={(value) => setSelectedStyle({ [field]: value })} /><NumberInput disabled={selectedLocked} type="number" data-help-key="layout.styleNumber" min={0} max={100} step={field === "opacity" ? 0.05 : 1} value={Number(selected.style?.[field] ?? (field === "opacity" ? 1 : 0))} onChange={(event) => setSelectedStyle({ [field]: Number(event.target.value) })} /></div>{index === -1 ? null : null}</label>)}
+              {(selectedIsStyleOnly ? ["borderWidth", "borderRadius", "opacity"] as const : ["borderWidth", "borderRadius", "opacity", "padding", "gap", "backdropBlur", "fontSize"] as const)
+                .filter(field => (field !== "fontSize" || !editMobileBodySize)
+                  && (field !== "opacity" || !supportsUILayoutOpacityLayers(selected.component_type)))
+                .map(field => <label key={field}>{field}<div className="runtime-layout-input-pair"><RangeControl disabled={selectedLocked} ariaLabel={`${field} slider`} min={field === "opacity" ? 0.1 : 0} max={field === "fontSize" ? 40 : 48} step={field === "opacity" ? 0.05 : 1} value={Number(selected.style?.[field] ?? (field === "opacity" ? 1 : 0))} helpKey="layout.styleNumber" onChange={(value) => setSelectedStyle({ [field]: value })} /><NumberInput disabled={selectedLocked} type="number" data-help-key="layout.styleNumber" min={0} max={100} step={field === "opacity" ? 0.05 : 1} value={Number(selected.style?.[field] ?? (field === "opacity" ? 1 : 0))} onChange={(event) => setSelectedStyle({ [field]: Number(event.target.value) })} /></div></label>)}
               {!selectedIsStyleOnly && <label>阴影<RichSelect disabled={selectedLocked} ariaLabel="阴影样式" value={selected.style?.shadow ?? ""} helpKey="layout.shadow" options={[{ value: "", label: "默认" }, { value: "none", label: "无" }, { value: "soft", label: "柔和" }, { value: "strong", label: "强" }]} onChange={(shadow) => setSelectedStyle({ shadow: shadow ? shadow as UILayoutComponentStyle["shadow"] : undefined })} /></label>}
             </LazyRuntimeLayoutFieldset>}
             {!selectedIsCustomButtonContainer && !selectedIsStyleOnly && <LazyRuntimeLayoutFieldset key={`text-${selected.component_id}`} summary="文本">

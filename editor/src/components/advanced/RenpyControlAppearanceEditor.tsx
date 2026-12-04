@@ -1,5 +1,5 @@
 import { NumberInput } from "../common/NumberInput";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { UILayoutComponent, UILayoutComponentStyle } from "../../../../shared/cartridge/uiSkin";
 import type { AssetRef } from "../../types/assets";
 import { createImportedUIImageAsset, readFileAsDataUrl, validateImportedUIImageFile } from "../../utils/projectAssets";
@@ -10,10 +10,11 @@ import { RenpySettingHelp } from "./RenpySettingHelp";
 import { QuickBarSurfaceSettings } from "./QuickBarSurfaceSettings";
 
 /** The ordinary editor changes one authored component, never a shared button role. */
-export function RenpyControlAppearanceEditor({ component, assets, advancedEnabled = false, onStyle, onFont, onStateStyle, onImport }: {
+export function RenpyControlAppearanceEditor({ component, assets, advancedEnabled = false, fontSizeField, onStyle, onFont, onStateStyle, onImport }: {
   component: UILayoutComponent;
   assets: AssetRef[];
   advancedEnabled?: boolean;
+  fontSizeField?: ReactNode;
   onStyle: (patch: Partial<UILayoutComponentStyle>) => void;
   onFont?: (fontAssetId: string | undefined) => void;
   onStateStyle?: (state: "hover" | "selected" | "disabled", patch: Partial<UILayoutComponentStyle>) => void;
@@ -55,7 +56,7 @@ export function RenpyControlAppearanceEditor({ component, assets, advancedEnable
     <h4>当前控件 · 外观</h4>
     <QuickBarSurfaceSettings component={component} onChange={onStyle} />
     {onFont && <label className="renpy-context-field">控件字体
-      <RichSelect ariaLabel="当前控件字体" value={fontId} disabled={component.locked || busy}
+      <RichSelect helpKey="layout.fontAsset" ariaLabel="当前控件字体" value={fontId} disabled={component.locked || busy}
         options={[{ value: "", label: "继承全局字体" },
           ...(missingFont ? [{ value: fontId, label: `字体已缺失：${fontId}` }] : []),
           ...fonts.map(asset => ({ value: asset.asset_id, label: asset.metadata.display_name || asset.metadata.filename || asset.asset_id }))]}
@@ -66,12 +67,12 @@ export function RenpyControlAppearanceEditor({ component, assets, advancedEnable
       <p>按钮可分别设置普通、悬停、选中和禁用外观；批量修改请展开“按钮角色与状态”。</p>
     </RenpySettingHelp>
     {onStateStyle && <label>编辑状态
-      <RichSelect ariaLabel="当前控件状态" value={state} disabled={busy}
+      <RichSelect helpKey="layout.renpy.controlState" ariaLabel="当前控件状态" value={state} disabled={busy}
         options={[{ value: "normal", label: "普通" }, { value: "hover", label: "悬停 / 焦点" },
           { value: "selected", label: "选中" }, { value: "disabled", label: "禁用" }]}
         onChange={setState} />
     </label>}
-    <RichSelect ariaLabel="当前控件背景图" disabled={component.locked || busy}
+    <RichSelect helpKey="layout.backgroundImage" ariaLabel="当前控件背景图" disabled={component.locked || busy}
       value={assetIdFromUILayoutReference(style?.backgroundImage) ?? ""}
       options={[{ value: "", label: "不单独设置图片" }, ...imageAssets.map(asset => ({
         value: asset.asset_id, label: asset.metadata.display_name || asset.metadata.filename || asset.asset_id,
@@ -80,17 +81,17 @@ export function RenpyControlAppearanceEditor({ component, assets, advancedEnable
     {current.source && <img className="renpy-control-background-preview" src={current.source} alt="当前控件背景预览" />}
     {current.missing && <p role="alert">引用的图片已不在素材库，请重新选择。</p>}
     <div className="row-actions">
-      <button type="button" disabled={component.locked || busy || state !== "normal"} onClick={() => fileRef.current?.click()}>
+      <button data-help-key="layout.renpy.importControlImage" type="button" disabled={component.locked || busy || state !== "normal"} onClick={() => fileRef.current?.click()}>
         {busy ? "正在导入…" : "导入图片"}
       </button>
-      <button type="button" aria-label="清除当前控件背景图"
+      <button data-help-key="layout.renpy.clearControlImage" type="button" aria-label="清除当前控件背景图"
         disabled={component.locked || busy || !style?.backgroundImage}
         onClick={() => change({ backgroundImage: undefined })}>清除图片</button>
     </div>
     <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
       hidden onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void importImage(file); }} />
     <label className="renpy-context-field">图片如何显示
-      <RichSelect ariaLabel="背景图适配" value={style?.backgroundFit ?? "cover"}
+      <RichSelect helpKey="layout.imageFit" ariaLabel="背景图适配" value={style?.backgroundFit ?? "cover"}
         disabled={component.locked || busy}
         options={[{ value: "cover", label: "铺满并裁切" }, { value: "contain", label: "完整显示" },
           { value: "stretch", label: "拉伸铺满" }]}
@@ -108,13 +109,14 @@ export function RenpyControlAppearanceEditor({ component, assets, advancedEnable
           value={/^#[0-9a-f]{6}$/i.test(code[key] ?? style?.[key] ?? "") ? (code[key] ?? style[key])! : key === "color" ? "#ffffff" : "#1c1c1c"}
           onChange={event => change({ [key]: event.currentTarget.value })} />
           {code[key] !== undefined && <small data-code-property={key}>代码覆盖：{code[key]}（在下方代码区修改）</small>}
-          <button type="button" disabled={component.locked || code[key] !== undefined || (state === "normal" ? !component.style?.[key] : !component.stateStyles?.[state]?.[key])}
+          <button data-help-key="layout.restoreProperty" type="button" disabled={component.locked || code[key] !== undefined || (state === "normal" ? !component.style?.[key] : !component.stateStyles?.[state]?.[key])}
             onClick={() => change({ [key]: undefined })}>恢复继承</button>
         </label>)}
     </div>
     <div className="renpy-region-fields">
       {([["fontSize", "文字大小", 8, 96], ["padding", "内容留白", 0, 96], ["gap", "元素间距", 0, 96],
         ["borderWidth", "边框粗细", 0, 24], ["borderRadius", "圆角大小", 0, 64]] as const).map(([key, label, min, max]) => {
+        if (key === "fontSize" && fontSizeField) return <Fragment key={key}>{fontSizeField}</Fragment>;
         const codeValue = code[key];
         const numeric = codeValue && /^\d+(?:\.\d+)?(?:px)?$/.test(codeValue) ? parseFloat(codeValue) : undefined;
         return <label key={key}>{label}
@@ -127,7 +129,7 @@ export function RenpyControlAppearanceEditor({ component, assets, advancedEnable
           <small className={codeValue ? undefined : "renpy-field-hint"} data-code-property={codeValue ? key : undefined}>{codeValue ? `代码覆盖：${codeValue}（在下方修改）`
             : state !== "normal" ? "尺寸沿用普通状态，避免按钮跳动"
             : style[key] !== undefined ? "恢复继承可移除此项覆盖。" : "留空使用页面或共享样式。"}</small>
-          <button type="button" disabled={component.locked || Boolean(codeValue) || state !== "normal" || style[key] === undefined}
+          <button data-help-key="layout.restoreProperty" type="button" disabled={component.locked || Boolean(codeValue) || state !== "normal" || style[key] === undefined}
             onClick={() => change({ [key]: undefined })}>恢复继承</button>
         </label>;
       })}

@@ -318,7 +318,7 @@ export function AssistantCreationWorkbenchStudio({
             {visibleComponents.map((component) => (
               <li key={component.id}>
                 <label>
-                  <input type="checkbox" aria-label={`授权组件 ${component.name}`}
+                  <input data-help-key="assistant.creation.authorizeComponent" type="checkbox" aria-label={`授权组件 ${component.name}`}
                     checked={authorizedComponentIds.includes(component.id)} disabled={busy}
                     onChange={(event) => onToggleAuthorizedComponent(component.id, event.currentTarget.checked)} />
                   <span><strong>{component.name}</strong>
@@ -343,7 +343,7 @@ export function AssistantCreationWorkbenchStudio({
           <>
             <label className="assistant-creation-element-page">
               <span>选择页面</span>
-              <select aria-label="选择控件页面" value={elementTargetScreenId}
+              <select data-help-key="assistant.creation.authorizePage" aria-label="选择控件页面" value={elementTargetScreenId}
                 disabled={busy}
                 onChange={event => {
                   setElementTargetScreenId(event.currentTarget.value as UILayoutScreenId);
@@ -366,7 +366,7 @@ export function AssistantCreationWorkbenchStudio({
                   return (
                     <li key={component.component_id}>
                       <label>
-                        <input type="checkbox" aria-label={`授权修改 ${label}`}
+                        <input data-help-key="assistant.creation.authorizeControl" type="checkbox" aria-label={`授权修改 ${label}`}
                           checked={checked} disabled={busy || (!checked && authorizedElementIds.length >= 8)}
                           onChange={event => {
                             const checkedNow = event.currentTarget.checked;
@@ -419,7 +419,7 @@ export function AssistantCreationWorkbenchStudio({
               return (
                 <li key={item.id} data-included={item.included} data-applied={Boolean(item.appliedAt)}>
                   <label>
-                    <input type="checkbox" aria-label={`审核修改 ${item.target.label ?? item.target.componentType}`}
+                    <input data-help-key="assistant.creation.includeEdit" type="checkbox" aria-label={`审核修改 ${item.target.label ?? item.target.componentType}`}
                       checked={item.included} disabled={busy || Boolean(item.appliedAt)}
                       onChange={event => updateElementEditItem(item.id, event.currentTarget.checked)} />
                     <span><strong>{item.target.label || item.target.componentType}</strong>
@@ -443,12 +443,12 @@ export function AssistantCreationWorkbenchStudio({
           </ol>
           <div className="assistant-creation-element-edit-actions">
             <span role="status">{elementEditStatus || `${includedElementEdits.length} 项待应用`}</span>
-            <button type="button" disabled={!includedElementEdits.length}
+            <button data-help-key="assistant.creation.livePreview" type="button" disabled={!includedElementEdits.length}
               aria-expanded={elementEditPreviewOpen}
               onClick={() => setElementEditPreviewOpen(open => !open)}>
               {elementEditPreviewOpen ? "收起页面预览" : "预览修改后的 Runtime 页面"}
             </button>
-            <button type="button" data-testid="assistant-creation-merge-element-edits"
+            <button data-help-key="assistant.creation.applyEdits" type="button" data-testid="assistant-creation-merge-element-edits"
               disabled={busy || !includedElementEdits.length || !onMergeElementEdits
                 || elementEditItems.some(item => item.included && item.appliedAt !== undefined)}
               onClick={() => {
@@ -500,17 +500,17 @@ export function AssistantCreationWorkbenchStudio({
               return <li key={item.id} data-included={item.included}>
                 <div className="assistant-creation-review-item-heading">
                   <label>
-                    <input type="checkbox" aria-label={`应用候选 ${item.draft.name}`}
+                    <input data-help-key="assistant.creation.includeDraft" type="checkbox" aria-label={`应用候选 ${item.draft.name}`}
                       checked={item.included} disabled={busy || Boolean(item.draft.projectMerge)}
                       onChange={event => updateReviewItem(item.id, { included: event.currentTarget.checked })} />
                     <span>{index + 1}. {item.draft.name}</span>
                   </label>
-                  <button type="button" aria-pressed={reviewItem?.id === item.id}
+                  <button data-help-key="assistant.creation.previewCandidate" type="button" aria-pressed={reviewItem?.id === item.id}
                     onClick={() => setSelectedReviewItemId(item.id)}>预览</button>
                 </div>
                 <div className="assistant-creation-review-item-fields">
                   <label><span>目标页面</span>
-                    <select aria-label={`${item.draft.name} 目标页面`} value={item.screenId}
+                    <select data-help-key="assistant.creation.targetPage" aria-label={`${item.draft.name} 目标页面`} value={item.screenId}
                       disabled={busy || Boolean(item.draft.projectMerge)}
                       onChange={event => updateReviewItem(item.id, {
                         screenId: event.currentTarget.value as UILayoutScreenId,
@@ -539,7 +539,7 @@ export function AssistantCreationWorkbenchStudio({
           </ol>
           <div className="assistant-creation-review-batch-actions">
             <span role="status">{batchStatus || `${reviewItems!.filter(item => item.included).length} 项已选中`}</span>
-            <button type="button" data-testid="assistant-creation-merge-batch"
+            <button data-help-key="assistant.creation.applyBatch" type="button" data-testid="assistant-creation-merge-batch"
               disabled={busy || !reviewItems!.some(item => item.included) || !onMergeBatch
                 || placementConflicts.length > 0
                 || reviewItems!.some(item => item.included && !item.draft.projectBaseline)
@@ -571,7 +571,7 @@ export function AssistantCreationWorkbenchStudio({
           <div className="assistant-creation-batch-runtime" data-testid="assistant-creation-batch-runtime">
             <header>
               <strong>整批 Runtime 预览</strong>
-              <button type="button" disabled={!reviewItems!.some(item => item.included)}
+              <button data-help-key="assistant.creation.livePreview" type="button" disabled={!reviewItems!.some(item => item.included)}
                 aria-expanded={batchRuntimePreviewOpen}
                 onClick={() => setBatchRuntimePreviewOpen(open => !open)}>
                 {batchRuntimePreviewOpen ? "收起 Runtime 预览" : "预览所选候选组合"}
@@ -636,7 +636,7 @@ export function AssistantCreationWorkbenchStudio({
             <p>按钮使用受限的 <code>data-action</code> 绑定 AgentVN 操作；保存后从“客户端布局 → 个人组件”添加到目标页面。</p>
             <pre><code>{`<button type="button" class="button"\n  data-action="open_help">打开帮助</button>`}</code></pre>
           </section>
-          <button type="button" className="assistant-creation-use-example"
+          <button data-help-key="assistant.creation.useExample" type="button" className="assistant-creation-use-example"
             onClick={() => onChoosePrompt(selectedExample.prompt)}>
             <Sparkles size={14} />用“{selectedExample.title}”填入构建需求
           </button>

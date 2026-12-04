@@ -4,6 +4,12 @@ body * {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Suppress the WebView's double-tap zoom without consuming taps or pinch. */
+html {
+  touch-action: manipulation;
 }
 
 input,
@@ -12,7 +18,10 @@ select,
 [contenteditable]:not([contenteditable="false"]),
 [contenteditable]:not([contenteditable="false"]) *,
 [role="textbox"],
-[role="textbox"] * {
+[role="textbox"] *,
+[data-selectable-text],
+[data-selectable-text] * {
   user-select: text;
   -webkit-user-select: text;
+  -webkit-touch-callout: default;
 }

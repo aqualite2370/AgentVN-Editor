@@ -1,7 +1,9 @@
 import { LocateFixed, Maximize2, Minus, PanelLeft, PanelRight, Sparkles, X } from "lucide-react";
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { AssistantCreationDraft } from "../../assistant/creationAgent";
+import { assistantName } from "../../assistant/branding";
+import { requestAdvancedTools } from "../advanced/advancedToolsBridge";
 import "./assistant-creation-workbench.css";
 
 const AssistantChatPanel = lazy(() =>
@@ -76,6 +78,7 @@ type Gesture = {
 export function AssistantCreationWorkbenchWindow({
   onClose, openRequestId = 0, recoveryConversationId, returnFocusTarget, fallbackFocusTarget,
 }: AssistantCreationWorkbenchWindowProps) {
+  const titleId = useId();
   const [geometry, setGeometry] = useState<WorkbenchGeometry>(initialGeometry);
   const [creationDraft, setCreationDraft] = useState<AssistantCreationDraft>();
   const [minimized, setMinimized] = useState(false);
@@ -249,7 +252,7 @@ export function AssistantCreationWorkbenchWindow({
       className={`assistant-creation-workbench-window${minimized ? " is-minimized" : ""}${closing ? " is-closing" : ""}`}
       style={windowStyle}
       role="region"
-      aria-label="独立创造工作台"
+      aria-labelledby={titleId}
       data-testid="assistant-creation-workbench-window"
       data-minimized={minimized}
       data-closing={closing}
@@ -266,8 +269,7 @@ export function AssistantCreationWorkbenchWindow({
       >
         <div className="assistant-creation-workbench-title">
           <Sparkles size={15} aria-hidden="true" />
-          <strong>创造工作台</strong>
-          <span>构建组件 · 同窗预览 · 审核后保存</span>
+          <strong id={titleId}>{assistantName} · 创造工作台</strong>
         </div>
         <nav aria-label="工作台窗口操作">
           <button type="button" aria-label="停靠左侧" title="停靠左侧" onClick={() => dock("left")}><PanelLeft size={15} /></button>
@@ -288,6 +290,10 @@ export function AssistantCreationWorkbenchWindow({
             creationWorkbenchLayout
             creationDraftOverride={creationDraft}
             onCreationDraftChange={onCreationDraftChange}
+            onOpenStoryLayout={id => {
+              closeWindow();
+              requestAdvancedTools({ tab: "layout", workspaceNavigation: true, storyControlId: id });
+            }}
           />
         </Suspense>
       </div>

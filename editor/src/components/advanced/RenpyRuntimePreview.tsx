@@ -21,6 +21,8 @@ import type { DialogueLayoutMode } from "../../../../shared/cartridge/dialogueMo
 import { resolveGameViewport } from "../../../../shared/cartridge/gameViewport";
 
 const previewUrl = new URL("./gamecli-preview/?preview=1&embedded=1", window.location.href);
+const handheldPreviewUrl = new URL(previewUrl);
+handheldPreviewUrl.searchParams.set("handheldPreview", "1");
 const samplePortraitSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="280" viewBox="0 0 200 280"><rect width="200" height="280" rx="12" fill="#25474c"/><circle cx="100" cy="98" r="43" fill="#e6ca9d"/><path d="M26 246v-24a74 74 0 0 1 148 0v24z" fill="#e6ca9d"/></svg>';
 const sampleBackgroundSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#303842"/></svg>';
 
@@ -34,7 +36,7 @@ function sampleImage(assetId: string, type: "portrait" | "background", svg: stri
 
 /** A separate Runtime instance; never reuses or remounts the node preview. */
 export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage, onSelectControl, interactive = true, fitToStage = false,
-  dialogueMode, confirmationPreview = false, choicePreview = false, portraitPreview = false, overlay }: {
+  dialogueMode, confirmationPreview = false, choicePreview = false, portraitPreview = false, overlay, onFrameReady }: {
   draft: UISkinLayout;
   page: UILayoutScreenId;
   mobile: boolean;
@@ -44,10 +46,11 @@ export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage
   interactive?: boolean;
   fitToStage?: boolean;
   dialogueMode?: Exclude<DialogueLayoutMode, "dialog">;
-  confirmationPreview?: boolean;
+  confirmationPreview?: boolean | import("../../../../shared/cartridge/confirmationLayout").ConfirmationPreviewKind;
   choicePreview?: boolean;
   portraitPreview?: boolean;
   overlay?: ReactNode;
+  onFrameReady?: (ready: boolean) => void;
 }) {
   const project = useProjectStore();
   const nodes = useEditorStore((state) => state.nodes);
@@ -121,6 +124,7 @@ export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage
         setStatus("实际 Runtime 页面 · 预览存档与玩家设置独立于游戏及节点预览");
         if (confirmationPreview) frameRef.current?.contentWindow?.postMessage({
           type: "agentvn.runtime.confirmation-preview", sessionId: session, revision,
+          kind: typeof confirmationPreview === "string" ? confirmationPreview : "exit",
         }, previewUrl.origin);
       } else if (message.type === "agentvn.live-preview.screen-change" && ready) {
         runtimeScreenRef.current = message.screen;
@@ -242,7 +246,12 @@ export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage
     const select = (event: MouseEvent | KeyboardEvent) => {
       if (event.type === "keydown" && (event as KeyboardEvent).key !== "Enter" && (event as KeyboardEvent).key !== " ") return;
       const origin = event.target as Element | null;
-      const target = typeof origin?.closest === "function" ? origin.closest<HTMLElement>("[data-ui-component-id]") : null;
+      if (typeof origin?.closest !== "function") return;
+      // Confirmation actions belong to the live Runtime. The editable panel,
+      // title and body remain selectable without intercepting their buttons.
+      const modalAction = origin.closest("button");
+      if (modalAction?.closest("[data-runtime-modal='true']")) return;
+      const target = origin.closest<HTMLElement>("[data-ui-component-id]");
       const id = target?.dataset.uiComponentId;
       if (!id) return;
       selectionRef.current?.(id);
@@ -257,19 +266,20 @@ export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage
   }, [loaded, Boolean(onSelectControl)]);
 
   const iframe = <iframe ref={frameRef}
-        title={draft.layout_type === "renpy" ? "Ren'Py（进阶）实际页面预览" : "AgentVN 实际页面预览"} src={previewUrl.href}
+        title={draft.layout_type === "renpy" ? "Ren'Py（进阶）实际页面预览" : "AgentVN 实际页面预览"}
+        src={(mobile ? handheldPreviewUrl : previewUrl).href}
         inert={phase !== "ready" || !interactive}
-        onLoad={() => { presentedContentRef.current = undefined; setLoaded((value) => value + 1); }}
+        onLoad={() => { setPhase("loading"); presentedContentRef.current = undefined; setLoaded((value) => value + 1); }}
         style={{ width, height, transform: fitToStage ? undefined : `scale(${scale})`,
           pointerEvents: interactive ? undefined : "none" }} />;
   return <>
     {fitToStage ? <RenpyPreviewStage className="renpy-editor-runtime-viewport"
-      width={width} height={height} phase={phase} page={page}>{iframe}{overlay}</RenpyPreviewStage>
+      width={width} height={height} phase={phase} page={page} onFrameReady={onFrameReady}>{iframe}{overlay}</RenpyPreviewStage>
       : <div className="renpy-editor-runtime-viewport" ref={viewportRef}
         style={{ aspectRatio: `${width} / ${height}` }} data-preview-phase={phase} data-preview-page={page}>{iframe}</div>}
     <p role="status" className="renpy-preview-status">{page === "game_menu"
       ? `共享游戏菜单框架 · 以设置页展示 · ${status}` : status}</p>
-    {phase === "error" && <button type="button" onClick={() => setRetry((value) => value + 1)}>重试页面预览</button>}
+    {phase === "error" && <button data-help-key="layout.preview.retry" type="button" onClick={() => setRetry((value) => value + 1)}>重试页面预览</button>}
   </>;
 }
 

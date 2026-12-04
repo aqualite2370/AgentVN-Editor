@@ -1,16 +1,22 @@
 import json
 import re
+import sqlite3
 import threading
 import time
+from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app.ai.provider import AIProvider
 from app.api import routes_novel_process, routes_novel_processing
+from app.core.config import Settings
 from app.main import create_app
 from app.models.commands import ChoiceCommand, DialogCommand, NarrationCommand
 from app.models.novel_process import AgentTask, ChunkRecord, NovelProcessJob, NovelProcessJobCreateRequest, SceneFragment, SceneLinkPolishRequest, SceneLinkPolishResponse, SceneLinkPolishPatch, SubagentModelOutput
 from app.models.scene import SceneBeat
-from app.services.novel_process_service import NovelProcessJobRepository, NovelProcessService, utc_now, wait_for_job
+from app.schemas.requests import ProviderSelectionRequest
+from app.services.novel_process_service import NovelProcessConflict, NovelProcessJobRepository, NovelProcessService, utc_now, wait_for_job
 
 
 def _request(chunk_count: int = 3, *, max_concurrency: int = 3, max_retries: int = 2) -> NovelProcessJobCreateRequest:
@@ -349,7 +355,8 @@ def test_v3_prose_semantic_retry_requires_narration_for_unquoted_prose(tmp_path)
     assert [command.type for command in result.fragment.commands] == ["narration"]
 
 
-def test_v2_does_not_locally_repair_invalid_model_dialogue_output(tmp_path) -> None:
+@pytest.mark.parametrize("max_retries", [0, 1])
+def test_v2_does_not_locally_repair_invalid_model_dialogue_output(tmp_path, max_retries) -> None:
     calls = 0
 
     class AlwaysMergedProvider(CapturingProvider):
@@ -384,7 +391,7 @@ def test_v2_does_not_locally_repair_invalid_model_dialogue_output(tmp_path) -> N
                 ),
             )
 
-    request = _request(1, max_concurrency=1)
+    request = _request(1, max_concurrency=1, max_retries=max_retries)
     request.promptVersion = "novel-process-v2"
     request.chunks[0].chunkText = (
         "战斗暴龙兽：额。\n"
@@ -398,11 +405,54 @@ def test_v2_does_not_locally_repair_invalid_model_dialogue_output(tmp_path) -> N
     completed = wait_for_job(service, service.create_job(request).jobId)
     results = service.get_results(completed.jobId)
 
-    assert calls == 2
+    assert calls == 1 + max_retries
     assert completed.status == "failed"
     assert results.completedResults == []
     assert results.failedResults[0].semanticValidationStatus == "blocked"
     assert results.failedResults[0].semanticRepairCount == 0
+
+
+def test_v2_cancel_during_semantic_validation_stops_before_correction(tmp_path, monkeypatch) -> None:
+    from app.services import novel_process_service
+
+    validating = threading.Event()
+    proceed = threading.Event()
+    validate = novel_process_service.validate_dialogue_semantics
+    matched_errors = []
+
+    def block_and_validate(*args):
+        result = validate(*args)
+        matched_errors.append(any(issue.code == "speaker_prefixed_narration" for issue in result))
+        validating.set()
+        if not proceed.wait(5):
+            raise AssertionError("test did not release validation")
+        return result
+
+    monkeypatch.setattr(novel_process_service, "validate_dialogue_semantics", block_and_validate)
+    class InvalidDialogueProvider(CapturingProvider):
+        def stream_with_tools(self, response_model, system_prompt, user_prompt, **kwargs):
+            self.inputs.append(_input_from_prompt(user_prompt))
+            yield "final", SubagentModelOutput(summary="聊天", scenes=[SceneBeat(
+                scene_id="chat", title="聊天", summary="聊天", chapter=0,
+                commands=[{"type": "narration", "text": "战斗暴龙兽：额。牙猎犬：……好直接汪。"}],
+            )])
+
+    provider = InvalidDialogueProvider()
+    request = _request(1, max_concurrency=1, max_retries=2)
+    request.promptVersion = "novel-process-v2"
+    request.chunks[0].chunkText = "战斗暴龙兽：额。\n牙猎犬：……好直接汪。"
+    service = NovelProcessService(provider=provider, storage_dir=tmp_path)
+    job = service.create_job(request)
+    try:
+        assert validating.wait(5)
+        service.cancel_job(job.jobId)
+    finally:
+        proceed.set()
+    terminal = wait_for_job(service, job.jobId, predicate=lambda state: not service._execution_is_owned(state.jobId))
+    assert terminal.status == "cancelled"
+    assert matched_errors == [True], "the response must reach the semantic-correction branch"
+    assert len(provider.inputs) == 1
+    assert sum(chunk.retryCount for chunk in terminal.chunks) == 0
 
 
 def test_v2_does_not_treat_reserved_colon_labels_as_speakers(tmp_path) -> None:
@@ -459,7 +509,7 @@ def test_v2_unresolved_speaker_semantics_are_blocked_and_not_completed(tmp_path)
     results = service.get_results(completed.jobId)
 
     assert completed.status == "failed"
-    assert completed.chunks[0].retryCount == 0
+    assert completed.chunks[0].retryCount == 1
     assert results.completedResults == []
     assert results.failedResults[0].semanticValidationStatus == "blocked"
     assert results.failedResults[0].qualityIssues[0].code == "speaker_structure_unresolved"
@@ -674,7 +724,7 @@ def test_partial_updates_refresh_heartbeat_without_flooding_events(tmp_path) -> 
     assert len(partial_events) < 30
 
 
-def test_sqlite_recovery_retries_interrupted_running_task(tmp_path) -> None:
+def test_sqlite_recovery_requires_explicit_resume_for_interrupted_running_task(tmp_path) -> None:
     repo = NovelProcessJobRepository(tmp_path / "jobs.db")
     now = utc_now()
     job = NovelProcessJob(
@@ -721,14 +771,158 @@ def test_sqlite_recovery_retries_interrupted_running_task(tmp_path) -> None:
     )
     repo.save_job(job)
 
-    service = NovelProcessService(provider=CapturingProvider(), storage_dir=tmp_path, repository=repo)
+    provider = CapturingProvider()
+    service = NovelProcessService(provider=provider, storage_dir=tmp_path, repository=repo)
     recovered = service.get_job(job.jobId)
+    assert recovered.status == "paused"
+    assert recovered.runningTasks == 0
+    assert not provider.inputs
+    assert repo.load_job(job.jobId).status == "running"
+    assert service.get_job(job.jobId).status == "paused"
+    assert not service._runners
+    service.resume_job(recovered.jobId)
     completed = wait_for_job(service, recovered.jobId, timeout_seconds=5)
 
     assert any(task.taskId == "agent_task_interrupted" and task.status == "retrying" for task in completed.agentTasks)
     assert completed.status == "completed"
     assert completed.completedChunks == 1
     assert len([task for task in completed.agentTasks if task.status == "completed"]) == 1
+    assert len(provider.inputs) == 1
+
+
+def test_executor_other_instance_observes_shared_job_without_claiming_it(tmp_path) -> None:
+    provider = CapturingProvider(delay=0.2)
+    observer_provider = CapturingProvider()
+    repo = NovelProcessJobRepository(tmp_path / "shared.sqlite")
+    first = NovelProcessService(provider=provider, storage_dir=tmp_path / "first", repository=repo)
+    observer = NovelProcessService(provider=observer_provider, storage_dir=tmp_path / "second", repository=repo)
+    job = first.create_job(_request(1, max_concurrency=1))
+    assert observer.get_job(job.jobId).status == "running"
+    for control in (observer.pause_job, observer.cancel_job, observer.resume_job, observer.rerun_failed):
+        with pytest.raises(NovelProcessConflict):
+            control(job.jobId)
+    assert not observer._runners
+    assert wait_for_job(first, job.jobId).status == "completed"
+    assert observer.get_job(job.jobId).status == "completed"
+    assert len(provider.inputs) == 1 and not observer_provider.inputs
+
+
+def test_executor_read_missing_job_does_not_create_db_or_lock(tmp_path) -> None:
+    db = tmp_path / "missing.sqlite"
+    service = NovelProcessService(provider=CapturingProvider(), storage_dir=tmp_path / "jobs",
+                                  repository=NovelProcessJobRepository(db))
+    with pytest.raises(KeyError):
+        service.get_job("novel_job_missing")
+    assert not db.exists()
+    assert not service._execution_lock_path("novel_job_missing").parent.exists()
+
+
+def test_executor_claim_write_failure_does_not_start_model(tmp_path, monkeypatch) -> None:
+    repo = NovelProcessJobRepository(tmp_path / "jobs.sqlite")
+    provider = CapturingProvider()
+    service = NovelProcessService(provider=provider, storage_dir=tmp_path, repository=repo)
+    save = repo.save_job
+    claim_attempted = threading.Event()
+
+    def reject_claim(job):
+        if any(task.status == "running" for task in job.agentTasks):
+            claim_attempted.set()
+            raise OSError("simulated failed claim commit")
+        save(job)
+
+    monkeypatch.setattr(repo, "save_job", reject_claim)
+    job = service.create_job(_request(1))
+    assert claim_attempted.wait(5)
+    assert wait_for_job(service, job.jobId, predicate=lambda state: state.status == "paused").status == "paused"
+    assert not provider.inputs
+    assert repo.load_job(job.jobId).agentTasks == []
+    assert not service._execution_is_owned(job.jobId)
+
+
+def test_executor_resumes_using_only_original_connection_key(tmp_path) -> None:
+    db = tmp_path / "jobs.sqlite"
+    repo = NovelProcessJobRepository(db)
+    used_keys = []
+
+    class KeyProvider(CapturingProvider):
+        def stream_with_tools(self, *args, **kwargs):
+            used_keys.append(kwargs["selection"].api_key)
+            yield from super().stream_with_tools(*args, **kwargs)
+
+    creator = NovelProcessService(provider=CapturingProvider(), storage_dir=tmp_path / "first", repository=repo)
+    request = _request(1).model_copy(update={"requestId": "novel_request_key_test"})
+    request.providerSelection = ProviderSelectionRequest(connection_id="original", model_id="fixture-model",
+                                                        base_url="http://127.0.0.1:1/v1", api_key="fixture-old")
+    with creator._lock_for(request.requestId), creator._execution_owner(request.requestId):
+        # Commit the same persisted job shape without starting the runner.
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(creator, "_ensure_runner_unlocked", lambda _: None)
+            job = creator._create_job_unlocked(request, request.requestId, "fixture-fingerprint")
+    restored = NovelProcessService(provider=KeyProvider(), storage_dir=tmp_path / "second", repository=repo)
+    assert not repo.load_job(job.jobId).providerSelection.api_key
+    with pytest.raises(NovelProcessConflict):
+        restored.resume_job(job.jobId)
+    assert not used_keys
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO editor_shared_state(key, value) VALUES (?, ?)",
+                     ("provider_secrets", json.dumps({"other": "fixture-other", "original": "fixture-new"})))
+    restored.resume_job(job.jobId)
+    assert wait_for_job(restored, job.jobId).status == "completed"
+    assert used_keys == ["fixture-new"]
+    assert not repo.load_job(job.jobId).providerSelection.api_key
+
+
+@pytest.mark.parametrize("failure", ["transport", "validation"])
+@pytest.mark.parametrize("max_retries", [0, 2])
+def test_executor_is_sole_owner_of_actual_sdk_retries(tmp_path, monkeypatch, failure, max_retries) -> None:
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        if failure == "transport":
+            raise RuntimeError("peer closed connection with incomplete chunked read")
+        return iter([SimpleNamespace(choices=[
+            SimpleNamespace(delta=SimpleNamespace(content='{"status":"invalid-status"}'), finish_reason="stop"),
+        ])])
+
+    def fake_openai(**kwargs):
+        assert kwargs["max_retries"] == 0
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+
+    monkeypatch.setattr("app.ai.provider.OpenAI", fake_openai)
+    service = NovelProcessService(provider=AIProvider(Settings()), storage_dir=tmp_path)
+    request = _request(1, max_concurrency=1, max_retries=max_retries)
+    request.providerSelection = ProviderSelectionRequest(
+        connection_id="fixture", model_id="fixture-model", base_url="http://127.0.0.1:1/v1", api_key="fixture",
+        parameters={"structured_mode": "json_object"},
+    )
+    result = wait_for_job(service, service.create_job(request).jobId)
+    assert result.status == "failed"
+    assert len(calls) == max_retries + 1
+    assert all(call["stream"] is True for call in calls)
+
+
+def test_executor_create_receipt_can_be_read_from_another_instance_and_replayed(tmp_path, monkeypatch) -> None:
+    first_provider = CapturingProvider(delay=0.15)
+    other_provider = CapturingProvider()
+    repo = NovelProcessJobRepository(tmp_path / "shared.sqlite")
+    first = NovelProcessService(provider=first_provider, storage_dir=tmp_path / "first", repository=repo)
+    other = NovelProcessService(provider=other_provider, storage_dir=tmp_path / "second", repository=repo)
+    monkeypatch.setattr(routes_novel_processing, "executor_service", first)
+    client = TestClient(create_app())
+    request = _request(1, max_concurrency=1).model_dump(mode="json")
+    request["requestId"] = "novel_request_550e8400-e29b-41d4-a716-446655440000"
+    route = "/api/novel/processing/execute/jobs"
+    # Simulate a renderer that lost the create response and later queries a
+    # different backend instance using its original request identity.
+    assert client.post(route, json=request).status_code == 200
+    monkeypatch.setattr(routes_novel_processing, "executor_service", other)
+    job_id = request["requestId"]
+    assert client.get(f"{route}/{job_id}").json()["jobId"] == job_id
+    assert client.post(route, json=request).json()["jobId"] == job_id
+    assert client.post(route, json={**request, "userInstruction": "different input"}).status_code == 409
+    assert wait_for_job(first, job_id).status == "completed"
+    assert len(first_provider.inputs) == 1 and not other_provider.inputs
 
 
 def test_canonical_execute_routes_share_executor_service(tmp_path, monkeypatch) -> None:
@@ -868,7 +1062,8 @@ def test_v3_merges_chunk_fragments_into_one_chapter_scene_and_deduplicates_exact
     assert [getattr(command, "text", "") for command in chapter.scene.commands] == ["章节开头", "边界对白", "章节结尾"]
 
 
-def test_v3_truncated_structured_output_splits_chunk_and_retries_only_children(tmp_path) -> None:
+@pytest.mark.parametrize("max_retries", [0, 2])
+def test_v3_truncated_structured_output_splits_only_with_budget_for_both_children(tmp_path, max_retries) -> None:
     class SplitProvider(CapturingProvider):
         def __init__(self) -> None:
             super().__init__()
@@ -878,7 +1073,7 @@ def test_v3_truncated_structured_output_splits_chunk_and_retries_only_children(t
             payload = _input_from_prompt(user_prompt)
             text = str(payload["chunkText"])
             self.seen_lengths.append(len(text))
-            if len(text) > 4000:
+            if len(text) > 3000:
                 raise RuntimeError("Unexpected EOF while parsing JSON response")
             yield (
                 "final",
@@ -892,9 +1087,12 @@ def test_v3_truncated_structured_output_splits_chunk_and_retries_only_children(t
             )
 
     provider = SplitProvider()
-    request = _request(1, max_concurrency=1, max_retries=0)
+    request = _request(1, max_concurrency=1, max_retries=max_retries)
     request.promptVersion = "novel-process-v3"
-    request.chunks[0].chunkText = ("第一段正文。" * 420) + "\n\n" + ("第二段正文。" * 420)
+    # Stay below proactive splitting's default 3,686-char limit, while the
+    # controlled provider rejects >3,000 chars. This must exercise the actual
+    # truncation/retry path rather than merely observe proactive child chunks.
+    request.chunks[0].chunkText = ("第一段正文。" * 292) + "\n\n" + ("第二段正文。" * 292)
     request.chunks[0].startOffset = 0
     request.chunks[0].endOffset = len(request.chunks[0].chunkText)
     service = NovelProcessService(provider=provider, storage_dir=tmp_path)
@@ -902,14 +1100,68 @@ def test_v3_truncated_structured_output_splits_chunk_and_retries_only_children(t
     completed = wait_for_job(service, service.create_job(request).jobId)
     results = service.get_results(completed.jobId)
 
+    if max_retries == 0:
+        assert completed.status == "failed"
+        assert provider.seen_lengths == [len(request.chunks[0].chunkText)]
+        assert completed.totalChunks == 1
+        assert not results.completedChapterResults
+        return
+
     assert completed.status == "completed"
     assert completed.totalChunks == 2
     assert completed.completedChunks == 2
     assert sum(chunk.status == "superseded" for chunk in completed.chunks) == 1
     assert all(chunk.parentChunkId == "chunk_0" for chunk in completed.chunks if chunk.status != "superseded")
-    assert provider.seen_lengths[0] > 4000
-    assert all(length <= 4000 for length in provider.seen_lengths[1:])
+    children = sorted(
+        (chunk for chunk in completed.chunks if chunk.status != "superseded"),
+        key=lambda chunk: chunk.startOffset,
+    )
+    assert 3000 < provider.seen_lengths[0] < 3686
+    assert provider.seen_lengths == [
+        len(request.chunks[0].chunkText), *(len(chunk.chunkText) for chunk in children),
+    ]
+    assert all(length <= 3000 for length in provider.seen_lengths[1:])
+    assert "".join(chunk.chunkText for chunk in children) == request.chunks[0].chunkText
+    assert children[0].endOffset == children[1].startOffset
+    assert sum(event.eventType == "chunk_auto_split" for event in completed.eventLogs) == 1
+    assert not any(event.eventType == "chunk_pre_split" for event in completed.eventLogs)
     assert len(results.completedChapterResults) == 1
+
+
+def test_v3_proactive_split_preserves_all_text_without_sending_parent(tmp_path) -> None:
+    class PreSplitProvider(CapturingProvider):
+        def stream_with_tools(self, response_model, system_prompt, user_prompt, **kwargs):
+            payload = _input_from_prompt(user_prompt)
+            self.inputs.append(payload)
+            text = str(payload["chunkText"])
+            yield ("final", SubagentModelOutput(
+                summary=text[:20],
+                fragment=SceneFragment(
+                    summary=text[:20], commands=[{"type": "narration", "text": text[:20]}],
+                ),
+            ))
+
+    provider = PreSplitProvider()
+    request = _request(1, max_concurrency=1, max_retries=0)
+    request.promptVersion = "novel-process-v3"
+    request.chunks[0].chunkText = "预分块完整文本。" * 700
+    request.chunks[0].startOffset = 0
+    request.chunks[0].endOffset = len(request.chunks[0].chunkText)
+    service = NovelProcessService(provider=provider, storage_dir=tmp_path)
+    completed = wait_for_job(service, service.create_job(request).jobId)
+    assert completed.status == "completed"
+    children = sorted(
+        (chunk for chunk in completed.chunks if chunk.status != "superseded"),
+        key=lambda chunk: chunk.startOffset,
+    )
+    assert len(children) > 1
+    assert all(chunk.parentChunkId == "chunk_0" for chunk in children)
+    assert "".join(chunk.chunkText for chunk in children) == request.chunks[0].chunkText
+    assert [item["chunkText"] for item in provider.inputs] == [chunk.chunkText for chunk in children]
+    assert children[0].startOffset == 0 and children[-1].endOffset == len(request.chunks[0].chunkText)
+    assert all(left.endOffset == right.startOffset for left, right in zip(children, children[1:]))
+    assert sum(event.eventType == "chunk_pre_split" for event in completed.eventLogs) == 1
+    assert not any(event.eventType == "chunk_auto_split" for event in completed.eventLogs)
 
 
 def test_v3_failed_chunk_blocks_only_its_chapter_scene(tmp_path) -> None:

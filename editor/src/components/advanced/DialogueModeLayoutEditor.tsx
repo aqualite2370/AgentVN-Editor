@@ -77,7 +77,7 @@ export function DialogueModeLayoutEditor({ draft, previewDraft = draft, mode, on
             if (event.currentTarget.value !== "") setStyle(key, Math.max(min, Math.min(max, Number(event.currentTarget.value))));
           }} />
       </div>
-      {config[region]?.[key] !== undefined && <button type="button" aria-label={`恢复继承${label}${fieldLabel}`}
+      {config[region]?.[key] !== undefined && <button data-help-key="layout.restoreProperty" type="button" aria-label={`恢复继承${label}${fieldLabel}`}
         onClick={() => setStyle(key, undefined)}>恢复继承</button>}
     </label>;
   };
@@ -86,7 +86,7 @@ export function DialogueModeLayoutEditor({ draft, previewDraft = draft, mode, on
       <span>{fieldLabel} <small>{config[region]?.[key] === undefined ? "继承" : "覆盖"}</small></span>
       <input aria-label={`${label}${fieldLabel}`} value={style[key] ?? fallback}
         onChange={event => setStyle(key, event.currentTarget.value)} />
-      {config[region]?.[key] !== undefined && <button type="button" aria-label={`恢复继承${label}${fieldLabel}`}
+      {config[region]?.[key] !== undefined && <button data-help-key="layout.restoreProperty" type="button" aria-label={`恢复继承${label}${fieldLabel}`}
         onClick={() => setStyle(key, undefined)}>恢复继承</button>}
     </label>;
   const dragStart = (event: PointerEvent<HTMLButtonElement>) => {
@@ -120,7 +120,7 @@ export function DialogueModeLayoutEditor({ draft, previewDraft = draft, mode, on
     left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.width}%`, height: `${rect.height}%`,
     transform: rect.anchor === "center" ? "translate(-50%,-50%)" : undefined,
   } as CSSProperties}>
-    <button type="button" aria-label={`拖动${label}区域`} className="dialogue-mode-drag-handle"
+    <button data-help-key="layout.dialogue.dragRegion" type="button" aria-label={`拖动${label}区域`} className="dialogue-mode-drag-handle"
       onPointerDown={dragStart} onPointerMove={dragMove} onPointerUp={event => dragEnd(event)}
       onPointerCancel={event => dragEnd(event, true)} onLostPointerCapture={event => dragEnd(event, true)}
       onKeyDown={event => {
@@ -146,7 +146,7 @@ export function DialogueModeLayoutEditor({ draft, previewDraft = draft, mode, on
     data-testid="dialogue-mode-layout-editor" data-dialogue-mode={mode}>
     <aside className="runtime-layout-sidebar">
       <strong>剧情布局</strong>
-      <RichSelect ariaLabel="对白布局模式" value={mode} options={[...DIALOGUE_LAYOUT_MODES]}
+      <RichSelect helpKey="layout.dialogue.mode" ariaLabel="对白布局模式" value={mode} options={[...DIALOGUE_LAYOUT_MODES]}
         onChange={value => onMode(value as "dialog" | Mode)} />
       <button type="button" onClick={onOrdinaryPage}>返回页面导航</button>
       <strong>区域</strong>
@@ -155,7 +155,7 @@ export function DialogueModeLayoutEditor({ draft, previewDraft = draft, mode, on
           onClick={() => setRegion(key)}>{name}</button>)}
       <p>{mode === "nvl" ? "逐句累积、翻页和清页沿用剧情设置。" : "优先跟随角色或节点锚点；此处调整默认锚点及尺寸。"}
         外观修改不会改变剧情模式、角色配置或存档。</p>
-      <button type="button" onClick={() => setResetPending(true)}>恢复当前模式默认</button>
+      <button data-help-key="layout.dialogue.reset" type="button" onClick={() => setResetPending(true)}>恢复当前模式默认</button>
       {resetPending && <div role="group" aria-label={`确认恢复${label}布局`}>
         <p>仅移除当前{label}布局覆盖，保留普通对白与另一模式。</p>
         <button type="button" onClick={() => setResetPending(false)}>取消</button>
@@ -184,16 +184,16 @@ export function DialogueModeLayoutEditor({ draft, previewDraft = draft, mode, on
         {(["x", "y", "width", "height"] as const).map(key => <label className="dialogue-mode-field" key={key}>
           <span>{({ x: "水平位置", y: "垂直位置", width: "宽度", height: "高度" })[key]}（%）</span>
           <div className="dialogue-mode-number">
-            <RangeControl ariaLabel={`${label}区域${key}滑块`} value={rect[key]} min={key === "width" || key === "height" ? 1 : 0}
+            <RangeControl helpKey="layout.dialogue.regionRect" ariaLabel={`${label}区域${key}滑块`} value={rect[key]} min={key === "width" || key === "height" ? 1 : 0}
               max={100} onChange={value => update({ rect: constrainDialogueLayoutRect({ ...rect, [key]: value }) })} />
-            <NumberInput emptyValue="" type="number" aria-label={`${label}区域${key}`} value={rect[key]} min={key === "width" || key === "height" ? 1 : 0}
+            <NumberInput data-help-key="layout.dialogue.regionRect" emptyValue="" type="number" aria-label={`${label}区域${key}`} value={rect[key]} min={key === "width" || key === "height" ? 1 : 0}
               max={100} step={1} onChange={event => {
                 if (event.currentTarget.value !== "") update({ rect: constrainDialogueLayoutRect({ ...rect,
                   [key]: Number(event.currentTarget.value) }) });
               }} />
           </div>
         </label>)}
-        {config.rect && <button type="button" onClick={() => {
+        {config.rect && <button data-help-key="layout.dialogue.resetRect" type="button" onClick={() => {
           const next = { ...config }; delete next.rect;
           onChange(updateDialogueModeLayout(draft, mode, next));
         }}>恢复默认几何</button>}
@@ -217,7 +217,7 @@ export function DialogueModeLayoutEditor({ draft, previewDraft = draft, mode, on
           {draft.layout_type !== "renpy" && <>{color("color", "文字色", "#ffffff")}
           {number("fontSize", "字号", 24, 8, 96)}</>}
           {number("fontWeight", "字重", 500, 100, 900)}
-          <RichSelect ariaLabel={`${label}字体`} value={config[region]?.fontAssetId ?? ""}
+          <RichSelect helpKey="layout.dialogue.font" ariaLabel={`${label}字体`} value={config[region]?.fontAssetId ?? ""}
             options={[{ value: "", label: "继承共享字体" }, ...assets.filter(asset => asset.asset_type === "font")
               .map(asset => ({ value: asset.asset_id, label: asset.metadata.display_name ?? asset.metadata.filename ?? asset.asset_id }))]}
             onChange={id => setStyle("fontAssetId", id || undefined)} />

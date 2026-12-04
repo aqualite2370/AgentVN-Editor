@@ -3,6 +3,7 @@ import type { AssetRef } from "../types/assets";
 import { validateUISkinLayout, type UISkinLayout } from "../../../shared/cartridge/uiSkin";
 import type { AssistantConversation } from "./conversationHistory";
 import { assistantCreationDefaultRect } from "./creationPlacement";
+import { readStoryProposal, validStoryDraftContext, type StoryDraftContext } from "./storyCreation";
 import {
   parseAssistantCreationDraftBatchValue,
   validateAssistantCreationElementEditReviewItem,
@@ -22,17 +23,19 @@ export interface AssistantCreationPendingProcess {
   targets: AssistantCreationElementEditTarget[];
   previewLayout?: UISkinLayout;
   previewAssets?: AssetRef[];
+  story?: StoryDraftContext;
 }
 
 export function validateAssistantCreationPendingProcess(value: unknown): value is AssistantCreationPendingProcess {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const pending = value as AssistantCreationPendingProcess;
-  if (Object.keys(value).some(key => !["version", "id", "baseline", "authorizedAssets", "targets", "previewLayout", "previewAssets"].includes(key))
+  if (Object.keys(value).some(key => !["version", "id", "baseline", "authorizedAssets", "targets", "previewLayout", "previewAssets", "story"].includes(key))
     || pending.version !== 1 || typeof pending.id !== "string" || !pending.id || pending.id.length > 180
     || (pending.baseline !== undefined && !isAssistantCreationProjectBaseline(pending.baseline))
     || !Array.isArray(pending.authorizedAssets) || pending.authorizedAssets.length > 128
     || !Array.isArray(pending.targets) || pending.targets.length > 8) return false;
   if (pending.previewLayout && (!validateUISkinLayout(pending.previewLayout).ok || pending.previewLayout.layout_type !== "renpy")) return false;
+  if (pending.story && !validStoryDraftContext(pending.story)) return false;
   if (pending.previewAssets && (!Array.isArray(pending.previewAssets) || pending.previewAssets.length > 4096
     || pending.previewAssets.some(asset => !asset || typeof asset.asset_id !== "string" || !asset.metadata
       || Object.keys(asset.metadata).some(key => !["filename", "mime_type", "data_url", "blob_url", "url", "filePath", "project_path", "bytes"].includes(key))))) return false;
@@ -57,6 +60,7 @@ export function describeFinalCreationChecks(checks?: AssistantCreationFinalCheck
     : checks?.validation?.status === "invalid" ? "最终提案的本机结构校验未通过。" : "没有与最终提案匹配的本机结构校验成功回执。";
   const preview = checks?.preview?.status === "rendered" ? "最终提案通过隔离 Runtime 预览检查。"
     : checks?.preview?.status === "invalid" ? "最终提案存在预览检查问题，请在审核区检查裁切、越界和图片。"
+    : checks?.preview?.status === "unavailable" && checks.preview.reason ? `${checks.preview.reason}。`
     : "没有与最终提案匹配的 Runtime 预览成功回执，请先预览。";
   return `${validation}${preview}`;
 }
@@ -83,6 +87,18 @@ export function recoverAssistantCreationConversation(
   if (process.status !== "completed" || !process.result) {
     replaceReply(process.status === "cancelled" ? "创作进程已取消。"
       : `草稿生成失败：${process.errorMessage || "执行进程已停止；未自动重复模型调用，请重新提交。"}`);
+    return next;
+  }
+  if (pending.story) {
+    try {
+      if (pending.story.project.project_id !== process.projectId) return undefined;
+      const value = "story_controls" in process.result ? process.result.story_controls : undefined;
+      const controls = readStoryProposal(value, pending.story);
+      next.storyCreationDraft = { id: process.id, context: pending.story, controls };
+      replaceReply(`已恢复 ${controls.length} 个待审剧情控件。${describeFinalCreationChecks(process.finalChecks)}请预览、检验并选择所属组。`);
+    } catch {
+      replaceReply("剧情控件提案未通过本机授权检查。");
+    }
     return next;
   }
   const parsed = parseAssistantCreationDraftBatchValue(process.result, next.updatedAt, {

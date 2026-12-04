@@ -1,8 +1,7 @@
 /**
  * Single source of truth for authored quick-menu defaults.
  *
- * The placement values come from the latest read-only "隐忍的成长" project
- * backup. Runtime and editor adapters may scale the rendered surface, but
+ * Runtime and editor adapters may scale the rendered surface, but
  * must not rewrite these authored coordinates unless the user drags it.
  */
 export const QUICK_MENU_DEFAULT_RECT = {
@@ -52,6 +51,24 @@ export const QUICK_MENU_BUTTON_DEFINITIONS = [
   { component_id: "quick_hide_ui_button", label: "隐藏界面按钮", displayLabel: "隐藏" },
   { component_id: "quick_main_menu_button", label: "主菜单按钮", displayLabel: "菜单" },
 ] as const;
+
+export const RENPY_QUICK_MENU_LABELS = [
+  { id: "quick_rollback_button", label: "回退" },
+  { id: "quick_history_button", label: "历史" },
+  { id: "quick_skip_button", label: "快进" },
+  { id: "quick_auto_button", label: "自动" },
+  { id: "quick_save_load_button", label: "存档" },
+  { id: "quick_save_button", label: "快存" },
+  { id: "quick_load_button", label: "快读" },
+  { id: "quick_settings_button", label: "设置" },
+  { id: "quick_hide_ui_button", label: "隐藏" },
+] as const;
+
+export function authoredQuickMenuLabel(componentId: string, label: string | undefined): string | undefined {
+  const authored = label?.trim();
+  const definition = QUICK_MENU_BUTTON_DEFINITIONS.find(item => item.component_id === componentId);
+  return authored && authored !== definition?.label ? authored : undefined;
+}
 
 export const QUICK_MENU_DEFAULT_METRICS = {
   drawerColumns: 1,

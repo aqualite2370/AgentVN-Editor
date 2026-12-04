@@ -46,6 +46,7 @@ class GenerationService:
             request.chapter,
             query_embedding=query_embedding,
             character_id=request.character_id,
+            project_id=request.project_id,
         )
         return context, embedding_error
 

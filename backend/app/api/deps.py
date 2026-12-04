@@ -1,8 +1,8 @@
 """FastAPI dependency providers."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from functools import lru_cache
-from fastapi import Request
+from fastapi import Depends, Request
 
 from app.ai.generator import AIGenerator
 from app.ai.provider import AIProvider
@@ -25,9 +25,14 @@ def get_ai_provider() -> AIProvider:
     return AIProvider(get_app_settings())
 
 
-@lru_cache
-def get_memory_manager() -> MemoryManager:
-    return MemoryManager(get_connection(get_app_settings()), get_app_settings())
+def get_memory_manager(settings: Settings = Depends(get_app_settings)) -> Iterator[MemoryManager]:
+    # FastAPI may dispatch dependency setup, handler and cleanup to different workers.
+    # Requests still each get their own SQLite connection and transaction boundary.
+    conn = get_connection(settings, check_same_thread=False)
+    try:
+        yield MemoryManager(conn, settings, initialized=True)
+    finally:
+        conn.close()
 
 
 @lru_cache
@@ -35,12 +40,14 @@ def get_ai_generator() -> AIGenerator:
     return AIGenerator(get_ai_provider())
 
 
-def get_generation_service() -> GenerationService:
-    return GenerationService(get_memory_manager(), get_ai_generator(), get_ai_provider())
+def get_generation_service(manager: MemoryManager = Depends(get_memory_manager)) -> GenerationService:
+    return GenerationService(manager, get_ai_generator(), get_ai_provider())
 
 
-def get_memory_service() -> MemoryService:
-    return MemoryService(get_memory_manager(), get_ai_provider())
+def get_memory_service(
+    manager: MemoryManager = Depends(get_memory_manager), provider: AIProvider = Depends(get_ai_provider),
+) -> MemoryService:
+    return MemoryService(manager, provider)
 
 
 async def get_project_state_service(request: Request) -> AsyncIterator[ProjectStateService]:

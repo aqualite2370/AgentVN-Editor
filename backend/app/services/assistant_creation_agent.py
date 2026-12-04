@@ -64,6 +64,8 @@ class AssistantCreationAgent:
                 output = {"components": [item.model_dump(exclude_none=True) for item in self.request.authorized_components],
                     "assets": [item.model_dump() for item in self.request.authorized_assets],
                     "targets": [item.model_dump(exclude_none=True) for item in self.request.authorized_targets]}
+                if self.request.story_scope:
+                    output["story_scope"] = self.request.story_scope.model_dump()
             elif name == "read_assistant_draft":
                 output = {"draft": self.draft.model_dump(exclude_none=True) if self.draft else None}
             elif name in {"build_assistant_draft", "submit_assistant_component_draft"}:
@@ -73,6 +75,7 @@ class AssistantCreationAgent:
                     self.on_event(name, "completed")
                     return value, True
                 output = {"ok": True, "component_count": len(value.components), "edit_count": len(value.edits),
+                    **({"story_control_count": len(value.story_controls)} if self.request.story_scope else {}),
                     "scope": "isolated draft only; local markup validation still required"}
             elif self.draft is None:
                 output = {"ok": False, "status": "unavailable", "issues": ["请先构建隔离草稿。"]}

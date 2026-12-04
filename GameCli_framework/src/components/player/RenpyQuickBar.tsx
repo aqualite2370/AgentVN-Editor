@@ -3,6 +3,7 @@ import { useRuntimeStore } from "../../store/runtimeStore";
 import { useRenpyButtonRoleStyle, useRenpyButtonStateStyle, useRuntimeUILayout, useUILayoutFrameSize, useUILayoutSafeBounds, useUILayoutStyle } from "../../uiSkin/uiSkinRuntime";
 import { PresentedControl } from "../../uiSkin/PresentedControl";
 import { resolveRenpyQuickBar } from "../../../../shared/cartridge/renpyQuickBar";
+import { authoredQuickMenuLabel } from "../../../../shared/cartridge/quickMenuDefaults";
 import "./renpy-quick-bar.css";
 
 export function RenpyQuickBar() {
@@ -46,6 +47,8 @@ export function RenpyQuickBar() {
         backgroundSize: menu.style.backgroundSize, backgroundPosition: menu.style.backgroundPosition,
         backgroundRepeat: menu.style.backgroundRepeat, borderColor: menu.style.borderColor,
         borderWidth: menu.style.borderWidth, borderRadius: menu.style.borderRadius,
+        borderStyle: menu.style.borderWidth ? "solid" : undefined,
+        boxShadow: menu.style.boxShadow, backdropFilter: menu.style.backdropFilter,
         ...(menu.component?.style?.quickMenuTransparent ? {
           backgroundColor: "transparent", backgroundImage: "none", borderColor: "transparent",
           borderWidth: 0, boxShadow: "none", backdropFilter: "none",
@@ -62,6 +65,7 @@ export function RenpyQuickBar() {
           save: "quick_save_button", load: "quick_load_button", settings: "quick_settings_button",
           hide: "quick_hide_ui_button",
         }[action.id]));
+        const label = component && authoredQuickMenuLabel(component.component_id, component.label) || action.label;
         // A base text color belongs to normal appearance, not every native
         // state. Keep CSS hover/selected/disabled feedback and explicit local
         // state/code overrides while preserving the author's normal color.
@@ -83,7 +87,7 @@ export function RenpyQuickBar() {
               "--renpy-role-normal-text": normalColor } : {}) } as CSSProperties}
           aria-pressed={action.active} aria-busy={action.id === "save" && runtime.quickSavePending || undefined}
           disabled={action.disabled ?? disabled} onClick={action.run}>
-          {action.label}
+          {label}
         </button>
         </PresentedControl>
       ); })}

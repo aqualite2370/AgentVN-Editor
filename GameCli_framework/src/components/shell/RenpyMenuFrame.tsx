@@ -71,15 +71,16 @@ export function RenpyMenuFrame({ activeScreen, presentedScreen = activeScreen, c
   const buttonWidth = navigationRole.enabled ? navigationRole.geometry.width : navigation.fontSize * 2 + 16 + borderWidth;
   const buttonHeight = navigationRole.enabled ? navigationRole.geometry.height : navigation.fontSize * 1.45 + 6 + borderHeight;
   const railWidth = Math.max(frame.menuNavigationWidth, navigation.x + buttonWidth + 12);
-  // Reserve the separate return action at either safe-frame edge.
-  const railHeight = 7 * buttonHeight + 6 * navigation.spacing;
+  // Six main actions when a gallery is available. Reserve an equal band
+  // above and below the list so it stays centered and the footer fits.
+  const navigationHeight = 6 * buttonHeight + 5 * navigation.spacing;
+  const returnBandHeight = buttonHeight + 2 * navigation.spacing;
   const availableHeight = Math.max(1, size.height - 16);
   const scale = Math.max(.01, Math.min(
     size.width / 1280, size.height / 720,
     size.width / (railWidth + frame.menuContentLeft + frame.menuContentRight + 480),
     availableHeight / (frame.menuTopPadding + frame.menuContentTop + frame.menuBottomPadding + 300),
-    availableHeight / (railHeight + 2 * (buttonHeight + frame.menuBottomPadding + 12)),
-    availableHeight / (railHeight + 2 * frame.menuTopPadding),
+    availableHeight / (navigationHeight + 2 * Math.max(returnBandHeight, frame.menuTopPadding)),
   ));
   const style = {
     "--renpy-menu-scale": scale,

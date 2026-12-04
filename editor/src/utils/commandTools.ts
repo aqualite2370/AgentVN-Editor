@@ -16,6 +16,7 @@ export const commandTypes: GameCommandType[] = [
   "hide_dialog",
   "background",
   "show_image",
+  "story_control",
   "video",
   "sprite",
   "choice",
@@ -36,6 +37,7 @@ export const commandLabels: Record<GameCommandType, string> = {
   hide_dialog: "隐藏对话框",
   background: "背景切换",
   show_image: "展示图片",
+  story_control: "自定义控件",
   video: "播放过场视频",
   sprite: "立绘控制",
   choice: "选项分支",
@@ -53,6 +55,8 @@ export const commandLabels: Record<GameCommandType, string> = {
 
 export function defaultCommand(type: GameCommandType): GameCommand {
   switch (type) {
+    case "story_control":
+      return { type, action: "show", controlId: "" };
     case "dialog":
       return { type, character_id: "alice", text: "新的台词", emotion: "", portrait: "", voice: "", side: "left" };
     case "narration":
@@ -172,6 +176,10 @@ export function commandSummary(command: GameCommand): string {
       return `${command.choices.length} 个选项 / ${command.choices.map(choiceDisplayLabel).join("、")}`;
     case "state_update":
       return `${command.key || "变量"} ${command.operation} ${String(command.value ?? "")}`;
+    case "story_control":
+      if (command.action === "switch_group") return "切换控件组";
+      if (command.action === "hide") return "隐藏控件";
+      return command.textSource === "current_bgm" ? "显示当前播放音乐" : command.content?.text || "显示或更新控件";
     case "conditional_jump":
       return conditionSummary(command);
     case "jump":

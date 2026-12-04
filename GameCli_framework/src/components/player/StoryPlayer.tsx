@@ -15,12 +15,14 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { sanitizeSpeakerFocus } from "../../../../shared/cartridge/speakerFocus";
 import { autoForwardDelayMs } from "../../store/runtimePreferences";
 import { RuntimeCustomComponentLayer } from "../../uiSkin/RuntimeCustomComponentLayer";
+import { RuntimeStoryControls } from "./RuntimeStoryControls";
 
 export function StoryPlayer() {
   const state = useRuntimeStore((store) => store.engineState);
   const currentGame = useRuntimeStore((store) => store.currentGame);
   const next = useRuntimeStore((store) => store.next);
   const engine = useRuntimeStore((store) => store.engine);
+  const launchReady = useRuntimeStore((store) => store.launchTransition === "idle");
   const isUiHidden = useRuntimeStore((store) => store.isUiHidden);
   const setUiHidden = useRuntimeStore((store) => store.setUiHidden);
   const saveNotice = useRuntimeStore((store) => store.saveNotice);
@@ -33,6 +35,7 @@ export function StoryPlayer() {
   const speakerFocus = sanitizeSpeakerFocus(currentGame?.script.speaker_focus);
   const speakingCharacterId = state.dialog && !state.dialog.isNarration ? state.dialog.character_id : undefined;
   const playerRef = useRef<HTMLElement | null>(null);
+  const readerInput = useRef<() => void>(null);
   const pointerStartRef = useRef<{ x: number; y: number; id: number } | null>(null);
   useRuntimeAnimation(playerRef, latestEffect(state.animationEffects, (effect) => effect.target_kind === "screen"));
   const hidePlayerUi = isUiHidden;
@@ -206,7 +209,8 @@ export function StoryPlayer() {
       return;
     }
     collapseQuickMenu();
-    next();
+    if (readerInput.current) readerInput.current();
+    else next();
   }
 
   return (
@@ -238,7 +242,7 @@ export function StoryPlayer() {
       data-waiting-choice={state.isWaitingChoice ? "true" : "false"}
       data-ended={state.isEnded ? "true" : "false"}
     >
-      <CameraWorldLayer engine={engine} camera={state.camera}>
+      <CameraWorldLayer engine={engine} camera={state.camera} launchReady={launchReady}>
         <BackgroundLayer
           background={state.background}
           backgroundFit={state.backgroundFit}
@@ -264,7 +268,7 @@ export function StoryPlayer() {
       }} className="story-interface" data-testid="story-interface"
         data-hidden={hidePlayerUi ? "true" : "false"}
         aria-hidden={hidePlayerUi || Boolean(state.activeVideo)}>
-      {!state.activeVideo && <DialogBox onStoryInteraction={collapseQuickMenu} />}
+      {!state.activeVideo && <DialogBox onStoryInteraction={collapseQuickMenu} readerInput={readerInput} />}
       {!state.activeVideo && !(state.nvlPresentationMode === "nvl" && state.nvlPage.length > 0) && <ChoicePanel />}
       {!state.activeVideo && (
         <PlaybackControls
@@ -273,6 +277,7 @@ export function StoryPlayer() {
         />
       )}
       {!state.activeVideo && <RuntimeCustomComponentLayer screen="player" />}
+      {!state.activeVideo && <RuntimeStoryControls />}
       </div>
       <FocusedImageOverlay />
       <CutsceneVideoOverlay />

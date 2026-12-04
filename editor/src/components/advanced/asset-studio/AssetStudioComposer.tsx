@@ -359,7 +359,7 @@ export function AssetStudioComposer({
             <label className="asset-studio-dropzone">
               <Upload size={20} aria-hidden="true" />
               <strong>选择来源图片</strong>
-              <input data-help-key="editor.control" type="file" accept="image/*" onChange={(event) => setSourceFile(event.target.files?.[0])} />
+              <input type="file" accept="image/*" onChange={(event) => setSourceFile(event.target.files?.[0])} />
             </label>
           )}
           {fieldIssues.get("sourceImage") && <p className="asset-studio-field-error">{fieldIssues.get("sourceImage")?.message}</p>}
@@ -377,7 +377,7 @@ export function AssetStudioComposer({
               <ImagePlus size={18} aria-hidden="true" />
               <strong>{canUseReferences ? "添加参考图" : "当前模型不支持参考图"}</strong>
               <span>{canUseReferences ? "支持多选、粘贴图片" : "切换支持角色、构图、风格或色彩参考的模型后可用"}</span>
-              <input data-help-key="editor.control" disabled={!canUseReferences} type="file" accept="image/*" multiple onChange={(event) => addFiles(Array.from(event.target.files ?? []))} />
+              <input disabled={!canUseReferences} type="file" accept="image/*" multiple onChange={(event) => addFiles(Array.from(event.target.files ?? []))} />
             </label>
             {recipe.references.map((image) => (
               <article className="asset-studio-reference-card" key={image.image_id}>

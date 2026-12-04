@@ -29,9 +29,11 @@ import { useWorkspaceController } from "../workspace/WorkspaceContext";
 import type { PreviewWindowSession } from "../advanced/PreviewWindowControls";
 import { awaitModuleLoad, recoverableComponentLoader } from "../../utils/recoverableModuleLoader";
 import { AssistantCreationWorkbenchWindow } from "../assistant/AssistantCreationWorkbenchWindow";
+import { assistantName } from "../../assistant/branding";
 import { useAssistantCreationRecoveryWindow } from "../../assistant/useAssistantCreationRecoveryWindow";
 import { editorWorkspaceDuration, pruneHiddenLayoutSnapshot, readEditorMotionTokens, type EditorMotionTokens } from "../../utils/editorTransitionPresentation";
-import { createEditorContainerMorph, visibleMorphRect } from "../../utils/editorContainerMorph";
+import { createEditorContainerMorph } from "../../utils/editorContainerMorph";
+import { tgContentFrames } from "../../animation/tgSurfaceMotion";
 
 const loadExportCartridgePanel = recoverableComponentLoader(() =>
   import("../../cartridge/ExportCartridgePanel"), (module) => module.ExportCartridgePanel);
@@ -74,7 +76,14 @@ const popoverMorphSettleMs = 80;
 type ToolbarPanel = "cartridge" | "advanced" | "assistant" | "timeline" | "preview";
 type ToolbarPanelStage = "closed" | "open" | "closing";
 type AdvancedLayoutModeOptions = { animate?: boolean; motionTokens?: EditorMotionTokens; tab?: AdvancedToolsTab };
-type OptionsBoundaryMotion = { direction: "enter" | "exit"; rect: DOMRect; contentOpacity: number };
+type OptionsBoundaryMotion = {
+  direction: "enter" | "exit";
+  rect: DOMRect;
+  contentOpacity: number;
+  shellOpacity?: number;
+  fillOpacity?: number;
+  radius?: string;
+};
 const desktopOptionsQuery = "(min-width: 1440px) and (min-height: 900px)";
 type FocusCanvasNodeEvent = CustomEvent<{
   nodeId?: string;
@@ -89,12 +98,12 @@ type FocusCanvasNodeEvent = CustomEvent<{
 const toolbarPanelLabels: Record<ToolbarPanel, string> = {
   cartridge: "打包与发布",
   advanced: "工具 / 设置",
-  assistant: "AI 助手",
+  assistant: assistantName,
   timeline: "时间线",
   preview: "独立游戏预览",
 };
 const workspaceSurfaceLabels: Record<WorkspaceSurface, string> = {
-  edit: "编辑", options: "选项", assistant: "AI 助手", preview: "独立预览",
+  edit: "编辑", options: "选项", assistant: assistantName, preview: "独立预览",
   publish: "发布", assets: "素材", import: "小说导入", timeline: "时间线", advanced: "选项", settings: "选项",
 };
 
@@ -230,6 +239,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
   const popoverMotionTokensRef = useRef<EditorMotionTokens | null>(null);
   const popoverMorphRef = useRef<Animation | null>(null);
   const popoverEnvelopeRef = useRef<ReturnType<typeof createEditorContainerMorph> | null>(null);
+  const finishedPopoverExitCleanupRef = useRef<(() => void) | null>(null);
   const popoverMorphGhostRef = useRef<HTMLElement | null>(null);
   const popoverRetiringGhostsRef = useRef(new Set<HTMLElement>());
   const popoverMorphBridgedContentRef = useRef<HTMLElement | null>(null);
@@ -262,6 +272,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
       root.style.setProperty("--workspace-task-left", `${Math.max(0, rect.left)}px`);
       root.style.setProperty("--workspace-task-right", `${Math.max(0, root.clientWidth - rect.right)}px`);
       root.style.setProperty("--workspace-task-width", `${rect.width}px`);
+      root.style.setProperty("--workspace-canvas-bottom", `${rect.bottom}px`);
       // Complex authoring desks occupy the editing area beside the node rail.
       // Leave the underlying canvas/Inspector mounted in their original tracks.
       const workspaceRect = workspace?.getBoundingClientRect();
@@ -286,6 +297,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
       document.documentElement.style.removeProperty("--workspace-task-left");
       document.documentElement.style.removeProperty("--workspace-task-right");
       document.documentElement.style.removeProperty("--workspace-task-width");
+      document.documentElement.style.removeProperty("--workspace-canvas-bottom");
       document.documentElement.style.removeProperty("--workspace-wide-task-right");
       document.documentElement.style.removeProperty("--workspace-wide-task-width");
     };
@@ -393,10 +405,15 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
   function captureOptionsBoundaryMotion(direction: "enter" | "exit", fallback: DOMRect) {
     const node = popoverRef.current;
     const content = node?.querySelector<HTMLElement>(".toolbar-panel-presentation-layer");
+    const envelope = popoverEnvelopeRef.current;
+    const style = envelope ? getComputedStyle(envelope.shell) : undefined;
     optionsBoundaryMotionRef.current = {
       direction,
-      rect: popoverEnvelopeRef.current ? visibleMorphRect(popoverEnvelopeRef.current.shell) : fallback,
+      rect: envelope?.shell.getBoundingClientRect() ?? fallback,
       contentOpacity: content ? Number(getComputedStyle(content).opacity) : 0,
+      shellOpacity: style ? Number(style.opacity) : undefined,
+      fillOpacity: envelope ? Number(getComputedStyle(envelope.fill).opacity) : undefined,
+      radius: style?.borderTopLeftRadius,
     };
   }
 
@@ -408,8 +425,8 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
     const motionTokens = options.motionTokens ?? readEditorMotionTokens();
     popoverMotionTokensRef.current = motionTokens;
     const node = popoverRef.current;
-    previousPopoverRectRef.current = popoverEnvelopeRef.current
-      ? visibleMorphRect(popoverEnvelopeRef.current.shell) : node ? node.getBoundingClientRect() : null;
+    previousPopoverRectRef.current = popoverEnvelopeRef.current?.shell.getBoundingClientRect()
+      ?? node?.getBoundingClientRect() ?? null;
     // A redirect captures the pixels already being presented. Do not drop a
     // still-visible outgoing layer just because the new target is not opaque.
     popoverMorphBridgedContentRef.current?.removeAttribute("data-geometry-snapshot-owner");
@@ -633,6 +650,10 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
     optionsBoundaryMotionRef.current = null;
     previousPopoverRectRef.current = null;
     retainPopoverMorphGhostRef.current = false;
+    if (panelStage !== "closing") {
+      finishedPopoverExitCleanupRef.current?.();
+      finishedPopoverExitCleanupRef.current = null;
+    }
     if (!previousRect || !node || (panelStage !== "open" && !exiting)) return;
 
     // previousRect already captured the current on-screen presentation.
@@ -646,7 +667,11 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
     popoverEnvelopeRef.current = null;
     node.classList.remove("is-morphing", "is-morph-settled");
     const reduced = prefersReducedMotion();
+    // The CSS entry slide may already have translated the panel. Measure the
+    // resting border box used by the envelope and its live content clip.
+    if (entering || exiting) node.classList.add("measure-options-boundary");
     const liveRect = node.getBoundingClientRect();
+    node.classList.remove("measure-options-boundary");
     const nextRect = exiting ? trigger.getBoundingClientRect() : liveRect;
     const fullDeltaX = previousRect.left - nextRect.left;
     const fullDeltaY = previousRect.top - nextRect.top;
@@ -682,32 +707,24 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
       else setPopoverEntryComplete(true);
       return;
     }
-    const easing = motionTokens.containerEasing;
     const content = node.querySelector<HTMLElement>(preserveSnapshot || entering || exiting
       ? ".toolbar-panel-presentation-layer" : ".advanced-tab-viewport");
-    const contentAnimation = exiting ? content?.animate(
-      [{ opacity: boundary.contentOpacity }, { opacity: 0, offset: .55 }, { opacity: 0 }],
-      { duration, easing, fill: "both" },
-    ) : sizeMorph || preserveSnapshot || entering ? content?.animate(
-      [
-        { opacity: entering ? boundary.contentOpacity : 0, transform: entering || reduced ? "none" : "translateY(4px)" },
-        { opacity: entering ? boundary.contentOpacity : 0, transform: entering || reduced ? "none" : "translateY(4px)", offset: 0.24 },
-        { opacity: 1, transform: "translateY(0)" },
-      ],
-      {
-        duration,
-        easing,
-        fill: "both",
-      },
-    ) : undefined;
-    const envelope = createEditorContainerMorph(node, previousRect, nextRect, duration, easing,
+    const contentAnimation = exiting || entering || sizeMorph || preserveSnapshot
+      ? content?.animate(tgContentFrames(exiting, boundary?.contentOpacity ?? 0), { duration, fill: "both" })
+      : undefined;
+    const envelope = createEditorContainerMorph(node, previousRect, nextRect, duration,
       entering || exiting ? {
         direction: exiting ? "exit" : "enter",
         liveRect,
+        fromRadius: boundary?.radius,
         triggerRadius: trigger ? getComputedStyle(trigger).borderRadius : undefined,
+        handoffToTrigger: true,
+        fromOpacity: boundary?.shellOpacity,
+        fromFillOpacity: boundary?.fillOpacity,
       } : undefined);
     popoverEnvelopeRef.current = envelope;
     const animation = envelope.animation;
+    if (contentAnimation && animation.startTime !== null) contentAnimation.startTime = animation.startTime;
     playPopoverGhosts();
     popoverMorphRef.current = animation;
     let cleaned = false;
@@ -736,7 +753,9 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
       // own a separate outgoing fade, cleaned by its actual finish callback.
       if (!preserveSnapshot) removePopoverMorphGhost();
       if (exiting) {
-        cleanupMorphAnimation();
+        // Keep the trigger-sized envelope and faded content until the close
+        // commits or a new panel takes over.
+        finishedPopoverExitCleanupRef.current = cleanupMorphAnimation;
         finishClosingPanel();
         return;
       }
@@ -778,10 +797,13 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
   }
 
   function handlePopoverAnimationEnd(event: ReactAnimationEvent<HTMLDivElement>) {
-    if (event.target !== event.currentTarget
-      || event.animationName !== "workspace-task-exit"
-      || panelStage !== "closing") return;
-    finishClosingPanel();
+    if (event.target !== event.currentTarget) return;
+    if (event.animationName === "lazer-sidebar-enter" && panelStage === "open") {
+      setPopoverEntryComplete(true);
+    }
+    if (panelStage === "closing" && ["workspace-task-exit", "lazer-sidebar-exit"].includes(event.animationName)) {
+      finishClosingPanel();
+    }
   }
 
   function clearNovelWorkbenchCloseTimer() {
@@ -804,6 +826,10 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
     window.dispatchEvent(new CustomEvent(workspaceSurfaceChangedEventName, { detail: { surface: "edit" } }));
     clearCloseTimer();
     const node = popoverRef.current;
+    if (node?.contains(document.activeElement) && (panel === "assistant" || panel === "preview")) {
+      toolbarRef.current?.querySelector<HTMLButtonElement>(`[data-workspace-surface="${panel}"]`)
+        ?.focus({ preventScroll: true });
+    }
     if (panel === "advanced" && primaryTask && node && optionsTriggerRef.current && window.matchMedia(desktopOptionsQuery).matches) {
       popoverMotionTokensRef.current = readEditorMotionTokens();
       captureOptionsBoundaryMotion("exit", node.getBoundingClientRect());
@@ -811,7 +837,9 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
       removePopoverMorphGhost();
     } else {
       capturePopoverMotionStart("exit");
-      capturePopoverRect();
+      if (!primaryTask || (panel !== "assistant" && panel !== "preview" && panel !== "timeline")) {
+        capturePopoverRect();
+      }
     }
     setRenderedPanel(panel);
     setPanelStage("closing");
@@ -1274,6 +1302,8 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
     clearCloseTimer();
     clearNovelWorkbenchCloseTimer();
     clearPopoverMorphSettleTimer();
+    finishedPopoverExitCleanupRef.current?.();
+    finishedPopoverExitCleanupRef.current = null;
     popoverMorphRef.current?.cancel();
     popoverEnvelopeRef.current?.cleanup();
     popoverEnvelopeRef.current = null;
@@ -1335,7 +1365,8 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
           panelKey={visiblePanel}
           onEntered={() => setPopoverEntryComplete(true)}
           motionTokens={popoverMotionTokensRef.current!}
-          geometryHandoff={previousPopoverRectRef.current !== null || popoverEnvelopeRef.current !== null || optionsBoundaryMotionRef.current?.direction === "enter"}
+          geometryHandoff={(primaryTask && (visiblePanel === "assistant" || visiblePanel === "preview" || visiblePanel === "timeline"))
+            || previousPopoverRectRef.current !== null || popoverEnvelopeRef.current !== null || optionsBoundaryMotionRef.current?.direction === "enter"}
         >
         <Suspense fallback={<ToolbarPanelLoading panel={visiblePanel} />}>
           {visiblePanel === "preview" ? (
@@ -1358,7 +1389,8 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
           ) : visiblePanel === "timeline" ? (
             <ProjectTimelinePanel />
           ) : (
-            <AdvancedToolsPanel request={advancedRequest} onLayoutModeChange={setAdvancedLayoutMode} />
+            <AdvancedToolsPanel request={advancedRequest} onLayoutModeChange={setAdvancedLayoutMode}
+              entrySettled={popoverEntryComplete && panelStage === "open"} />
           )}
         </Suspense>
         </LoadedToolbarPanelTransition>
@@ -1387,7 +1419,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
           ariaLabel="编辑器工作区"
           selectedKey={requestedSurface}
         >
-          <button data-help-key="editor.control"
+          <button data-help-key="toolbar.edit"
             type="button"
             className={requestedSurface === "edit" ? "is-active" : ""}
             aria-current={requestedSurface === "edit" ? "page" : undefined}
@@ -1398,7 +1430,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
             <GitBranch size={17} />
             编辑
           </button>
-          <button data-help-key="editor.control"
+          <button data-help-key="toolbar.advanced"
             ref={optionsTriggerRef}
             type="button"
             className={requestedSurface === "options" ? "is-active" : ""}
@@ -1413,7 +1445,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
             <Images size={17} />
             选项
           </button>
-          <button data-help-key="editor.control"
+          <button data-help-key="toolbar.assistant"
             type="button"
             className={requestedSurface === "assistant" ? "is-active" : ""}
             aria-current={requestedSurface === "assistant" ? "page" : undefined}
@@ -1422,9 +1454,9 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
             onClick={(event) => void openSurface("assistant", event.detail === 0)}
           >
             <Bot size={17} />
-            AI
+            {assistantName}
           </button>
-          <button data-help-key="editor.control"
+          <button data-help-key="toolbar.preview"
             type="button"
             className={requestedSurface === "preview" ? "is-active" : ""}
             aria-current={requestedSurface === "preview" ? "page" : undefined}
@@ -1435,7 +1467,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
             <Eye size={17} />
             独立预览
           </button>
-          <button data-help-key="editor.control"
+          <button data-help-key="toolbar.exportCartridge"
             type="button"
             className={requestedSurface === "publish" ? "is-active" : ""}
             aria-current={requestedSurface === "publish" ? "page" : undefined}
@@ -1510,7 +1542,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
                 onClick={() => openSurface("assistant")}
               >
                 <Bot size={16} />
-                AI 助手
+                {assistantName}
               </button>
             </GlassSelectionGroup>
           </section>
@@ -1544,7 +1576,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
       {(surfaceLoading || surfaceLoadError) && createPortal(
         <div className="workspace-load-feedback" role={surfaceLoadError ? "alert" : "status"}>
           <span>{surfaceLoadError?.message ?? `正在载入${workspaceSurfaceLabels[requestedSurface]}，原页面已保留…`}</span>
-          {surfaceLoadError && <button type="button" onClick={() => void openSurface(surfaceLoadError.surface)}>重试载入工作区</button>}
+          {surfaceLoadError && <button data-help-key="advanced.retryWorkspace" type="button" onClick={() => void openSurface(surfaceLoadError.surface)}>重试载入工作区</button>}
         </div>, document.body)}
       {(primaryTask || visiblePanel === "cartridge" || (visiblePanel === "advanced" && portalAdvancedPopover)) && toolbarPopover
         ? createPortal(toolbarPopover, document.body)

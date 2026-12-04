@@ -28,6 +28,14 @@ LEGACY_JSON_IMPORT_MAX_BYTES = 512 * 1024 * 1024
 PROJECT_IMPORT_TICKET_MAX_AGE_SECONDS = 15 * 60
 _PROJECT_IMPORT_TICKET_TOKEN = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 
+def _import_revisions(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict) or len(value) > 32 or any(
+        not isinstance(key, str) or len(key) > 200 or not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{64}", revision)
+        for key, revision in value.items()
+    ):
+        raise HTTPException(status_code=400, detail="工程导入版本信息无效。")
+    return value
+
 
 @router.get("/state")
 async def load_project_state(
@@ -54,7 +62,11 @@ async def save_project_state(
     """Merge and persist structured shared editor state."""
 
     try:
-        return {"ok": True, "data": service.public_state(service.save_state(payload))}
+        state = service.save_state(payload)
+        metadata = state.get("project_metadata", {})
+        project_id = metadata.get("projectId")
+        revision = service.written_revisions.get(project_id) if project_id else None
+        return {"ok": True, "data": service.public_state(state), "revision": revision}
     except ProjectImportError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -66,6 +78,35 @@ async def load_project_catalog(
     """Return lightweight project summaries for the home screen."""
 
     return {"ok": True, "data": service.load_catalog()}
+
+
+@router.get("/projects/{project_id}/story-revision")
+async def story_project_revision(project_id: str, service: ProjectStateService = Depends(get_project_state_service)):
+    revision = service.story_project_revision(project_id)
+    if not revision:
+        raise HTTPException(status_code=404, detail="请先保存当前工程。")
+    return {"revision": revision}
+
+
+@router.get("/projects/{project_id}/story-applications/{application_id}")
+async def get_story_application(project_id: str, application_id: str,
+                                service: ProjectStateService = Depends(get_project_state_service)):
+    return {"receipt": service.story_application(project_id, application_id)}
+
+
+@router.put("/projects/{project_id}/story-applications/{application_id}")
+async def apply_story_application(project_id: str, application_id: str, payload: dict[str, Any],
+                                  service: ProjectStateService = Depends(get_project_state_service)):
+    revision = payload.get("revision")
+    candidate = payload.get("project")
+    if (not re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", application_id)
+            or not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{64}", revision)
+            or not isinstance(candidate, dict)):
+        raise HTTPException(status_code=422, detail="剧情控件提交参数无效。")
+    try:
+        return {"receipt": service.apply_story_proposal(project_id, application_id, revision, candidate)}
+    except ProjectImportError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/projects/import")
@@ -89,6 +130,10 @@ async def import_project_file(
     received_bytes = 0
     prefix = bytearray()
     try:
+        expected_revisions = _import_revisions(json.loads(unquote(request.headers.get("x-agentvn-import-revisions", "{}"))))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="工程导入版本信息无效。") from exc
+    try:
         with NamedTemporaryFile(prefix="agentvn-import-", suffix=".vnproj", delete=False) as temporary_file:
             temporary_path = Path(temporary_file.name)
             async for chunk in request.stream():
@@ -110,10 +155,12 @@ async def import_project_file(
 
         if received_bytes == 0:
             raise HTTPException(status_code=400, detail="Project file is empty.")
-        imported = service.import_project_file(temporary_path, source_size_bytes=received_bytes)
+        imported = service.import_project_file(temporary_path, source_size_bytes=received_bytes,
+                                               expected_revisions=expected_revisions)
         return {
             "ok": True,
             "data": imported,
+            "revision": service.written_revisions.get(imported["project_id"]),
             "source_filename": source_filename,
             "source_size_bytes": received_bytes,
         }
@@ -138,6 +185,7 @@ async def import_project_ticket(
     """Consume a one-time desktop ticket and import its selected .vnproj path."""
 
     token = payload.get("token")
+    expected_revisions = _import_revisions(payload.get("project_revisions", {}))
     if not isinstance(token, str) or not _PROJECT_IMPORT_TICKET_TOKEN.fullmatch(token):
         raise HTTPException(status_code=400, detail="Invalid project import ticket.")
     ticket_root = (service.asset_root.parent / "project-import-tickets").resolve()
@@ -185,12 +233,14 @@ async def import_project_ticket(
     ):
         raise HTTPException(status_code=413, detail="LEGACY_JSON_SIZE_LIMIT")
     try:
-        imported = service.import_project_file(source_path, source_size_bytes=source_size)
+        imported = service.import_project_file(source_path, source_size_bytes=source_size,
+                                               expected_revisions=expected_revisions)
     except ProjectImportError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
         "ok": True,
         "data": imported,
+        "revision": service.written_revisions.get(imported["project_id"]),
         "source_filename": source_path.name,
         "source_size_bytes": source_size,
     }
@@ -206,7 +256,7 @@ async def load_project_detail(
     project = service.load_project(project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
-    return {"ok": True, "data": project}
+    return {"ok": True, "data": project, "revision": service.story_project_revision(project_id)}
 
 
 @router.put("/projects/{project_id}")
@@ -234,10 +284,11 @@ async def save_project_detail(
             project,
             size_bytes_override=size_bytes_override,
             size_source="container" if size_bytes_override is not None else None,
+            expected_revision=request.headers.get("x-agentvn-project-revision"),
         )
     except ProjectImportError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"ok": True, "data": saved}
+    return {"ok": True, "data": saved, "revision": service.written_revisions.get(project_id)}
 
 
 @router.delete("/projects/{project_id}")

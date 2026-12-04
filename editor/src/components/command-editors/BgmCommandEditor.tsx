@@ -32,7 +32,7 @@ export function BgmCommandEditor({ command, onChange }: { command: BgmCommand; o
         />
       )}
       <label>
-        播放动作 <FieldHelp field="action" />
+        播放动作 <FieldHelp field="action" helpKey="command.bgm.action" />
         <RichSelect
           value={normalized.action}
           options={bgmActionOptions}
@@ -42,7 +42,7 @@ export function BgmCommandEditor({ command, onChange }: { command: BgmCommand; o
       </label>
       {normalized.action === "play" && (
         <label>
-          音量 <FieldHelp field="volume" />
+          音量 <FieldHelp field="volume" helpKey="command.bgm.volume" />
           <NumberInput
             type="number"
             min="0"
@@ -55,7 +55,7 @@ export function BgmCommandEditor({ command, onChange }: { command: BgmCommand; o
         </label>
       )}
       <label>
-        {normalized.action === "play" ? "播放效果" : "停止效果"} <FieldHelp field="fade_ms" />
+        {normalized.action === "play" ? "播放效果" : "停止效果"} <FieldHelp field="fade_ms" helpKey="command.bgm.fadeMs" />
         <RichSelect
           value={effect}
           options={effectOptions}
@@ -69,7 +69,7 @@ export function BgmCommandEditor({ command, onChange }: { command: BgmCommand; o
       </label>
       {effect === "fade" && (
         <label>
-          {normalized.action === "play" ? "淡入时长（毫秒）" : "淡出时长（毫秒）"} <FieldHelp field="fade_ms" />
+          {normalized.action === "play" ? "淡入时长（毫秒）" : "淡出时长（毫秒）"} <FieldHelp field="fade_ms" helpKey="command.bgm.fadeMs" />
           <NumberInput
             type="number"
             min="0"

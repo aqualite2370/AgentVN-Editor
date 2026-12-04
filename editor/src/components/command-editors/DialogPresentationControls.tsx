@@ -59,12 +59,12 @@ export function DialogPresentationControls({ command, onChange }: {
       <input type="checkbox" checked={Boolean(command.clear_nvl_page_before)}
         data-help-key="command.nvl.clearPage"
         onChange={event => onChange({ clear_nvl_page_before: event.target.checked })} />
-      <span>显示本句前清空 NVL 页面</span><FieldHelp field="clear_nvl_page_before" />
+      <span>显示本句前清空 NVL 页面</span><FieldHelp field="clear_nvl_page_before" helpKey="command.nvl.clearPage" />
     </label>}
     {effective === "bubble" && <fieldset className="dialog-bubble-position-fields">
       <legend>气泡定位</legend>
       <label>锚点
-        <RichSelect ariaLabel="气泡锚点" variant="compact" value={fixed ? "fixed" : "character"}
+        <RichSelect helpKey="command.dialog.bubbleAnchor" ariaLabel="气泡锚点" variant="compact" value={fixed ? "fixed" : "character"}
           options={[{ value: "character", label: "跟随发言角色" }, { value: "fixed", label: "固定屏幕位置" }]}
           onChange={value => onChange({ bubble_position: value === "fixed"
             ? { mode: "fixed", x: 50, y: 20 } : { mode: "character", offset_x: 0, offset_y: 0 } })} />

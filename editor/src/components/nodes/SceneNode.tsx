@@ -5,8 +5,11 @@ import { backendClient } from "../../api/backendClient";
 import { requestAdvancedTools } from "../advanced/advancedToolsBridge";
 import { getProviderSelectionPayload } from "../../providers/providerRegistry";
 import type { ProviderSelectionPayload } from "../../providers/types";
-import { useEditorStore } from "../../store/editorStore";
+import { createSceneGenerationDraft, useEditorStore } from "../../store/editorStore";
 import { useProjectStore } from "../../store/projectStore";
+import { nanoid } from "nanoid";
+import type { SceneMemoryOperation, SceneMemoryUpdate } from "../../api/types";
+import { captureGenerationTarget, useSceneGenerationConfirmation } from "../editor/SceneGenerationConfirmation";
 import type { Choice } from "../../types/commands";
 import type { EditorEdge, EditorNode } from "../../types/nodes";
 import type { SceneBeat } from "../../types/scene";
@@ -180,13 +183,8 @@ function filteredVisualAssetDetail(references: RemovedGeneratedAssetReference[])
 }
 
 export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
-  const nodes = useEditorStore((state) => state.nodes);
-  const edges = useEditorStore((state) => state.edges);
   const globalMemoryMode = useEditorStore((state) => state.memoryMode);
-  const applyGeneratedScene = useEditorStore((state) => state.applyGeneratedScene);
-  const applyGeneratedBranchScene = useEditorStore((state) => state.applyGeneratedBranchScene);
-  const applyGeneratedSceneToNode = useEditorStore((state) => state.applyGeneratedSceneToNode);
-  const connectChoiceTargetsFromSceneIds = useEditorStore((state) => state.connectChoiceTargetsFromSceneIds);
+  const confirmGeneration = useSceneGenerationConfirmation();
   const activeGeneration = useEditorStore((state) => state.activeGeneration);
   const beginGeneration = useEditorStore((state) => state.beginGeneration);
   const endGeneration = useEditorStore((state) => state.endGeneration);
@@ -195,10 +193,9 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
   const appendGenerationDecisionDelta = useEditorStore((state) => state.appendGenerationDecisionDelta);
   const addGenerationTrace = useEditorStore((state) => state.addGenerationTrace);
   const setNotice = useEditorStore((state) => state.setNotice);
-  const [isGenerating, setIsGenerating] = useState(false);
+  const [runningToken, setRunningToken] = useState<string>();
   const [streamText, setStreamText] = useState("");
   const [streamStatus, setStreamStatus] = useState("");
-  const generationInFlightRef = useRef(false);
   const clickStartRef = useRef<{ x: number; y: number; valid: boolean } | null>(null);
   const pointerMovedRef = useRef(false);
   const scene = data.scene;
@@ -206,7 +203,8 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
   const isAiGenerated = source === "ai_generated";
   const isAiEdited = source === "ai_edited";
   const isImported = source === "imported";
-  const isThisNodeGenerating = isGenerating || activeGeneration?.nodeId === id;
+  const isGenerating = !!runningToken && activeGeneration?.token === runningToken;
+  const isThisNodeGenerating = activeGeneration?.nodeId === id;
   const choices = scene?.commands.filter((command) => command.type === "choice").flatMap((command) => command.choices) ?? [];
   const shouldShowChoiceHandles = choices.length > 0;
 
@@ -249,8 +247,7 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
   async function generateNext(event: MouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
     if (!scene) return;
-    selectNode(id);
-    if (generationInFlightRef.current || activeGeneration?.nodeId === id) {
+    if (activeGeneration?.nodeId === id) {
       setNotice("当前节点正在生成后续，请等待这次生成完成后再点击。", "warning");
       return;
     }
@@ -275,7 +272,34 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
       });
       return;
     }
-    const selectedProvider: ProviderSelectionPayload = providerSelection;
+    const initial = useEditorStore.getState();
+    const projectId = useProjectStore.getState().projectId;
+    const memoryBackendUrl = backendClient.getBaseUrl();
+    const targetIsCurrent = captureGenerationTarget();
+    const shouldReplaceCurrentNode = isBlankScene(scene);
+    const incomingContext = shouldReplaceCurrentNode ? findIncomingSceneContext(id, initial.nodes, initial.edges) : undefined;
+    const contextScene = incomingContext?.scene ?? scene;
+    const contextNodeId = incomingContext?.nodeId ?? id;
+    const branchEntry = shouldReplaceCurrentNode ? undefined : findBranchEntryPoint(id, scene, initial.nodes, initial.edges);
+    const allBranchChoices = branchEntry?.choices ?? [];
+    const branchChoices = collectUnlinkedBranchChoices(branchEntry?.sourceNodeId ?? id, allBranchChoices, initial.nodes, initial.edges);
+    const usesModel = allBranchChoices.length === 0 || branchChoices.length > 0;
+    if (!await confirmGeneration({
+      title: shouldReplaceCurrentNode ? "生成当前场景？"
+        : branchChoices.length ? `生成 ${branchChoices.length} 条分支后续？`
+        : usesModel ? "生成后续场景？" : "补连已有分支？",
+      detail: shouldReplaceCurrentNode ? "生成结果将填入当前场景。" : usesModel ? undefined : "将补全指向已有目标的连线。",
+      usesModel,
+    })) return;
+    const currentProvider = getProviderSelectionPayload("text_generation");
+    if (!targetIsCurrent() || !currentProvider
+      || currentProvider.connection_id !== providerSelection.connection_id
+      || currentProvider.model_id !== providerSelection.model_id) {
+      setNotice("场景或模型已变化，请重新发起生成。", "warning");
+      return;
+    }
+    const selectedProvider: ProviderSelectionPayload = currentProvider;
+    selectNode(id);
     if (selectedProvider.parameters?.thinking_mode === true) {
       setNotice({
         tone: "warning",
@@ -298,24 +322,36 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
       setNotice(generationLock.activeNodeId === id ? "当前节点正在生成后续，请等待这次生成完成后再点击。" : "已有场景正在生成后续，请等待当前生成完成后再点击。", "warning");
       return;
     }
+    const protectedIds = [id, contextNodeId, ...(branchEntry ? [branchEntry.sourceNodeId] : [])];
+    const draft = createSceneGenerationDraft(generationLock.token, protectedIds);
+    const sessionMatches = () => draft.currentSession() && useProjectStore.getState().projectId === projectId;
+    function canContinue() {
+      if (!sessionMatches()) return false;
+      if (draft.isCurrent()) return true;
+      setNotice("生成期间场景已变化，结果未写入。", "warning");
+      return false;
+    }
+    const setActiveDebugStatus = (status: string) => { if (sessionMatches()) setGenerationDebugStatus(status); };
+    const appendActiveDelta = (delta: string) => { if (sessionMatches()) appendGenerationDecisionDelta(delta); };
+    const addActiveTrace: typeof addGenerationTrace = (trace) => { if (sessionMatches()) addGenerationTrace(trace); };
+    const commitDraft = (description: string, memory?: SceneMemoryOperation) => {
+      const result = draft.commit(description, memory);
+      if (result === "conflict") setNotice("生成期间画布已变化，结果未写入。", "warning");
+      return result;
+    };
 
-    generationInFlightRef.current = true;
-    setIsGenerating(true);
+    setRunningToken(generationLock.token);
     setStreamText("");
     setStreamStatus("准备连接模型...");
     try {
       const memoryMode = data.memoryMode ?? globalMemoryMode;
       const generationAssetManifest = useProjectStore.getState().assetManifest;
-      const shouldReplaceCurrentNode = isBlankScene(scene);
-      const incomingContext = shouldReplaceCurrentNode ? findIncomingSceneContext(id, nodes, edges) : undefined;
-      const contextScene = incomingContext?.scene ?? scene;
-      const contextNodeId = incomingContext?.nodeId ?? id;
       const generationOutline = data.aiSettings.generationOutline?.trim() || null;
       const editorContextPackage = buildEditorGenerationContextPackage({
         currentNodeId: id,
         contextNodeId,
-        nodes,
-        edges,
+        nodes: initial.nodes,
+        edges: initial.edges,
         assetManifest: generationAssetManifest,
         memoryMode,
         providerSelection: selectedProvider,
@@ -337,8 +373,7 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
         setGenerationDebugStatus("上下文超过预算，已优先保留当前节点并压缩远端场景。");
       }
 
-      async function extractGeneratedMemory(generatedScene: SceneBeat): Promise<boolean> {
-        if (!data.aiSettings.autoExtractMemory) return true;
+      async function extractGeneratedMemory(generatedScene: SceneBeat): Promise<SceneMemoryUpdate | undefined> {
         const memoryProviderSelection = memoryExtractionSelection(selectedProvider);
         try {
           setStreamStatus("正在流式抽取记忆...");
@@ -352,65 +387,87 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
             },
             {
               onStatus: (status) => {
-                setStreamStatus(status);
-                setGenerationDebugStatus(status);
+                if (sessionMatches()) setStreamStatus(status);
+                setActiveDebugStatus(status);
               },
-              onTrace: addGenerationTrace,
+              onTrace: addActiveTrace,
             },
           );
-          if (data.aiSettings.autoApplyMemory) await backendClient.applyMemoryUpdate(update, generatedScene.chapter);
-          return true;
+          if (!sessionMatches()) return undefined;
+          return { chapter: generatedScene.chapter, update };
         } catch (error) {
+          if (!sessionMatches()) return undefined;
           reportFrontendError("editor.scene-generation", error, {
             operation: "extract-memory",
             sceneId: scene?.scene_id ?? generatedScene.scene_id,
           });
-          const detail = error instanceof Error ? error.message : "AI 记忆抽取失败";
-          setNotice({
-            tone: "warning",
-            reportable: false,
-            source: "AI Generation / Memory Extraction",
-            message: "记忆抽取未完成：剧情已写入节点，但记忆结构化写入失败。",
-            detail: `记忆抽取失败：${detail}。剧情已生成并写入节点。`,
-            action: memoryProviderSelection.parameters?.thinking_mode === true
-              ? "当前模型启用了思考模式，记忆抽取已改用 JSON 兼容模式；如果仍频繁失败，建议关闭自动记忆抽取或改用更快的非思考文本模型。"
-              : "可稍后重试，或在模型配置中调大请求超时、切换结构化模式为自动兼容/JSON 兼容。",
-            context: {
-              connection_id: memoryProviderSelection.connection_id,
-              model_id: memoryProviderSelection.model_id,
-              structured_mode: memoryProviderSelection.parameters?.structured_mode ?? "auto",
-              thinking_mode: memoryProviderSelection.parameters?.thinking_mode === true,
-              request_timeout_seconds: memoryProviderSelection.parameters?.request_timeout_seconds,
-              generated_scene_id: generatedScene.scene_id,
-            },
-          });
-          return false;
+          return undefined;
         }
       }
 
-      let latestBranchState = useEditorStore.getState();
-      const branchEntry = shouldReplaceCurrentNode
-        ? undefined
-        : findBranchEntryPoint(id, scene, latestBranchState.nodes, latestBranchState.edges);
-      if (branchEntry && branchEntry.choices.length > 0) {
-        const connectedTargetCount = connectChoiceTargetsFromSceneIds(branchEntry.sourceNodeId);
-        if (connectedTargetCount > 0) latestBranchState = useEditorStore.getState();
+      async function publishGeneratedScenes(description: string, scenes: SceneBeat[]) {
+        const updates: SceneMemoryUpdate[] = [];
+        let extractionFailures = 0;
+        if (data.aiSettings.autoExtractMemory) {
+          for (const generatedScene of scenes) {
+            if (!canContinue()) return undefined;
+            const extracted = await extractGeneratedMemory(generatedScene);
+            if (!extracted) extractionFailures++;
+            else if (data.aiSettings.autoApplyMemory && (extracted.update.invalidated_relations.length
+              || extracted.update.new_relations.length || extracted.update.emotion_snapshots.length)) updates.push(extracted);
+          }
+        }
+        if (!canContinue()) return undefined;
+        const operation = updates.length
+          ? { projectId, operationId: nanoid(), backendUrl: memoryBackendUrl, revision: 0 } : undefined;
+        if (commitDraft(description, operation) !== "applied") return undefined;
+        let writeError: string | undefined;
+        if (operation) {
+          try {
+            setStreamStatus("正在保存场景记忆...");
+            await backendClient.applySceneMemory(operation, updates);
+          } catch (error) {
+            // The request may have committed despite losing its response. Keep the operation ID in history.
+            writeError = error instanceof Error ? error.message : String(error);
+          }
+        }
+        return sessionMatches() ? { extractionFailures, writeError } : undefined;
       }
-      const allBranchChoices = branchEntry?.choices ?? [];
-      const branchChoices = shouldReplaceCurrentNode
-        ? []
-        : collectUnlinkedBranchChoices(branchEntry?.sourceNodeId ?? id, allBranchChoices, latestBranchState.nodes, latestBranchState.edges);
+
+      function showMemoryWarning(result: { extractionFailures: number; writeError?: string }, branchWarning?: string) {
+        if (!result.extractionFailures && !result.writeError) return false;
+        setNotice({
+          tone: "warning",
+          reportable: false,
+          source: "AI Generation / Memory",
+          message: branchWarning ?? "剧情已写入，部分记忆未完成。",
+          detail: [
+            result.extractionFailures ? `${result.extractionFailures} 个场景的记忆抽取失败。` : "",
+            result.writeError ? `未确认记忆保存结果。${result.writeError}` : "",
+          ].filter(Boolean).join("\n"),
+        });
+        return true;
+      }
+
+      const connectedTargetCount = branchEntry && allBranchChoices.length
+        ? draft.read().connectChoiceTargetsFromSceneIds(branchEntry.sourceNodeId) : 0;
       if (!shouldReplaceCurrentNode && allBranchChoices.length > 0 && branchChoices.length === 0) {
+        if (connectedTargetCount && canContinue()) {
+          const result = commitDraft(`补连了 ${connectedTargetCount} 条已有分支。`);
+          if (result === "applied") setNotice(`已补连 ${connectedTargetCount} 条已有分支。`, "success");
+          return;
+        }
         setNotice("当前场景的选项分支都已有目标场景或连线，未生成新的默认后续。", "info");
         return;
       }
       if (branchChoices.length > 0) {
-        const createdScenes: string[] = [];
+        const completedScenes: SceneBeat[] = [];
         const removedAssetReferences: RemovedGeneratedAssetReference[] = [];
-        let memoryWarningCount = 0;
+        let failedBranch: string | undefined;
         for (const [branchIndex, choice] of branchChoices.entries()) {
+          if (!canContinue()) return;
           const branchLabel = choiceDisplayLabel(choice);
-          const latestState = useEditorStore.getState();
+          const latestState = draft.read();
           const branchContextPackage = buildEditorGenerationContextPackage({
             currentNodeId: branchEntry?.sourceNodeId ?? id,
             contextNodeId,
@@ -437,6 +494,7 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
           try {
             branchGenerated = await backendClient.generateSceneStream(
               {
+                project_id: projectId,
                 current_scene: JSON.stringify(contextScene),
                 target_scene_stub: JSON.stringify(buildBranchTargetStub(scene, choice)),
                 previous_summary: [
@@ -452,17 +510,19 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
               },
               {
                 onStatus: (status) => {
-                  setStreamStatus(`分支 ${branchIndex + 1}/${branchChoices.length}：${status}`);
-                  setGenerationDebugStatus(`分支 ${branchIndex + 1}/${branchChoices.length}：${status}`);
+                  const message = `分支 ${branchIndex + 1}/${branchChoices.length}：${status}`;
+                  if (sessionMatches()) setStreamStatus(message);
+                  setActiveDebugStatus(message);
                 },
                 onDelta: (delta) => {
-                  setStreamText((current) => `${current}${delta}`);
-                  appendGenerationDecisionDelta(delta);
+                  if (sessionMatches()) setStreamText((current) => `${current}${delta}`);
+                  appendActiveDelta(delta);
                 },
-                onTrace: addGenerationTrace,
+                onTrace: addActiveTrace,
               },
             );
           } catch (error) {
+            if (!sessionMatches()) return;
             reportFrontendError("editor.scene-generation", error, {
               operation: "generate-branch",
               sceneId: scene.scene_id,
@@ -476,41 +536,32 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
               action: "检查模型连接、Token、Base URL 与后端日志后重试。",
               context: { nodeId: id, sceneId: scene.scene_id, branchSourceNodeId: branchEntry?.sourceNodeId ?? id, choiceId: choice.choice_id, choiceText: choice.text },
             });
-            return;
+            failedBranch = branchLabel;
+            break;
           }
 
+          if (!canContinue()) return;
           const sanitizedBranch = sanitizeGeneratedSceneAssetReferences(branchGenerated, generationAssetManifest);
           branchGenerated = sanitizedBranch.scene;
           removedAssetReferences.push(...sanitizedBranch.removed);
-          const appliedBranch = applyGeneratedBranchScene(branchEntry?.sourceNodeId ?? id, choice.choice_id, branchGenerated, {
+          const appliedBranch = draft.read().applyGeneratedBranchScene(branchEntry?.sourceNodeId ?? id, choice.choice_id, branchGenerated, {
             branchIndex,
             branchCount: branchChoices.length,
           });
-          const generatedScene = appliedBranch.node?.data.scene ?? branchGenerated;
-          createdScenes.push(generatedScene.scene_id);
-          if (!(await extractGeneratedMemory(generatedScene))) {
-            memoryWarningCount += 1;
-          }
+          if (appliedBranch.node?.data.scene) completedScenes.push(appliedBranch.node.data.scene);
         }
-        if (memoryWarningCount > 0) {
-          setNotice({
-            tone: "warning",
-            reportable: false,
-            source: "AI Generation / Branch Generation",
-            message: `已生成并链接 ${createdScenes.length} 条分支后续，但 ${memoryWarningCount} 条分支记忆抽取未完成。`,
-            detail: [
-              `已写入的分支场景：${createdScenes.join("、")}。剧情节点已保留，记忆可稍后重新抽取。`,
-              removedAssetReferences.length > 0 ? filteredVisualAssetDetail(removedAssetReferences) : "",
-            ].filter(Boolean).join("\n"),
-            action: "如频繁出现记忆抽取失败，请检查模型结构化输出模式、超时和 Token 预算。",
-            context: {
-              nodeId: id,
-              sceneId: scene.scene_id,
-              generatedSceneIds: createdScenes,
-              memoryWarningCount,
-              ignoredVisualAssetReferences: removedAssetReferences,
-            },
-          });
+        if (!completedScenes.length && failedBranch) return;
+        if (!canContinue()) return;
+        const published = await publishGeneratedScenes(
+          `涉及 ${completedScenes.length} 条新分支${connectedTargetCount ? `和 ${connectedTargetCount} 条补连` : ""}。`,
+          completedScenes,
+        );
+        if (!published) return;
+        const createdScenes = completedScenes.map((item) => item.scene_id);
+        const branchWarning = failedBranch ? `已保存 ${createdScenes.length} 条分支。「${failedBranch}」生成失败。` : undefined;
+        if (showMemoryWarning(published, branchWarning)) return;
+        if (branchWarning) {
+          setNotice(branchWarning, "warning");
           return;
         }
         if (removedAssetReferences.length > 0) {
@@ -538,9 +589,10 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
       try {
         generated = await backendClient.generateSceneStream(
           {
+            project_id: projectId,
             current_scene: JSON.stringify(contextScene),
             target_scene_stub: shouldReplaceCurrentNode ? JSON.stringify(scene) : null,
-            previous_summary: buildPreviousSummary(contextNodeId, nodes, edges),
+            previous_summary: buildPreviousSummary(contextNodeId, initial.nodes, initial.edges),
             author_goal: data.aiSettings.authorGoal,
             generation_outline: generationOutline,
             editor_context: editorContextPackage.context,
@@ -550,17 +602,18 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
           },
           {
             onStatus: (status) => {
-              setStreamStatus(status);
-              setGenerationDebugStatus(status);
+              if (sessionMatches()) setStreamStatus(status);
+              setActiveDebugStatus(status);
             },
             onDelta: (delta) => {
-              setStreamText((current) => `${current}${delta}`);
-              appendGenerationDecisionDelta(delta);
+              if (sessionMatches()) setStreamText((current) => `${current}${delta}`);
+              appendActiveDelta(delta);
             },
-            onTrace: addGenerationTrace,
+            onTrace: addActiveTrace,
           },
         );
       } catch (error) {
+        if (!sessionMatches()) return;
         reportFrontendError("editor.scene-generation", error, {
           operation: "generate-next",
           sceneId: scene.scene_id,
@@ -576,15 +629,17 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
         return;
       }
 
+      if (!canContinue()) return;
       const sanitizedGenerated = sanitizeGeneratedSceneAssetReferences(generated, generationAssetManifest);
       generated = sanitizedGenerated.scene;
       const applied = shouldReplaceCurrentNode
-        ? applyGeneratedSceneToNode(id, generated, { preserveSceneId: true, preserveChapter: true, generatedFromNodeId: contextNodeId })
-        : applyGeneratedScene(id, generated);
+        ? draft.read().applyGeneratedSceneToNode(id, generated, { preserveSceneId: true, preserveChapter: true, generatedFromNodeId: contextNodeId })
+        : draft.read().applyGeneratedScene(id, generated);
       const generatedScene = applied.node?.data.scene ?? generated;
-
-      const memoryOk = await extractGeneratedMemory(generatedScene);
-      if (!memoryOk) return;
+      const published = await publishGeneratedScenes(
+        shouldReplaceCurrentNode ? `场景「${scene.title}」。` : `后续场景「${generated.title}」。`, [generatedScene],
+      );
+      if (!published || showMemoryWarning(published)) return;
 
       if (sanitizedGenerated.removed.length > 0) {
         setNotice({
@@ -609,6 +664,7 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
         setNotice(applied.linked ? "生成后续完成" : "源场景已有后续，新生成卡片已放在旁边但未自动连线，请手动选择要接哪条剧情。", applied.linked ? "success" : "warning");
       }
     } catch (error) {
+      if (!sessionMatches()) return;
       reportFrontendError("editor.scene-generation", error, {
         operation: "generate",
         sceneId: scene.scene_id,
@@ -622,10 +678,9 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
         context: { nodeId: id, sceneId: scene.scene_id },
       });
     } finally {
-      generationInFlightRef.current = false;
+      if (sessionMatches()) setStreamStatus("");
       endGeneration(generationLock.token);
-      setIsGenerating(false);
-      setStreamStatus("");
+      setRunningToken((token) => token === generationLock.token ? undefined : token);
     }
   }
 

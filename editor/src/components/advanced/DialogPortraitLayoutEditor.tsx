@@ -29,19 +29,19 @@ export function DialogPortraitLayoutEditor({ draft, onChange, onSamplePreview }:
     <summary>对白头像布局</summary>
     <div style={{ display: "grid", gap: 8, minWidth: 0 }}>
     <label className="runtime-layout-custom-toggle">
-      <input type="checkbox" checked={showSample} onChange={event => {
+      <input data-help-key="layout.portrait.sample" type="checkbox" checked={showSample} onChange={event => {
         setShowSample(event.currentTarget.checked);
         onSamplePreview(event.currentTarget.checked);
       }} /> 使用示例头像预览
     </label>
-    <label>摆放方式<RichSelect ariaLabel="头像摆放方式"
+    <label>摆放方式<RichSelect helpKey="layout.portrait.position" ariaLabel="头像摆放方式"
       value={stagePlacement ? "stage-left" : "nameplate"}
       options={[{ value: "stage-left", label: "对白左下 · 独立大头像" }, { value: "nameplate", label: "姓名容器左侧" }]}
       onChange={placement => onChange(updateDialogPortraitLayout(draft, { ...config, placement }))} /></label>
-    <label>切入效果<RichSelect ariaLabel="头像切入效果" value={config.entrance ?? "slide-left"}
+    <label>切入效果<RichSelect helpKey="layout.portrait.transition" ariaLabel="头像切入效果" value={config.entrance ?? "slide-left"}
       options={[{ value: "slide-left", label: "从左向右" }, { value: "none", label: "不切入" }]}
       onChange={entrance => onChange(updateDialogPortraitLayout(draft, { ...config, entrance }))} /></label>
-    <label>图片适配<RichSelect ariaLabel="头像图片适配" value={config.fit ?? "contain"}
+    <label>图片适配<RichSelect helpKey="layout.portrait.fit" ariaLabel="头像图片适配" value={config.fit ?? "contain"}
       options={[{ value: "contain", label: "完整显示" }, { value: "cover", label: "铺满裁切 · 顶部对齐" }]}
       onChange={fit => onChange(updateDialogPortraitLayout(draft, { ...config, fit }))} /></label>
     <p className="runtime-layout-field-note">在对白事件绑定头像。尺寸随画面缩放，左下大头像会为姓名与正文留出空间。</p>

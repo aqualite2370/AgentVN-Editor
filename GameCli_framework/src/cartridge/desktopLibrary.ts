@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { nanoid } from "nanoid";
 import type { CartridgePackage as SharedCartridgePackage, CartridgeValidationResult } from "../../../shared/cartridge/types";
+import { validateStoryControlMedia, validateStoryControlReferences } from "../../../shared/cartridge/validators";
 import { reportFrontendError } from "../../../shared/logging/frontendErrorLogger";
 import { importRuntimeCartridgeFromArrayBuffer } from "./importCartridge";
 import { isTauriRuntime } from "../utils/platform";
@@ -154,6 +155,18 @@ type UnpackedPreviewPayload = {
 };
 
 function unpackedPreviewToGame(payload: UnpackedPreviewPayload, previewRoot: string): LibraryGame {
+  const hasStoryControls = payload.uiSkin?.storyControls !== undefined
+    || (Array.isArray(payload.script.scenes) && payload.script.scenes.some(scene =>
+      Array.isArray(scene?.commands) && scene.commands.some(command => command?.type === "story_control")));
+  if (hasStoryControls) {
+    const assets = payload.manifest.assets;
+    const unavailable = new Set(assets.filter(asset => !payload.assetUrls?.[asset.asset_id]).map(asset => asset.asset_id));
+    const issues = [
+      ...validateStoryControlReferences(payload.script, payload.uiSkin?.storyControls).errors,
+      ...validateStoryControlMedia(payload.script, payload.uiSkin?.storyControls, assets, unavailable).errors,
+    ];
+    if (issues.length) throw new Error(issues.map(item => item.message).join("\n"));
+  }
   const now = new Date().toISOString();
   const galleryItems = payload.gallery?.items ?? [];
   return {

@@ -125,6 +125,14 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 6767,
     strictPort: true,
+    proxy: {
+      "^/__agentvn/official-releases$": {
+        target: "https://agentvn.space",
+        changeOrigin: true,
+        rewrite: () => "/api/releases",
+        proxyTimeout: 4000,
+      },
+    },
   },
   envPrefix: ["VITE_", "TAURI_"],
   build: {

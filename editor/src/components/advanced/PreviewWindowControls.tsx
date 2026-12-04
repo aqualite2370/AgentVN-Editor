@@ -428,7 +428,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
       </dl>
       <p className="preview-launch-hint">使用当前编辑草稿生成临时预览，不修改已保存的工程；启动前会检查场景连线与素材。</p>
       <label className="preview-gallery-option" title="仅影响本次预览，不改变正式游戏的画廊进度。">
-        <input type="checkbox" checked={unlockAllGallery} disabled={busy}
+        <input data-help-key="preview.unlockGallery" type="checkbox" checked={unlockAllGallery} disabled={busy}
           onChange={(event) => setUnlockAllGallery(event.target.checked)} />
         <span>直接解锁全部画廊</span>
       </label>
@@ -479,7 +479,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
         </section>
       )}
       <details className="preview-launch-maintenance">
-        <summary>工程重载</summary>
+        <summary data-help-key="preview.reloadOptions">工程重载</summary>
         <p>将以已保存的后端状态替换当前编辑草稿，请先保存改动。</p>
         <button type="button" data-help-key="preview.reload-project" onClick={() => void reloadProjectFromBackend()} disabled={busy}>
           从后端重载工程

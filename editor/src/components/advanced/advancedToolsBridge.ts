@@ -7,6 +7,7 @@ export interface AdvancedToolsRequest {
   message?: string;
   /** Navigate as an options workspace, rather than an auxiliary overlay. */
   workspaceNavigation?: boolean;
+  storyControlId?: string;
   assetStudioContext?: AssetStudioOpenContext & {
     onApplyAsset?: (asset: GeneratedAssetRecord) => void;
   };

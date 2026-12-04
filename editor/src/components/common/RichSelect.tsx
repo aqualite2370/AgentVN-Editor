@@ -43,6 +43,8 @@ export function RichSelect<T extends string>({
   variant = "default",
   className,
   portalContainer,
+  searchLabel,
+  menuMinWidth,
 }: {
   value: T;
   options: ReadonlyArray<RichSelectOption<T>>;
@@ -57,14 +59,28 @@ export function RichSelect<T extends string>({
   className?: string;
   /** A modal may keep its popup inside its input-owned portal layer. */
   portalContainer?: HTMLElement | null;
+  searchLabel?: string;
+  menuMinWidth?: number;
 }) {
   const id = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const listboxRef = useRef<HTMLElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const filteredOptions = useMemo(() => {
+    const tokens = query.trim().normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+    if (!searchLabel || !tokens.length) return options;
+    return options.filter(option => {
+      const label = typeof option.label === "string" ? option.label : option.value;
+      const normalized = label.normalize("NFKC").toLowerCase();
+      return tokens.every(token => normalized.includes(token));
+    });
+  }, [options, query, searchLabel]);
   const selectedIndex = options.findIndex((option) => option.value === value);
-  const enabledIndexes = useMemo(() => options.map((option, index) => ({ option, index })).filter(({ option }) => !option.disabled).map(({ index }) => index), [options]);
+  const filteredSelectedIndex = filteredOptions.findIndex((option) => option.value === value);
+  const enabledIndexes = useMemo(() => filteredOptions.flatMap((option, index) => option.disabled ? [] : [index]), [filteredOptions]);
   const [activeIndex, setActiveIndex] = useState(() => selectedIndex >= 0 ? selectedIndex : enabledIndexes[0] ?? -1);
   const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
   const [position, setPosition] = useState<RichSelectPosition>({
@@ -81,7 +97,7 @@ export function RichSelect<T extends string>({
     const rect = trigger.getBoundingClientRect();
     const gap = 8;
     const viewportGap = 12;
-    const minWidth = variant === "hero" ? 280 : 180;
+    const minWidth = menuMinWidth ?? (variant === "hero" ? 280 : 180);
     const width = Math.max(rect.width, minWidth);
     const viewport = readViewportMetrics();
     const belowSpace = viewport.bottom - rect.bottom - viewportGap;
@@ -97,22 +113,27 @@ export function RichSelect<T extends string>({
     );
 
     setPosition({ top, bottom, left, width, maxHeight, placement });
-  }, [variant]);
+  }, [menuMinWidth, variant]);
 
   useEffect(() => setMounted(true), []);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
     updatePosition();
-  }, [isOpen, updatePosition, options.length]);
+  }, [isOpen, updatePosition, filteredOptions.length]);
+
+  useLayoutEffect(() => {
+    if (isOpen && searchLabel) searchRef.current?.focus({ preventScroll: true });
+  }, [isOpen, searchLabel]);
 
   useEffect(() => {
     if (!isOpen) return;
 
     function handlePointerDown(event: PointerEvent) {
       const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || listboxRef.current?.contains(target)) return;
+      if (triggerRef.current?.contains(target) || listboxRef.current?.contains(target) || searchRef.current?.contains(target)) return;
       setIsOpen(false);
+      setQuery("");
     }
 
     function handleViewportChange() {
@@ -128,12 +149,9 @@ export function RichSelect<T extends string>({
   }, [isOpen, updatePosition]);
 
   useEffect(() => {
-    if (selectedIndex >= 0) {
-      setActiveIndex(selectedIndex);
-    } else if (!enabledIndexes.includes(activeIndex)) {
-      setActiveIndex(enabledIndexes[0] ?? -1);
-    }
-  }, [enabledIndexes, selectedIndex]);
+    setActiveIndex(current => enabledIndexes.includes(filteredSelectedIndex)
+      ? filteredSelectedIndex : enabledIndexes.includes(current) ? current : enabledIndexes[0] ?? -1);
+  }, [enabledIndexes, filteredSelectedIndex]);
 
   useLayoutEffect(() => {
     if (!isOpen || activeIndex < 0) return;
@@ -165,16 +183,18 @@ export function RichSelect<T extends string>({
   }
 
   function selectOption(index: number) {
-    const option = options[index];
+    const option = filteredOptions[index];
     if (!option || option.disabled) return;
     onChange(option.value);
     setIsOpen(false);
+    setQuery("");
     window.requestAnimationFrame(() => triggerRef.current?.focus());
   }
 
   function toggleListbox() {
     if (isOpen) {
       setIsOpen(false);
+      setQuery("");
       return;
     }
     openListbox();
@@ -229,6 +249,52 @@ export function RichSelect<T extends string>({
   ].filter(Boolean).join(" ");
   const rootClasses = ["rich-select", `is-${variant}`, className ?? ""].filter(Boolean).join(" ");
   const listboxId = `${id}-listbox`;
+  const popoverClass = `rich-select-popover is-${variant} is-${position.placement}`;
+  const popoverStyle = { top: position.top, bottom: position.bottom, left: position.left,
+    width: position.width, maxHeight: position.maxHeight };
+  const listbox = <GlassSelectionGroup
+    ref={listboxRef}
+    id={listboxId}
+    className={searchLabel ? "rich-select-search-results" : popoverClass}
+    role="listbox"
+    ariaLabel={ariaLabel}
+    selectedKey={value}
+    scrollAxis="y"
+    revealSelectionOnMeasure={false}
+    viewportClassName="rich-select-viewport selection-scroll-region"
+    viewportStyle={{ maxHeight: Math.max(0, position.maxHeight - (searchLabel ? 55 : 14)) }}
+    style={searchLabel ? undefined : popoverStyle}
+    onMouseDown={(event) => event.preventDefault()}
+  >
+    {filteredOptions.map((option, index) => {
+      const isSelected = option.value === value;
+      const isActive = index === activeIndex;
+      return (
+        <button
+          id={`${id}-option-${index}`}
+          key={option.value}
+          type="button"
+          tabIndex={searchLabel ? -1 : undefined}
+          className={`rich-select-option${isActive ? " is-active" : ""}`}
+          role="option"
+          aria-selected={isSelected}
+          data-glass-selected={isSelected}
+          data-glass-active={isActive}
+          disabled={option.disabled}
+          onPointerMove={event => {
+            if (event.pointerType !== "touch" && !option.disabled) setActiveIndex(index);
+          }}
+          onClick={() => selectOption(index)}
+        >
+          <span className="rich-select-option-copy">
+            <span>{option.label}</span>
+            {option.description && <small>{option.description}</small>}
+          </span>
+          {isSelected && <Check className="rich-select-check" size={15} aria-hidden="true" />}
+        </button>
+      );
+    })}
+  </GlassSelectionGroup>;
 
   return (
     <span className={rootClasses}>
@@ -257,54 +323,32 @@ export function RichSelect<T extends string>({
       </button>
 
       {mounted && isOpen && createPortal(
-        <GlassSelectionGroup
-          ref={listboxRef}
-          id={listboxId}
-          className={`rich-select-popover is-${variant} is-${position.placement}`}
-          role="listbox"
-          ariaLabel={ariaLabel}
-          selectedKey={value}
-          scrollAxis="y"
-          viewportClassName="rich-select-viewport selection-scroll-region"
-          viewportStyle={{ maxHeight: Math.max(0, position.maxHeight - 14) }}
-          style={{
-            top: position.top,
-            bottom: position.bottom,
-            left: position.left,
-            width: position.width,
-            maxHeight: position.maxHeight,
-          }}
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          {options.map((option, index) => {
-            const isSelected = option.value === value;
-            const isActive = index === activeIndex;
-            return (
-              <button
-                id={`${id}-option-${index}`}
-                key={option.value}
-                type="button"
-                className={`rich-select-option${isActive ? " is-active" : ""}`}
-                role="option"
-                aria-selected={isSelected}
-                data-glass-selected={isSelected}
-                data-glass-active={isActive}
-                data-help-key={helpKey}
-                data-help-title={typeof option.label === "string" ? option.label : helpTitle}
-                data-help={typeof option.description === "string" ? option.description : helpText}
-                disabled={option.disabled}
-                onMouseEnter={() => !option.disabled && setActiveIndex(index)}
-                onClick={() => selectOption(index)}
-              >
-                <span className="rich-select-option-copy">
-                  <span>{option.label}</span>
-                  {option.description && <small>{option.description}</small>}
-                </span>
-                {isSelected && <Check className="rich-select-check" size={15} aria-hidden="true" />}
-              </button>
-            );
-          })}
-        </GlassSelectionGroup>,
+        searchLabel ? <div className={popoverClass} style={popoverStyle} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) { setIsOpen(false); setQuery(""); }
+        }}>
+          <input ref={searchRef} type="text" className="rich-select-search"
+            aria-label={searchLabel} placeholder={searchLabel} role="combobox" aria-autocomplete="list"
+            aria-expanded="true" aria-controls={listboxId}
+            aria-activedescendant={activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
+            value={query} onChange={event => { setQuery(event.target.value); setActiveIndex(-1); }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                moveActive(event.key === "ArrowDown" ? 1 : -1);
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                selectOption(activeIndex);
+              } else if (event.key === "Escape" || event.key === "Tab") {
+                if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); }
+                triggerRef.current?.focus({ preventScroll: true });
+                setIsOpen(false);
+                setQuery("");
+              }
+            }} />
+          {listbox}
+          {!filteredOptions.length && <span className="rich-select-search-empty" role="status">没有匹配项</span>}
+        </div> : listbox,
         portalContainer ?? document.body,
       )}
     </span>

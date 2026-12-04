@@ -5,6 +5,8 @@ import { compareSemver } from "./compatibility";
 import { RENPY_BUTTON_ROLE_PAGES, RENPY_MENU_FRAME_PROPERTIES, RENPY_NAVIGATION_PAGES } from "./renpyGui";
 import { layoutPresentationTargets } from "./controlPresentation";
 import { usesCustomOpeningPresentation } from "./openingPresentation";
+import { authoredQuickMenuLabel } from "./quickMenuDefaults";
+import { RENPY_QUICK_CONTROLS } from "./renpyQuickBar";
 
 export const RENPY_LAYOUT_RUNTIME_VERSION = "0.8.0";
 export const RENPY_MENU_PAGE_OVERRIDES_RUNTIME_VERSION = "0.9.0";
@@ -33,8 +35,31 @@ export const GALLERY_PRESENTATION_RUNTIME_VERSION = "0.30.0";
 export const CLIENT_PRESENTATION_RUNTIME_VERSION = "0.31.0";
 export const RENPY_QUICK_PLACEMENT_RUNTIME_VERSION = "0.32.0";
 export const SFX_STOP_RUNTIME_VERSION = "0.33.0";
+export const STORY_CONTROL_RUNTIME_VERSION = "0.34.0";
+export const STORY_CONTROL_OVERLAY_RUNTIME_VERSION = "0.35.0";
+export const CONFIRMATION_COPY_RUNTIME_VERSION = "0.36.0";
+export const QUICK_MENU_COPY_RUNTIME_VERSION = "0.36.0";
+export const MOBILE_READING_RUNTIME_VERSION = "0.37.0";
 
 export function minimumRuntimeVersionForLayout(scriptVersion: string, layout?: UISkinLayout): string {
+  if ((layout?.mobileReading?.autoOptimize || layout?.mobileReading?.fontSize !== undefined)
+    && compareSemver(scriptVersion, MOBILE_READING_RUNTIME_VERSION) < 0)
+    scriptVersion = MOBILE_READING_RUNTIME_VERSION;
+  if (layout?.confirmationLayout?.copy && Object.values(layout.confirmationLayout.copy).some(fields => Object.keys(fields).length)
+    && compareSemver(scriptVersion, CONFIRMATION_COPY_RUNTIME_VERSION) < 0)
+    scriptVersion = CONFIRMATION_COPY_RUNTIME_VERSION;
+  if (layout?.screens.some(screen => screen.screen_id === "player" && screen.components.some(component =>
+    component.component_type === "quick_button"
+    && authoredQuickMenuLabel(component.component_id, component.label)
+    && !(layout.layout_type === "renpy" && RENPY_QUICK_CONTROLS.some(([id, label]) =>
+      id === component.component_id && label === component.label))))
+    && compareSemver(scriptVersion, QUICK_MENU_COPY_RUNTIME_VERSION) < 0)
+    scriptVersion = QUICK_MENU_COPY_RUNTIME_VERSION;
+  if (layout?.storyControls?.groups.some(group => group.mode === "overlay")
+    && compareSemver(scriptVersion, STORY_CONTROL_OVERLAY_RUNTIME_VERSION) < 0)
+    scriptVersion = STORY_CONTROL_OVERLAY_RUNTIME_VERSION;
+  if (layout?.storyControls && compareSemver(scriptVersion, STORY_CONTROL_RUNTIME_VERSION) < 0)
+    scriptVersion = STORY_CONTROL_RUNTIME_VERSION;
   if (layout?.layout_type === "renpy" && layout.screens.some(screen => screen.screen_id === "player"
     && screen.components.some(component => component.component_type === "quick_menu"
       && component.style?.quickMenuPlacement === "custom"))
@@ -207,6 +232,8 @@ export function scriptUsesGalleryAnchor(script: Pick<RuntimeScript, "scenes">): 
 }
 
 export function minimumRuntimeVersionForScript(script: PresentationScript & { opening_audio?: RuntimeScript["opening_audio"]; rollback?: RuntimeScript["rollback"]; loading_animation?: RuntimeScript["loading_animation"] }): string {
+  if (script.scenes.some(scene => scene.commands.some(command => command.type === "story_control")))
+    return STORY_CONTROL_RUNTIME_VERSION;
   if (script.scenes.some(scene => scene.commands.some(command => command.type === "sfx" && command.action === "stop")))
     return SFX_STOP_RUNTIME_VERSION;
   if (script.scenes.some(scene => scene.commands.some(command =>
@@ -233,6 +260,7 @@ export function minimumRuntimeVersionForScript(script: PresentationScript & { op
 }
 
 export function runtimeScriptSchemaVersion(script: PresentationScript & { opening_audio?: RuntimeScript["opening_audio"]; rollback?: RuntimeScript["rollback"] }): string {
+  if (script.scenes.some(scene => scene.commands.some(command => command.type === "story_control"))) return "1.11.0";
   if (scriptUsesPresentationConfig(script)) return DIALOG_PRESENTATION_CONFIG_SCRIPT_SCHEMA_VERSION;
   if (scriptUsesBubblePresentation(script)) return BUBBLE_PRESENTATION_SCRIPT_SCHEMA_VERSION;
   if (scriptUsesNvlPageClear(script)) return NVL_PAGE_CLEAR_SCRIPT_SCHEMA_VERSION;

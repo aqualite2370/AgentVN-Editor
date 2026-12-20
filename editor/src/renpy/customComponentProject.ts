@@ -77,6 +77,15 @@ export function addPersonalComponentToProjectLayout(
     throw new Error("该组件包含素材；请先完成工程素材映射，当前未修改布局。");
 
   const definition = cloneDefinition(record.definition);
+  if (definition.quickPanelLabel) {
+    if (screenId !== "player") throw new Error("请将快捷栏面板添加到播放页。");
+    const controls = layout.screens[targetIndex].components;
+    if (!controls.some(c => c.component_type === "quick_menu" && c.visible !== false))
+      throw new Error("请先在播放页显示快捷菜单。");
+    if (controls.some(c => c.customComponent?.quickPanelLabel === definition.quickPanelLabel
+      || (c.component_type === "quick_button" && c.label === definition.quickPanelLabel)))
+      throw new Error("快捷栏已有同名面板，请修改入口名称。");
+  }
   const component: UILayoutComponent = {
     component_id: options.componentId,
     component_type: "custom_component",

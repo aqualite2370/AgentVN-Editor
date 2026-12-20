@@ -34,7 +34,7 @@ export function toRuntimeAssetUrl(source?: string | null): string | undefined {
 
 const mediaBlobUrls = new Map<string, Promise<string>>();
 
-const isNativeMediaUrl = (url: string) => /^https?:\/\/agentvn-resource\.localhost\//i.test(url);
+export const isNativeMediaUrl = (url: string) => /^https?:\/\/agentvn-resource\.localhost\//i.test(url);
 
 async function fetchMediaBlob(url: string, signal?: AbortSignal): Promise<Blob> {
   const response = await fetch(url, { signal });
@@ -45,7 +45,7 @@ async function fetchMediaBlob(url: string, signal?: AbortSignal): Promise<Blob> 
 }
 
 /**
- * Short-lived opening videos must not stay in the audio cache for the entire
+ * Short-lived opening and title videos must not stay in the audio cache for the entire
  * game. The owner aborts preparation on unmount and releases its decoded URL.
  */
 export async function acquirePlayableMediaUrl(source: string, signal: AbortSignal): Promise<{

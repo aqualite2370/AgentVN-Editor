@@ -280,9 +280,9 @@ export class BackendClient {
     return response.data;
   }
 
-  async loadProject(projectId: string, adoptRevision = false): Promise<import("../types/nodes").EditorProjectFile> {
+  async loadProject(projectId: string, adoptRevision = false, signal?: AbortSignal): Promise<import("../types/nodes").EditorProjectFile> {
     const response = await this.request<{ ok: boolean; data: import("../types/nodes").EditorProjectFile; revision?: string }>(
-      `/api/project/projects/${encodeURIComponent(projectId)}`, { cache: "no-store" });
+      `/api/project/projects/${encodeURIComponent(projectId)}`, { cache: "no-store", signal });
     if (adoptRevision && response.data.project_id === projectId && response.revision) this.projectRevisions.set(projectId, response.revision);
     return response.data;
   }
@@ -502,8 +502,8 @@ export class BackendClient {
     }
   }
 
-  async getNovelProcessJobResults(jobId: string): Promise<NovelProcessJobResultsResponse> {
-    return this.request<NovelProcessJobResultsResponse>(`/api/novel/processing/execute/jobs/${encodeURIComponent(jobId)}/results`);
+  async getNovelProcessJobResults(jobId: string, signal?: AbortSignal): Promise<NovelProcessJobResultsResponse> {
+    return this.request<NovelProcessJobResultsResponse>(`/api/novel/processing/execute/jobs/${encodeURIComponent(jobId)}/results`, { signal });
   }
 
   async polishNovelProcessLinks(payload: SceneLinkPolishPayload): Promise<SceneLinkPolishResponse> {

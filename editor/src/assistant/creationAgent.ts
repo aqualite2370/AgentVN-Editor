@@ -30,8 +30,8 @@ export const assistantCreationCapabilities = [
   {
     id: "editor.previewDraft",
     kind: "editor-step",
-    label: "静态预览与审核",
-    description: "动作按钮不可执行；审核面板显示动作、绑定和只读源码。",
+    label: "预览与审核",
+    description: "快捷栏面板可在隔离预览中打开和关闭，其余预览不执行按钮动作。",
   },
   {
     id: "user.savePersonalComponent",
@@ -42,6 +42,7 @@ export const assistantCreationCapabilities = [
 ] as const;
 
 export interface AssistantCreationDraft {
+  targetScreen?: UILayoutScreenId;
   schemaVersion: 1;
   name: string;
   description: string;
@@ -514,7 +515,14 @@ export function parseAssistantCreationDraftBatchValue(
     if (totalAssetBytes > 32 * 1024 * 1024) {
       return { ok: false, issues: ["组件集合复制后的授权素材总量超过 32 MiB；整批未创建。"] };
     }
-    drafts.push(result.draft);
+    if (result.draft.definition.quickPanelLabel && screenId !== "player") {
+      return { ok: false, issues: ["快捷栏面板只支持播放页，请使用 screen_id=player。"] };
+    }
+    const label = result.draft.definition.quickPanelLabel;
+    if (label && drafts.some(item => item.definition.quickPanelLabel === label)) {
+      return { ok: false, issues: ["同一批的快捷栏入口不能重名。"] };
+    }
+    drafts.push({ ...result.draft, targetScreen: screenId as UILayoutScreenId });
     screenIds.push(screenId as UILayoutScreenId);
   }
   let edits: AssistantCreationElementEdit[] = [];
@@ -541,7 +549,7 @@ export function parseAssistantCreationDraftBatchValue(
 export function validateAssistantCreationDraft(value: unknown): value is AssistantCreationDraft {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const draft = value as Partial<AssistantCreationDraft>;
-  if (draft.schemaVersion !== 1
+  if ((draft.targetScreen !== undefined && !reviewScreenIds.has(draft.targetScreen)) || draft.schemaVersion !== 1
     || typeof draft.name !== "string"
     || typeof draft.description !== "string"
     || typeof draft.html !== "string"

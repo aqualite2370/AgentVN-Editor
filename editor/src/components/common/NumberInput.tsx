@@ -8,10 +8,14 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value" | 
   onChange?: (event: NumberInputChange) => void;
   /** Empty optional fields retain inheritance/random/default semantics on blur. */
   emptyValue?: number | "";
+  /** Keep native stepper increments when manually entered values allow any precision. */
+  stepperStep?: number;
+  /** Discard an unfinished or overflowing edit, including its valid prefixes. */
+  restoreOnBadInput?: boolean;
 };
 
 export const NumberInput = forwardRef<HTMLInputElement, Props>(function NumberInput({
-  value, onChange, emptyValue, min, max, step, disabled, readOnly,
+  value, onChange, emptyValue, min, max, step, stepperStep, restoreOnBadInput, disabled, readOnly,
   onFocus, onBlur, onKeyDown, className, ...props
 }, forwardedRef) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -19,6 +23,7 @@ export const NumberInput = forwardRef<HTMLInputElement, Props>(function NumberIn
   const localUpdate = useRef(false);
   const previousValue = useRef(value);
   const focusStart = useRef(String(value ?? ""));
+  const badInput = useRef(false);
   const lower = min === undefined ? -Infinity : Number(min);
   const upper = max === undefined ? Infinity : Number(max);
   const current = Number(draft ?? value);
@@ -29,6 +34,7 @@ export const NumberInput = forwardRef<HTMLInputElement, Props>(function NumberIn
     if (!localUpdate.current && previousValue.current !== value) {
       setDraft(null);
       focusStart.current = String(value ?? "");
+      badInput.current = false;
     }
     previousValue.current = value;
     localUpdate.current = false;
@@ -40,11 +46,14 @@ export const NumberInput = forwardRef<HTMLInputElement, Props>(function NumberIn
   }
   function commit(input: HTMLInputElement) {
     if (draft === null) return;
-    if (input.value === "" || !Number.isFinite(input.valueAsNumber)) {
+    if (restoreOnBadInput && badInput.current) {
+      input.value = focusStart.current;
+    } else if (input.value === "" || !Number.isFinite(input.valueAsNumber)) {
       input.value = String(emptyValue ?? (Number.isFinite(lower) ? lower : 0));
     } else input.value = String(Math.min(upper, Math.max(lower, input.valueAsNumber)));
     if (input.value !== String(value ?? "")) publish(input);
     setDraft(null);
+    badInput.current = false;
     focusStart.current = input.value;
   }
   function adjust(direction: 1 | -1) {
@@ -52,9 +61,18 @@ export const NumberInput = forwardRef<HTMLInputElement, Props>(function NumberIn
     if (!input || disabled || readOnly) return;
     // The native arithmetic handles step bases and decimal precision.
     if (input.value === "") input.value = String(Number.isFinite(Number(value)) && value !== "" ? value : Number.isFinite(lower) ? lower : 0);
-    if (step === "any") input.value = String(Math.min(upper, Math.max(lower, Number(input.value) + direction)));
-    else if (direction === 1) input.stepUp();
-    else input.stepDown();
+    if (step === "any" && stepperStep === undefined) {
+      input.value = String(Math.min(upper, Math.max(lower, Number(input.value) + direction)));
+    } else {
+      if (stepperStep !== undefined) input.step = String(stepperStep);
+      try {
+        if (direction === 1) input.stepUp();
+        else input.stepDown();
+      } finally {
+        if (stepperStep !== undefined) input.step = String(step ?? "");
+      }
+    }
+    badInput.current = false;
     setDraft(input.value);
     publish(input);
     input.focus({ preventScroll: true });
@@ -73,6 +91,7 @@ export const NumberInput = forwardRef<HTMLInputElement, Props>(function NumberIn
       onFocus={event => { focusStart.current = String(value ?? ""); onFocus?.(event); }}
       onChange={event => {
         const raw = event.currentTarget.value;
+        badInput.current = event.currentTarget.validity.badInput;
         setDraft(raw);
         // Empty/sign/decimal intermediate states never enter project data.
         if (raw !== "" && Number.isFinite(event.currentTarget.valueAsNumber)) publish(event.currentTarget);
@@ -88,6 +107,7 @@ export const NumberInput = forwardRef<HTMLInputElement, Props>(function NumberIn
         } else if (event.key === "Escape") {
           event.preventDefault(); event.stopPropagation();
           event.currentTarget.value = focusStart.current;
+          badInput.current = false;
           publish(event.currentTarget); setDraft(null);
         }
       }}

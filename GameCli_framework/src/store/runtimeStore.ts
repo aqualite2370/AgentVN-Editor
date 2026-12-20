@@ -1,3 +1,7 @@
+import { pageForLanguage } from '../engine/readingLanguage';
+import { activeEntry } from '../../../shared/cartridge/storyTranslations';
+import { savedLanguage, languageKey, gameLanguages } from './storyLanguageIndex';
+import type { StoryLanguage } from '../../../shared/cartridge/storyTranslations';
 import { create } from "zustand";
 import { fetchNativeAnimationAsset, resolveNativeAnimationAssets } from "../../../shared/animation/nativeAnimationAsset";
 import { reportFrontendError } from "../../../shared/logging/frontendErrorLogger";
@@ -75,6 +79,8 @@ export type RuntimeAutoSaveResult =
   | { status: "failed"; message: string };
 
 interface RuntimeStore {
+  storyLanguage: StoryLanguage | '';
+  selectStoryLanguage: (code: StoryLanguage | '') => void;
   engine: StoryEngine;
   currentGame?: LibraryGame;
   engineState: StoryEngineState;
@@ -118,6 +124,7 @@ interface RuntimeStore {
   loadGame: (game: LibraryGame, options?: PreviewOptions) => Promise<void>;
   loadLivePreview: (game: LibraryGame, start?: PreviewStartSpec, options?: PreviewOptions, targetScreen?: () => LivePreviewScreen | undefined) => Promise<void>;
   updateLivePreviewAppearance: (game: Pick<LibraryGame, "game_id" | "manifest" | "uiSkin" | "assetUrls">) => void;
+  updateLivePortrait: (script: LibraryGame["script"], sceneId: string) => boolean;
   startGame: () => Promise<void>;
   startNewGame: () => Promise<void>;
   previewScene: (sceneId: string) => Promise<void>;
@@ -126,7 +133,7 @@ interface RuntimeStore {
   continueGame: () => Promise<void>;
   resumeActiveGame: () => Promise<void>;
   next: (automatic?: boolean) => void;
-  resolveDialogReadingPage: (pages: readonly string[], fontScale: number, lineSpacing: number) => number;
+  resolveDialogReadingPage: (pages: readonly string[], fontScale: number, lineSpacing: number, compact?: boolean) => number;
   setDialogPagePosition: (pageIndex: number, pageCount: number) => void;
   rollback: () => boolean;
   rollForward: () => boolean;
@@ -297,6 +304,7 @@ function applySkipFlags(state: RuntimeStore, skipToggleActive: boolean, skipHold
   const requested = skipToggleActive || skipHoldActive;
   const allowed = !requested || canCurrentDialogSkip(state);
   engine.state.isSkipMode = requested && allowed;
+  if (engine.state.isSkipMode) engine.endSpeakerAnimation();
   return {
     skipToggleActive: allowed ? skipToggleActive : false,
     skipHoldActive: allowed ? skipHoldActive : false,
@@ -746,6 +754,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
   };
   engine.canSkipText = (textKey) => canSkipTextKey(get(), textKey);
   engine.onSkipBlocked = () => set({ skipToggleActive: false, skipHoldActive: false });
+  engine.storyLanguage = () => get().storyLanguage;
   engine.shouldSuppressTransitions = () => {
     // Page/shell transitions are mandatory. Skip mode may still suppress
     // scene-level visual effects, but the runtime shell must retain feedback.
@@ -753,6 +762,17 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
   };
   return {
     engine,
+    storyLanguage: '',
+    selectStoryLanguage(code) {
+      const { currentGame: game, runtimeMode } = get();
+      if (!game || (code && !gameLanguages(game).includes(code))) return;
+      if (runtimeMode !== 'preview') {
+        try { localStorage.setItem(languageKey(game), code); } catch { /* Session-only when storage is unavailable. */ }
+      }
+      if (get().storyLanguage === code) return;
+      set({ storyLanguage: code });
+      engine.refreshStoryLanguage();
+    },
     engineState: snapshotEngineState(engine.state),
     screen: "library",
     exitConfirmationOpen: false,
@@ -837,6 +857,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       };
       set({
         currentGame: hydratedGame,
+        storyLanguage: savedLanguage(hydratedGame, get().runtimeMode === 'preview'),
         engineState: snapshotEngineState(engine.state),
         saves,
         saveStorageInfo: storage.info,
@@ -854,6 +875,44 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
         skipToggleActive: false,
       });
       progressiveAssetLoader.warmEntry();
+    },
+    updateLivePortrait(script, sceneId) {
+      const state = get();
+      const game = state.currentGame;
+      const { dialog, currentSceneId, currentCommandIndex: index } = engine.state;
+      if (state.runtimeMode !== "preview" || state.screen !== "playing" || state.pendingScreenNavigation
+        || state.launchTransition !== "idle" || !game || game.script !== engine.script
+        || currentSceneId !== sceneId || !dialog?.portrait || dialog.presentation_mode === "nvl") return false;
+      const sceneIndex = game.script.scenes.findIndex(scene => scene.scene_id === sceneId);
+      const scene = game.script.scenes[sceneIndex];
+      const old = scene?.commands[index];
+      const next = script.scenes[sceneIndex]?.commands[index];
+      if (old?.type !== "dialog" || next?.type !== "dialog" || old.portrait !== dialog.portrait
+        || old.text !== dialog.text || old.character_id !== dialog.character_id) return false;
+      const patch = { side: next.side, portrait_adjustment: next.portrait_adjustment };
+      if (old.side === next.side && JSON.stringify(old.portrait_adjustment) === JSON.stringify(next.portrait_adjustment)) return false;
+      // Only accept an exact single-command change. Other edits still use
+      // normal script validation, resource resolution and scene playback.
+      // Init supplies identity from the manifest. Incremental editor exports
+      // may omit those two fields. Never replace the current identity.
+      const { scenes, game_id, title, ...metadata } = game.script;
+      const { scenes: incoming, game_id: id = game_id, title: name = title, ...other } = script;
+      if (id !== game_id || name !== title || scenes.length !== incoming.length
+        || JSON.stringify(metadata) !== JSON.stringify(other)) return false;
+      const commands = [...scene.commands];
+      commands[index] = { ...old, ...patch };
+      const updated = { ...scene, commands };
+      for (let i = 0; i < scenes.length; i++) {
+        const expected = i === sceneIndex ? updated : scenes[i];
+        if (expected !== incoming[i] && JSON.stringify(expected) !== JSON.stringify(incoming[i])) return false;
+      }
+      const updatedScenes = [...scenes];
+      updatedScenes[sceneIndex] = updated;
+      const updatedScript = { ...game.script, scenes: updatedScenes };
+      engine.script = updatedScript;
+      engine.state.dialog = { ...dialog, ...patch };
+      set({ currentGame: { ...game, script: updatedScript }, engineState: snapshotEngineState(engine.state) });
+      return true;
     },
     updateLivePreviewAppearance(game) {
       const current = get().currentGame;
@@ -910,6 +969,7 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       deferredPreviewStart = menu ? start : undefined;
       set({
         currentGame: hydratedGame,
+        storyLanguage: savedLanguage(hydratedGame, get().runtimeMode === 'preview'),
         engineState: snapshotEngineState(engine.state),
         saves, galleryUnlocks,
         previewUnlockAllGallery: unlockAllGallery,
@@ -1043,9 +1103,15 @@ export const useRuntimeStore = create<RuntimeStore>((set, get) => {
       engine.next(automatic);
       set({ engineState: snapshotEngineState(engine.state) });
     },
-    resolveDialogReadingPage: (pages, fontScale, lineSpacing) => {
+    resolveDialogReadingPage: (pages, fontScale, lineSpacing, compact) => {
       const { dialog, dialogPageIndex } = engine.state;
-      return dialog ? pageAfterReadingPreferenceChange(dialog, pages, dialogPageIndex, fontScale, lineSpacing) : 0;
+      if (!dialog) return 0;
+      const language = get().storyLanguage;
+      const translation = language && activeEntry(dialog, language);
+      const page = pageForLanguage(dialog, translation ? language : '', dialogPageIndex);
+      if (compact) return Math.min(page, Math.max(0, pages.length - 1));
+      return pageAfterReadingPreferenceChange(dialog, pages, page, fontScale, lineSpacing,
+        translation ? translation.text : dialog.text);
     },
     setDialogPagePosition: (pageIndex, pageCount) => {
       const previousIndex = engine.state.dialogPageIndex;

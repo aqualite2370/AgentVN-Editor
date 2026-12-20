@@ -102,7 +102,7 @@ export function CharacterAnimationControls({
         </label>
         <label>
           时长 ms
-          <NumberInput
+          <NumberInput aria-label="立绘动效时长（毫秒）"
             type="number"
             data-help-key="command.sprite.animationConfig.duration"
             min={80}
@@ -119,7 +119,7 @@ export function CharacterAnimationControls({
         </label>
         <label>
           延迟 ms
-          <NumberInput
+          <NumberInput aria-label="立绘动效延迟（毫秒）"
             type="number"
             data-help-key="command.sprite.animationConfig.delay"
             min={0}

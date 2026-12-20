@@ -1,3 +1,4 @@
+import { useGameText } from './gameText';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from "react";
 import { resolveRenpyMenuFrame, resolveRenpyNavigation } from "../../../../shared/cartridge/renpyGui";
 import { UILayoutMaskLayer, useRuntimeUILayout } from "../../uiSkin/uiSkinRuntime";
@@ -27,6 +28,7 @@ export function RenpyMenuFrame({ activeScreen, presentedScreen = activeScreen, c
   const navigation = resolveRenpyNavigation(skin.renpy, page);
   const frame = resolveRenpyMenuFrame(skin.renpy, page);
   const navigationRole = useRenpyButtonRoleStyle("page_navigation", page, "var(--renpy-menu-scale)");
+  const ui = useGameText();
   const aboutTitle = useRuntimeStore(state => state.currentGame?.manifest.shell?.about?.title?.trim());
   const title = presentedScreen === "settings" ? "设置" : presentedScreen === "save_load" ? "存档 / 读档"
     : presentedScreen === "history" ? "历史" : presentedScreen === "about" ? aboutTitle || "关于"
@@ -105,7 +107,7 @@ export function RenpyMenuFrame({ activeScreen, presentedScreen = activeScreen, c
     <UILayoutMaskLayer screen="game_menu" />
     <RenpyMenuNavigation activeScreen={activeScreen} presentedScreen={presentedScreen} />
     <div className="renpy-menu-body" data-runtime-motion-surface={managedOutlet || undefined}>
-      {presentedScreen !== "about" && <h2 className="renpy-menu-title" data-testid="renpy-menu-title">{title}</h2>}
+      {presentedScreen !== "about" && <h2 className="renpy-menu-title" data-testid="renpy-menu-title">{ui(title)}</h2>}
       <div className={managedOutlet ? "renpy-menu-outlet" : `${className} renpy-menu-content`}
         data-testid="renpy-menu-content"
         ref={element => { if (element) element.inert = contentBlocked; }}

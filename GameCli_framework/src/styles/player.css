@@ -84,6 +84,28 @@
   pointer-events: none;
 }
 
+.focused-image-figure.is-positioned {
+  position: absolute;
+  display: block;
+}
+.focused-image-figure.is-positioned :is(img, video) { filter: none; }
+.focused-media-caption {
+  position: absolute;
+  bottom: 4%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 86%;
+  overflow-wrap: anywhere;
+  padding: .45em 1em;
+  border-radius: .5em;
+  background: rgb(8 10 18 / .76);
+  color: white;
+  font-size: clamp(14px, 2vh, 22px);
+  line-height: 1.55;
+  pointer-events: none;
+}
+
 .focused-image-media {
   display: grid;
   place-items: center;
@@ -94,7 +116,7 @@
   overflow: hidden;
 }
 
-.focused-image-media img {
+.focused-image-media img, .focused-image-media video {
   display: block;
   width: 100%;
   height: 100%;
@@ -333,6 +355,10 @@
 
 .background-transition-frame.is-current {
   z-index: 1;
+}
+
+.background-layer[data-transition-phase="preparing"] .background-transition-frame.is-current {
+  opacity: 0;
 }
 
 .background-layer.is-transitioning .background-transition-frame {
@@ -2044,3 +2070,8 @@ button.runtime-story-control { pointer-events: auto; cursor: pointer; }
   .story-interface { transition-duration: 160ms !important; }
 }
 
+/* Keep authored trailing spaces inside the same reading area as the words. */
+.dialog-box .dialog-text,
+.dialog-box .dialog-text > span {
+  white-space: break-spaces;
+}

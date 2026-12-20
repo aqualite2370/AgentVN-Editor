@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useGameText } from './gameText';
+import { useEffect, useState } from "react";
 import { resolveTitleButtonLabel, type UILayoutComponentType } from "../../../../shared/cartridge/uiSkin";
 import { useRuntimeStore } from "../../store/runtimeStore";
 import type { LibraryGame } from "../../types/cartridge";
@@ -9,7 +10,8 @@ import { resolveShellBackgroundDimming, shellBackgroundStyle } from "../../utils
 import { executeUILayoutAction, type ExternalUrlOpenResult } from "../../utils/openExternalUrl";
 import { toRuntimeAssetUrl } from "../../utils/runtimeAssetUrl";
 import { Button } from "../common/Button";
-import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
+import { SceneVideo } from "../player/SceneVideo";
+import { playbackDefaults } from "../../../../shared/cartridge/mediaPlayback";
 
 const titleButtonComponents = {
   continue: { componentId: "title_continue_button", componentType: "main_menu_continue_button" },
@@ -27,10 +29,11 @@ function resolveGameAsset(game: LibraryGame | undefined, assetId?: string): stri
 }
 
 export function MainMenu() {
+  const ui = useGameText();
   const skin = useRuntimeUILayout();
   const [customActionStatus, setCustomActionStatus] = useState("");
   const [titleVideoFailed, setTitleVideoFailed] = useState(false);
-  const titleVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [readySource, setReadySource] = useState<string>();
   const currentGame = useRuntimeStore((state) => state.currentGame);
   const screen = useRuntimeStore((state) => state.screen);
   const saves = useRuntimeStore((state) => state.saves);
@@ -58,6 +61,22 @@ export function MainMenu() {
   const titleBackgroundUrl = resolveGameAsset(currentGame, currentGame?.manifest.shell?.background);
   const titleBackgroundVideoUrl = resolveGameAsset(currentGame, currentGame?.manifest.shell?.background_video);
   const titleVideoActive = Boolean(titleBackgroundVideoUrl && !titleVideoFailed);
+  const titlePlayback = currentGame?.manifest.shell?.background_playback ?? playbackDefaults("title");
+  const titleVideoReady = titleVideoActive && readySource === titleBackgroundVideoUrl;
+  const titleVideo = titleVideoActive && titleBackgroundVideoUrl && (
+    <SceneVideo key={titleBackgroundVideoUrl} src={titleBackgroundVideoUrl} use="title" playback={titlePlayback}
+      className="main-menu-background-video" poster={titleBackgroundUrl}
+      onFirstFrame={() => setReadySource(titleBackgroundVideoUrl)}
+      onFailure={() => setTitleVideoFailed(true)}
+      onFinish={() => {
+        if (titlePlayback.end === "poster" && titleBackgroundUrl) setTitleVideoFailed(true);
+      }}
+      style={{
+        objectFit: currentGame?.manifest.shell?.background_fit === "stretch" ? "fill" : currentGame?.manifest.shell?.background_fit ?? "cover",
+        opacity: titleVideoReady ? 1 : 0,
+        pointerEvents: "none",
+      }} />
+  );
   const titleBackgroundDimming = resolveShellBackgroundDimming(
     undefined,
     currentGame?.manifest.shell?.title_background_dimming,
@@ -73,42 +92,42 @@ export function MainMenu() {
   const continueButtonLabel = resolveTitleButtonLabel(
     titleButtonComponents.continue.componentType,
     continueButtonLayout.component?.label,
-    "继续游戏",
+    ui("继续游戏"),
   );
   const startButtonLabel = resolveTitleButtonLabel(
     titleButtonComponents.start.componentType,
     startButtonLayout.component?.label,
-    startLabel,
+    ui(startLabel),
   );
   const saveLoadButtonLabel = resolveTitleButtonLabel(
     titleButtonComponents.saveLoad.componentType,
     saveLoadButtonLayout.component?.label,
-    "存档",
+    ui("存档"),
   );
   const galleryButtonLabel = resolveTitleButtonLabel(
     titleButtonComponents.gallery.componentType,
     galleryButtonLayout.component?.label,
-    "画廊",
+    ui("画廊"),
   );
   const settingsButtonLabel = resolveTitleButtonLabel(
     titleButtonComponents.settings.componentType,
     settingsButtonLayout.component?.label,
-    "设置",
+    ui("设置"),
   );
   const aboutButtonLabel = resolveTitleButtonLabel(
     titleButtonComponents.about.componentType,
     aboutButtonLayout.component?.label,
-    "关于",
+    ui("关于"),
   );
   const continueButtonAriaLabel = resolveTitleButtonLabel(
     titleButtonComponents.continue.componentType,
     continueButtonLayout.component?.label,
-    "继续游戏",
+    ui("继续游戏"),
   );
   const startButtonAriaLabel = resolveTitleButtonLabel(
     titleButtonComponents.start.componentType,
     startButtonLayout.component?.label,
-    startLabel,
+    ui(startLabel),
   );
   const saveLoadButtonAriaLabel = resolveTitleButtonLabel(
     titleButtonComponents.saveLoad.componentType,
@@ -173,20 +192,9 @@ export function MainMenu() {
 
   useEffect(() => {
     setTitleVideoFailed(false);
+    setReadySource(undefined);
   }, [currentGame?.install_id, titleBackgroundVideoUrl]);
 
-  useEffect(() => {
-    if (!titleVideoActive || !titleVideoRef.current) return;
-    const video = titleVideoRef.current;
-    video.muted = false;
-    void video.play().catch((error) => {
-      reportFrontendError("player.title-video", error, {
-        operation: "play",
-        gameId: currentGame?.game_id,
-      });
-      setTitleVideoFailed(true);
-    });
-  }, [titleVideoActive]);
 
   function actionStatusMessage(result: ExternalUrlOpenResult): string {
     if (result.status === "popup_blocked") return "浏览器阻止了新窗口，请允许弹出窗口后重试。";
@@ -216,7 +224,7 @@ export function MainMenu() {
       Boolean(currentGame?.gallery.length) && galleryButtonLayout.component?.visible !== false);
     add("open-settings", settingsButtonLabel, openSettings, settingsButtonLayout.component?.visible !== false);
     add("open-about", aboutButtonLabel, openAbout, aboutButtonLayout.component?.visible !== false);
-    add("open-exit-confirmation", "退出", openExitConfirmation);
+    add("open-exit-confirmation", ui("退出"), openExitConfirmation);
     for (const { component } of customButtonLayouts) {
       add(component.component_id, component.label || "自定义按钮",
         () => { void activateCustomButton(component.action); }, component.visible !== false);
@@ -230,10 +238,8 @@ export function MainMenu() {
         backgroundFit={currentGame?.manifest.shell?.background_fit}
         backgroundDimming={titleBackgroundUrl || titleVideoActive ? titleBackgroundDimming : 0}
         background={<>
-          {titleVideoActive
-            ? <video ref={titleVideoRef} src={titleBackgroundVideoUrl} autoPlay loop playsInline
-                onError={() => setTitleVideoFailed(true)} />
-            : titleBackgroundUrl && <img src={titleBackgroundUrl} alt="" />}
+          {!titleVideoReady && titleBackgroundUrl && <img src={titleBackgroundUrl} alt="" />}
+          {titleVideo}
           {hasHeroBackground && <div className="main-menu-title-hero-background" style={heroBackgroundStyle} />}
           {titleMasks.map(({ component, style }) => <PresentedControl key={component.component_id}
             layout={skin} component={component} assetUrls={currentGame?.assetUrls} applyBaseStyle={false}>
@@ -246,34 +252,14 @@ export function MainMenu() {
 
   return (
     <main
-      className={`main-menu mode-${runtimeMode}${titleBackgroundUrl || titleVideoActive ? " has-cartridge-background" : ""}${titleVideoActive ? " has-active-video" : ""}`}
+      className={`main-menu mode-${runtimeMode}${titleBackgroundUrl || titleVideoActive ? " has-cartridge-background" : ""}${titleVideoReady ? " has-active-video" : ""}`}
       aria-label="主菜单"
       data-testid={isTitleMenu ? "game-state-title" : "main-menu"}
       data-runtime-state={screen}
       data-presentation-mode={presentationMode}
       style={shellBackgroundStyle(titleBackgroundUrl, currentGame?.manifest.shell?.background_fit, titleBackgroundDimming)}
     >
-      {titleVideoActive && (
-        <video
-          ref={titleVideoRef}
-          className="main-menu-background-video"
-          src={titleBackgroundVideoUrl}
-          autoPlay
-          loop
-          playsInline
-          preload="auto"
-          style={{ objectFit: currentGame?.manifest.shell?.background_fit === "stretch" ? "fill" : currentGame?.manifest.shell?.background_fit ?? "cover" }}
-          aria-hidden="true"
-          onError={(event) => {
-            reportFrontendError("player.title-video", "标题背景视频无法加载。", {
-              operation: "load",
-              gameId: currentGame?.game_id,
-              mediaErrorCode: event.currentTarget.error?.code,
-            });
-            setTitleVideoFailed(true);
-          }}
-        />
-      )}
+      {titleVideo}
       {(titleBackgroundUrl || titleVideoActive) && <div className="main-menu-cartridge-bg" aria-hidden="true" />}
       {hasHeroBackground && (
         <div className="main-menu-title-hero-background" aria-hidden="true" style={heroBackgroundStyle} />

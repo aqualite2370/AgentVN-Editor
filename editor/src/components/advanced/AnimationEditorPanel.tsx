@@ -1,5 +1,8 @@
-import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useSceneAnchor } from "../../animation/sceneAnchor";
+import { readSpeakerAnimation } from "../../../../shared/cartridge/speakerFocus";
+import type { SpeakerFocusConfig } from "../../../../shared/cartridge/types";
+import "../../styles/motion-studio.css";
 import { Play, Save, Square, Wand2 } from "lucide-react";
 import {
   animationPresetCategories,
@@ -15,6 +18,8 @@ import {
 import { compileAnimationPreset } from "../../animation/keyframeCompiler";
 import { exportAnimationCommand } from "../../animation/exportAnimationCommand";
 import type { AnimationPreset } from "../../animation/types";
+import { projectAnimationSchema, type ProjectAnimation } from "../../animation/projectAnimations";
+import { stableSerialize } from "../../utils/stableSerialize";
 import { useEditorStore } from "../../store/editorStore";
 import { useProjectStore } from "../../store/projectStore";
 import { characterIdFromSpriteTarget, collectCharacterIdsFromNodes, spriteTargetForCharacter } from "../../utils/characterReferences";
@@ -30,7 +35,7 @@ import {
 import type { AssetRef } from "../../types/assets";
 import { AnimationTimeline } from "./AnimationTimeline";
 import { AssetPicker } from "../common/AssetPicker";
-import { GlassSelectionGroup } from "../common/GlassSelectionGroup";
+
 import { RichSelect } from "../common/RichSelect";
 import { RangeControl } from "../common/RangeControl";
 import { OperationResultDialog } from "../common/OperationResultDialog";
@@ -65,10 +70,36 @@ function savedTemplate(phase: SpriteDefaultPhase): AnimationPresetTemplate {
     ?? animationPresetTemplates.find(template => template.category_id === `sprite_${phase}`)!;
 }
 
-function renderPreviewHint(targetType: AnimationPreset["target_type"]): string {
-  if (targetType === "background") return "背景演出预览";
-  if (targetType === "camera") return "镜头演出预览";
-  return "立绘演出预览";
+// Session-only: switching workspaces must not silently discard a template edit.
+type StudioWorkspace = {
+  once: boolean;
+  applyExisting: boolean;
+  atEndNode?: string;
+  advanced: boolean;
+  expert: boolean;
+  swapSides: boolean;
+  previewAssets: Partial<Record<PreviewAssetTarget, string>>;
+};
+
+type StudioSession = {
+  project: string;
+  generation: number;
+  drafts: Map<string, ProjectAnimation>;
+  last?: string;
+  workspace?: StudioWorkspace;
+};
+let session: StudioSession | undefined;
+
+function SampleFigure({ secondary = false }: { secondary?: boolean }) {
+  return <svg viewBox="0 0 360 600" aria-hidden="true" className="motion-sample" fill={secondary ? "#777b94" : "#844052"}>
+    <path d="M35 600l21-219q2-60 62-83l62-24 62 24q60 23 62 83l21 219Z"/>
+    <path d="M132 218v85l48 67 48-67v-85" fill="#dfab94"/>
+    <path d="M90 142q0-99 90-99t90 99l-7 61q-10 68-83 76-73-8-83-76Z" fill="#f5c8ac"/>
+    <path d={secondary ? "M94 195Q55 93 101 55q90-76 165 9 28 42 4 116l-36-62q-55 43-116 22Z" : "M80 303Q48 136 92 78q44-76 139-43 88 23 44 270l-29-80q16-65-19-112-30 54-119 68Z"} fill="#30293c"/>
+    <path d="M128 180h20m64 0h20m-66 55q14 9 28 0" stroke="#473039" strokeWidth="7" strokeLinecap="round" fill="none"/>
+    <path d="M128 294l52 74-38 31-43-91m133-14-52 74 38 31 43-91" fill="#fff0de"/>
+    <path d="M181 370v230" stroke="#ffeedb" opacity=".5" strokeWidth="3"/>
+  </svg>;
 }
 
 function assetSource(asset: AssetRef | undefined): string | undefined {
@@ -85,14 +116,38 @@ function scheduleIdleTask(callback: () => void, timeout = 180): () => void {
   return () => globalThis.clearTimeout(id);
 }
 
-export function AnimationEditorPanel({ active }: { active: boolean }) {
+export function AnimationEditorPanel({ active, openSpeaker, onSpeakerOpened }: {
+  active: boolean;
+  openSpeaker?: boolean;
+  onSpeakerOpened?: () => void;
+}) {
   const selectedNodeId = useEditorStore((state) => state.selectedNodeId);
   const updateNodeData = useEditorStore((state) => state.updateNodeData);
   const node = useEditorStore((state) => state.nodes.find((item) => item.id === state.selectedNodeId));
   const assetManifest = useProjectStore((state) => state.assetManifest);
   const projectId = useProjectStore(state => state.projectId);
   const loadGeneration = useEditorStore(state => state.projectLoadGeneration);
+  const speaker = useProjectStore(state => state.settings.speakerFocus);
+  const names = useProjectStore(state => state.settings.characterDisplayNames);
+  const anchor = useSceneAnchor(state => state.current);
+  const line = anchor && anchor.generation === loadGeneration && anchor.nodeId === selectedNodeId
+    && anchor.scene === node?.data.scene ? anchor.index : undefined;
+  const audition = useRef<string | null>(null);
+  const scopeButton = useRef<HTMLButtonElement>(null);
+  const focusSpeaker = useRef(false);
+  const [restored, setRestored] = useState<StudioSession>();
+  const [atEnd, setAtEnd] = useState(false);
+  const [swapSides, setSwapSides] = useState(false);
+  const [once, setOnce] = useState(false);
+  const scrub = useRef<HTMLInputElement>(null);
+  const [paused, setPaused] = useState(false);
+  const [progress, setProgress] = useState(0);
   const spriteDefaults = useProjectStore(state => state.settings.spriteAnimationDefaults);
+  const savedAnimations = useProjectStore(state => state.settings.projectAnimations);
+  const savedOptions = useMemo(() => (savedAnimations ?? []).map(({ preset, templateId }) => ({
+    value: preset.name, label: preset.name,
+    description: `${getAnimationTemplate(templateId)?.title ?? "原模板不可用"} · ${preset.duration_ms} ms`,
+  })), [savedAnimations]);
 
   const [categoryId, setCategoryId] = useState(animationPresetCategories[0].id);
   const [playing, setPlaying] = useState(false);
@@ -112,6 +167,10 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const mountedRef = useRef(true);
+  const draftRevision = useRef(0);
+  const [overwrite, setOverwrite] = useState<{
+    entry: ProjectAnimation; owner: ReturnType<typeof editorProjectOwner>; previous: ProjectAnimation;
+  }>();
   const [pendingSave, setPendingSave] = useState<{
     owner: ReturnType<typeof editorProjectOwner>; nodes: ReturnType<typeof useEditorStore.getState>["nodes"];
     settings: ReturnType<typeof useProjectStore.getState>["settings"];
@@ -119,24 +178,28 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
   }>();
   const [isAdvancedOpen, setAdvancedOpen] = useState(false);
   const [isExpertOpen, setExpertOpen] = useState(false);
-  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
-  const [templatePickerPosition, setTemplatePickerPosition] = useState({ top: 0, left: 0, width: 360, maxHeight: 420, placement: "side" as "side" | "bottom" });
-  const [characterIds, setCharacterIds] = useState<string[]>([]);
+  // A stale animation reference is not evidence that its actor still exists.
+  const targetNodes = useEditorStore(state => active ? state.nodes : undefined);
+  const [roster, setRoster] = useState<{ nodes: NonNullable<typeof targetNodes>; ids: string[] }>();
+  const rosterReady = !!roster && roster.nodes === targetNodes;
+  const characterIds = useMemo(() => {
+    const ids = new Set(rosterReady ? roster.ids : []);
+    for (const id of Object.keys(names)) if (id && names[id]?.trim()) ids.add(id);
+    ids.delete("all");
+    ids.delete("selected");
+    return [...ids];
+  }, [names, roster, rosterReady]);
   const [previewAssetOverrides, setPreviewAssetOverrides] = useState<Partial<Record<PreviewAssetTarget, string>>>({});
-  const templatePickerId = useId();
-  const templatePickerTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const templatePickerPopoverRef = useRef<HTMLDivElement | null>(null);
   const previewStageRef = useRef<HTMLDivElement | null>(null);
   const previewSceneRef = useRef<HTMLDivElement | null>(null);
   const playbackRef = useRef<Animation[]>([]);
   const previewTargetRef = useRef<HTMLDivElement | null>(null);
   const previewFocusBackdropRef = useRef<HTMLDivElement | null>(null);
   const previewFocusCompanionRef = useRef<HTMLDivElement | null>(null);
-  const currentCategory = useMemo(
-    () => animationPresetCategories.find((category) => category.id === currentTemplate.category_id) ?? animationPresetCategories[0],
-    [currentTemplate.category_id],
-  );
   const spriteTargetId = characterIdFromSpriteTarget(target);
+  const explicitActor = draft.target_type === "sprite" && !!spriteTargetId && spriteTargetId !== "selected" && spriteTargetId !== "all";
+  const missingActor = explicitActor && rosterReady && !characterIds.includes(spriteTargetId);
+  const needsActor = explicitActor && (!rosterReady || missingActor);
   const spriteTargetOptions = ["selected", "all", ...characterIds];
   if (spriteTargetId && !spriteTargetOptions.includes(spriteTargetId)) spriteTargetOptions.push(spriteTargetId);
   const sceneSpriteCommands = useMemo(
@@ -180,26 +243,6 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
   );
   const previewAssetSource = assetSource(previewAsset);
 
-  const updateTemplatePickerPosition = useCallback(() => {
-    const trigger = templatePickerTriggerRef.current;
-    if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    const margin = 12;
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    const preferredWidth = Math.min(420, viewportWidth - margin * 2);
-    const sideFits = rect.right + 10 + preferredWidth <= viewportWidth - margin;
-    const placement = sideFits ? "side" : "bottom";
-    const left = placement === "side"
-      ? rect.right + 10
-      : Math.min(Math.max(margin, rect.left), Math.max(margin, viewportWidth - preferredWidth - margin));
-    const top = placement === "side"
-      ? Math.min(Math.max(margin, rect.top), Math.max(margin, viewportHeight - margin - 420))
-      : Math.min(rect.bottom + 8, viewportHeight - margin - 220);
-    const maxHeight = Math.max(220, Math.min(460, viewportHeight - top - margin));
-    setTemplatePickerPosition({ top, left, width: preferredWidth, maxHeight, placement });
-  }, []);
-
   function prefersReducedMotion() {
     return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   }
@@ -212,6 +255,9 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
   const stopPreview = useCallback(() => {
     cancelPreview();
     setPlaying(false);
+    setPaused(false);
+    setProgress(0);
+    if (scrub.current) scrub.current.value = "0";
   }, [cancelPreview]);
 
   function applyTemplate(nextTemplate: AnimationPresetTemplate, nextCategoryId = nextTemplate.category_id, restoreSaved = false) {
@@ -221,6 +267,18 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
     setPreviewError("");
     setCategoryId(nextCategoryId);
     setTemplateId(nextTemplate.template_id);
+    const cached = session?.drafts.get(nextTemplate.template_id);
+    if (cached) {
+      setDraft(cached.preset); setTweaks(cached.tweaks); setTarget(cached.target); setBlocking(cached.blocking);
+      return;
+    }
+    const applied = speaker.animation;
+    if (nextCategoryId === "sprite_emphasis" && applied?.template === nextTemplate.template_id) {
+      const { template, intensity, ...preset } = applied;
+      setDraft({ ...createDraft(template, nextTemplate.defaults), ...preset });
+      setTweaks({ ...nextTemplate.defaults, intensity, duration_ms: preset.duration_ms, loop: preset.loop });
+      setBlocking(false); setTarget("sprite:selected"); return;
+    }
     setTweaks({...createDefaultTweakValues(nextTemplate), ...(config?.duration_ms ? {duration_ms:config.duration_ms} : {})});
     setDraft(savedDraft(nextTemplate, config));
     setSaveStatus("");
@@ -229,36 +287,20 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
   }
 
   function selectCategory(nextCategoryId: AnimationPresetCategoryId) {
-    if (nextCategoryId === categoryId) return;
+    if (nextCategoryId === categoryId && !openSpeaker) return;
     const next = nextCategoryId === "sprite_enter" ? savedTemplate("enter") : nextCategoryId === "sprite_exit" ? savedTemplate("exit")
       : animationPresetTemplates.find((template) => template.category_id === nextCategoryId) ?? animationPresetTemplates[0];
-    applyTemplate(next, nextCategoryId, true);
-  }
+    const applied = nextCategoryId === "sprite_emphasis" && speaker.animation
+      ? getAnimationTemplate(speaker.animation.template) : undefined;
+    applyTemplate(applied?.category_id === nextCategoryId ? applied : next, nextCategoryId, true);
+    setOnce(false);
 
-  function openTemplatePicker() {
-    setTemplatePickerOpen(true);
-    window.requestAnimationFrame(updateTemplatePickerPosition);
-  }
-
-  function chooseCategory(nextCategoryId: AnimationPresetCategoryId) {
-    selectCategory(nextCategoryId);
-    openTemplatePicker();
-  }
-
-  function closeTemplatePicker(restoreFocus = false) {
-    setTemplatePickerOpen(false);
-    if (restoreFocus) templatePickerTriggerRef.current?.focus({ preventScroll: true });
-  }
-
-  function chooseTemplate(template: AnimationPresetTemplate) {
-    if (template.template_id !== templateId) applyTemplate(template);
-    closeTemplatePicker(true);
   }
 
   useLayoutEffect(() => {
     if (!active) {
       stopPreview();
-      setTemplatePickerOpen(false);
+
     }
     return cancelPreview;
   }, [active, cancelPreview, stopPreview]);
@@ -281,14 +323,143 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
     return () => { mountedRef.current = false; };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (session?.project !== projectId || session?.generation !== loadGeneration) {
+      session = { project: projectId, generation: loadGeneration, drafts: new Map() };
+    }
+    audition.current = null;
+    const workspace = session.workspace;
+    setOnce(workspace?.once ?? false);
+    setAtEnd(Boolean(selectedNodeId && workspace?.atEndNode === selectedNodeId));
+    setSaveStatus("");
+    setSwapSides(workspace?.swapSides ?? false);
+    setApplyExisting(workspace?.applyExisting ?? true);
     setPendingSave(undefined);
-    setAdvancedOpen(false);
-    setExpertOpen(false);
-    applyTemplate(savedTemplate("enter"), "sprite_enter", true);
+    setOverwrite(undefined);
+    setPreviewAssetOverrides(workspace?.previewAssets ?? {});
+    setAdvancedOpen(workspace?.advanced ?? false);
+    setExpertOpen(workspace?.expert ?? false);
+    const next = (session.last && getAnimationTemplate(session.last)) || savedTemplate("enter");
+    applyTemplate(next, next.category_id, true);
+    setRestored(session);
   }, [projectId, loadGeneration]);
 
+  // Commit only after hydration. The initial render still contains defaults
+  // (or the outgoing project's draft) and must not replace a cached template.
+  useLayoutEffect(() => {
+    if (!active || !restored || restored !== session || session.generation !== loadGeneration || session.project !== projectId) return;
+    session.drafts.set(templateId, { templateId, preset: draft, target, tweaks, blocking });
+    session.last = templateId;
+    session.workspace = {
+      once, applyExisting, atEndNode: atEnd ? selectedNodeId ?? undefined : undefined,
+      advanced: isAdvancedOpen, expert: isExpertOpen, swapSides, previewAssets: previewAssetOverrides,
+    };
+  }, [active, restored, projectId, loadGeneration, templateId, draft, target, tweaks, blocking,
+    once, applyExisting, atEnd, selectedNodeId, isAdvancedOpen, isExpertOpen, swapSides, previewAssetOverrides]);
+
   const defaultPhase: SpriteDefaultPhase | undefined = categoryId === "sprite_enter" ? "enter" : categoryId === "sprite_exit" ? "exit" : undefined;
+
+  useLayoutEffect(() => {
+    draftRevision.current += 1;
+    if (!savingRef.current) setSaveStatus("");
+  }, [draft, tweaks, target, blocking]);
+
+  // A settings shortcut is a one-shot navigation, not a permanent override of
+  // the author's last tab. Wait for the animation panel to be interactive.
+  useLayoutEffect(() => {
+    if (!active || !openSpeaker) return;
+    focusSpeaker.current = true;
+    selectCategory("sprite_emphasis");
+    setOnce(false);
+    setAdvancedOpen(false);
+    setSaveStatus("");
+    onSpeakerOpened?.();
+  }, [active, openSpeaker]);
+
+  useLayoutEffect(() => {
+    if (!active) { focusSpeaker.current = false; return; }
+    if (focusSpeaker.current && categoryId === "sprite_emphasis" && !once) {
+      scopeButton.current?.focus({ preventScroll: true });
+      focusSpeaker.current = false;
+    }
+  }, [active, categoryId, once, openSpeaker]);
+
+  function openAnimation(name: string) {
+    const entry = savedAnimations?.find(item => item.preset.name === name);
+    if (!entry || savingRef.current) return;
+    const template = getAnimationTemplate(entry.templateId);
+    if (!template || template.target_type !== entry.preset.target_type) {
+      setSaveStatus("找不到匹配的动画模板，当前编辑已保留。");
+      return;
+    }
+    stopPreview();
+    setOnce(false);
+    setPreviewError("");
+    setSaveStatus("");
+    setCategoryId(template.category_id);
+    setTemplateId(template.template_id);
+    setDraft(entry.preset);
+    setTweaks(entry.tweaks);
+    setTarget(entry.target);
+    setBlocking(entry.blocking);
+  }
+
+  async function commitAnimation(entry: ProjectAnimation, previous?: ProjectAnimation) {
+    if (savingRef.current) return;
+    const owner = editorProjectOwner();
+    const project = useProjectStore.getState();
+    const original = project.settings.projectAnimations;
+    const name = entry.preset.name;
+    if (original?.find(item => item.preset.name === name) !== previous) {
+      setSaveStatus("同名动画已变更，请重新确认保存。");
+      return;
+    }
+    const entries = [entry, ...(original ?? []).filter(item => item !== previous)];
+    const revision = draftRevision.current;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveStatus("正在保存动画…");
+    try {
+      project.setProjectAnimations(entries);
+      const { state } = await persistEditorProject();
+      const stored = state.project_metadata.settings?.projectAnimations;
+      if (!Array.isArray(stored) || stableSerialize(stored) !== stableSerialize(entries)) {
+        throw new Error("工程未返回匹配的动画记录。");
+      }
+      if (mountedRef.current && ownsEditorProject(owner)) {
+        setSaveStatus(revision === draftRevision.current
+          ? `已保存「${name}」。` : `已保存「${name}」，后续修改尚未保存。`);
+      }
+    } catch (error) {
+      if (!ownsEditorProject(owner)) return;
+      // Only undo our own optimistic list update, never another edit or project.
+      const current = useProjectStore.getState();
+      if (current.settings.projectAnimations === entries) current.setProjectAnimations(original);
+      if (mountedRef.current) setSaveStatus(`保存失败，草稿仍保留：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      savingRef.current = false;
+      if (mountedRef.current) setSaving(false);
+    }
+  }
+
+  function saveAnimation() {
+    if (savingRef.current) return;
+    if (!CSS.supports("animation-timing-function", draft.easing)) {
+      setSaveStatus("缓动函数无效，请在高级定制中修改后保存。");
+      return;
+    }
+    const result = projectAnimationSchema.safeParse({ templateId, preset: draft, target, blocking, tweaks });
+    if (!result.success) {
+      setSaveStatus(result.error.issues[0].message);
+      return;
+    }
+    // Template tweaks may leave optional axes explicitly undefined. Use the
+    // same JSON representation as the project writer for the saved copy.
+    const entry: ProjectAnimation = JSON.parse(JSON.stringify(result.data));
+    const previous = savedAnimations?.find(item => item.preset.name === entry.preset.name);
+    if (previous) setOverwrite({ entry, previous, owner: editorProjectOwner() });
+    else void commitAnimation(entry);
+  }
 
   async function commitGlobal(request: NonNullable<typeof pendingSave>, replaceExisting: boolean) {
     if (savingRef.current) return;
@@ -333,37 +504,12 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
   }, [selectedNodeId]);
 
   useEffect(() => {
+    if (!targetNodes) return;
     return scheduleIdleTask(() => {
-      setCharacterIds(collectCharacterIdsFromNodes(useEditorStore.getState().nodes));
+      const ids = collectCharacterIdsFromNodes(targetNodes, { includeAnimationTargets: false });
+      setRoster({ nodes: targetNodes, ids });
     });
-  }, [selectedNodeId, node?.data.scene?.commands, node?.data.choice, node?.data.animation]);
-
-  useEffect(() => {
-    if (!templatePickerOpen) return;
-    updateTemplatePickerPosition();
-    templatePickerPopoverRef.current?.querySelector<HTMLElement>(".animation-template-card.is-active, .animation-template-card")?.focus({ preventScroll: true });
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (target && (templatePickerTriggerRef.current?.contains(target) || templatePickerPopoverRef.current?.contains(target))) return;
-      setTemplatePickerOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeTemplatePicker(true);
-    };
-    window.addEventListener("resize", updateTemplatePickerPosition);
-    window.addEventListener("scroll", updateTemplatePickerPosition, true);
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("resize", updateTemplatePickerPosition);
-      window.removeEventListener("scroll", updateTemplatePickerPosition, true);
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [templatePickerOpen, updateTemplatePickerPosition]);
+  }, [targetNodes]);
 
   function updateTweak<K extends keyof AnimationPresetTweakValues>(key: K, value: AnimationPresetTweakValues[K]) {
     const nextValues = { ...tweaks, [key]: value };
@@ -394,30 +540,84 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
     setPreviewAssetOverrides((current) => ({ ...current, [targetType]: assetId }));
   }
 
+  const emphasis = categoryId === "sprite_emphasis";
+  const insertMode = once || (!defaultPhase && !emphasis);
+  const canInsert = Boolean(node?.data.scene || node?.data.nodeKind === "animation");
+  const changeScope = (single: boolean) => {
+    if (savingRef.current || single === once) return;
+    setSaveStatus("");
+    setOnce(single);
+  };
+  const speakerLabel = !speaker.enabled ? "已关闭" : speaker.animation?.name ?? `默认放大 ${speaker.scale.toFixed(2)}×`;
+
+  const companionSrc = assetSource(assetManifest.find(asset => asset.asset_id !== previewAssetId && assetTypeMatchesExpected(asset.asset_type, "sprite")));
+
+  async function saveSpeaker(mode: "apply" | "default" | "off") {
+    if (savingRef.current) return;
+    const owner = editorProjectOwner();
+    const project = useProjectStore.getState();
+    const previous = project.settings.speakerFocus;
+    const next: SpeakerFocusConfig = { ...previous, enabled: mode !== "off" };
+    if (mode === "apply") {
+      const { keyframes, duration_ms, loop, direction, easing, name, preset_id } = draft;
+      next.animation = readSpeakerAnimation({ template: templateId, intensity: tweaks.intensity,
+        keyframes, duration_ms, loop, direction, easing, name: name.trim(), preset_id: preset_id.trim() });
+      if (!next.animation || !CSS.supports("animation-timing-function", easing)) {
+        setSaveStatus("请检查名称、时长、缓动与关键帧。全局发言只使用结构化参数。"); return;
+      }
+    } else if (mode === "default") delete next.animation;
+    const revision = draftRevision.current;
+    savingRef.current = true; setSaving(true); setSaveStatus("正在保存…");
+    project.setSpeakerFocus(next);
+    const applied = useProjectStore.getState().settings.speakerFocus;
+    try {
+      const { state } = await persistEditorProject();
+      if (stableSerialize(state.project_metadata.settings?.speakerFocus) !== stableSerialize(applied)) throw new Error("工程未返回匹配的发言动效。");
+      if (mountedRef.current && ownsEditorProject(owner)) setSaveStatus(mode === "off" ? "已关闭全局发言动效" : mode === "default" ? "已恢复默认放大" :
+        `全局发言已应用「${next.animation?.name}」${revision !== draftRevision.current ? "，后续修改未应用" : ""}`);
+    } catch (error) {
+      if (!ownsEditorProject(owner)) return;
+      const current = useProjectStore.getState();
+      if (current.settings.speakerFocus === applied) current.setSpeakerFocus(previous);
+      if (mountedRef.current) setSaveStatus(`保存失败，草稿已保留：${error instanceof Error ? error.message : String(error)}`);
+    } finally { savingRef.current = false; if (mountedRef.current) setSaving(false); }
+  }
+
   function applyToNode() {
-    if (!selectedNodeId) return;
-    if (draft.target_type === "sprite" && (categoryId === "sprite_enter" || categoryId === "sprite_exit")) {
-      useEditorStore.getState().setNotice("这只会插入一次演出；要统一每次入退场，请使用顶部的全局保存。", "info");
+    const editor = useEditorStore.getState();
+    if (needsActor || (explicitActor && targetNodes !== editor.nodes)) return;
+    if (!selectedNodeId || !node || !canInsert || editor.selectedNodeId !== selectedNodeId
+      || editor.projectLoadGeneration !== loadGeneration || editor.nodes.find(n => n.id === selectedNodeId) !== node
+      || useSceneAnchor.getState().current !== anchor) {
+      setSaveStatus("场景已变化，请重新选择插入位置。"); return;
     }
-    const command = exportAnimationCommand({ preset: draft, target, blocking });
-    if (node?.data.nodeKind === "animation") updateNodeData(selectedNodeId, { animation: command });
-    if (node?.data.scene) {
-      updateNodeData(selectedNodeId, {
-        scene: {
-          ...node.data.scene,
-          commands: [...node.data.scene.commands, command],
-        },
-      });
+    const result = projectAnimationSchema.safeParse({ templateId, preset: draft, target, blocking, tweaks });
+    if (!result.success || !target.trim() || !CSS.supports("animation-timing-function", draft.easing)) {
+      setSaveStatus(!result.success ? result.error.issues[0].message : "请检查演出目标和缓动函数。"); return;
+    }
+    // A single scene event has a finite lifetime. Do not export a blocking infinite loop.
+    const command = exportAnimationCommand({ preset: { ...draft, loop: false }, target, blocking });
+    if (node.data.scene) {
+      const commands = [...node.data.scene.commands];
+      const last = commands[commands.length - 1];
+      const end = commands.length - Number(last?.type === "choice" || last?.type === "jump");
+      const position = atEnd || line === undefined ? end : line;
+      commands.splice(position, 0, command);
+      updateNodeData(selectedNodeId, { scene: { ...node.data.scene, commands } });
+      setSaveStatus(`已插入「${draft.name}」 · ${node.data.scene.title} 第 ${position + 1} 条`);
+    } else {
+      updateNodeData(selectedNodeId, { animation: command });
+      setSaveStatus(`已更新动画节点「${draft.name}」`);
     }
   }
 
   const previewTiming = useMemo(() => ({
     duration_ms: draft.duration_ms,
     easing: draft.easing,
-    loop: draft.loop,
+    loop: draft.loop && !insertMode,
     direction: draft.direction,
     keyframes: draft.keyframes,
-  }), [draft.duration_ms, draft.easing, draft.loop, draft.direction, draft.keyframes]);
+  }), [insertMode, draft.duration_ms, draft.easing, draft.loop, draft.direction, draft.keyframes]);
 
   useLayoutEffect(() => {
     const animations = playbackRef.current;
@@ -453,7 +653,7 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
     }
     stopPreview();
     setPreviewError("");
-    const { keyframes, options } = compileAnimationPreset(draft);
+    const { keyframes, options } = compileAnimationPreset(previewTiming);
     const animations = playbackRef.current;
     try {
       const focusPreset = draft.preset_id === SPRITE_FOCUS_PRESET_ID;
@@ -478,6 +678,48 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
       setPreviewError("无法播放，请检查关键帧参数。");
     }
   }
+
+  // Explicit choices audition once, after React replaces the preview target.
+  // Restoring a draft or entering from settings must remain silent.
+  function auditionTemplate(item: AnimationPresetTemplate) {
+    if (item.template_id === templateId) {
+      previewCurrentPreset();
+      return;
+    }
+    audition.current = item.template_id;
+    applyTemplate(item);
+  }
+
+  useLayoutEffect(() => {
+    const requested = audition.current;
+    audition.current = null;
+    if (active && requested === templateId) previewCurrentPreset();
+  }, [active, templateId]);
+
+  function seek(percent: number) {
+    if (!playing) previewCurrentPreset();
+    for (const animation of playbackRef.current) {
+      animation.pause(); animation.currentTime = Math.min(.99999, percent / 100) * draft.duration_ms;
+    }
+    if (playbackRef.current.length) { setPaused(true); setProgress(percent); }
+  }
+  function togglePause() {
+    if (!playing) { previewCurrentPreset(); return; }
+    for (const animation of playbackRef.current) paused ? animation.play() : animation.pause();
+    setPaused(!paused);
+  }
+
+  useEffect(() => {
+    if (!playing || paused) return;
+    let frame = 0;
+    const tick = () => {
+      const lead = playbackRef.current[0];
+      if (!lead || !scrub.current) return;
+      scrub.current.value = String(100 * (Number(lead.currentTime) % draft.duration_ms) / draft.duration_ms);
+      frame = requestAnimationFrame(tick);
+    };
+    tick(); return () => cancelAnimationFrame(frame);
+  }, [draft.duration_ms, playing, paused]);
 
   function renderControl(control: AnimationPresetControlDefinition) {
     if (control.type === "toggle") {
@@ -528,24 +770,34 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
     );
   }
 
-  const CurrentCategoryIcon = currentCategory.icon;
+
 
   return (
     <section className="advanced-card animation-editor-shell">
       <header className="animation-editor-header">
-        <div>
-          <h3>动效工作室</h3>
-          {defaultPhase && <small>{spriteDefaults?.[defaultPhase] ? "已设全局默认" : "尚未设置全局默认"} · 单个事件可独立覆盖</small>}
-        </div>
-        {defaultPhase && <div className="animation-global-actions">
-          <label className="check-row"><input data-help-key="animation.syncEvents" type="checkbox" checked={applyExisting} disabled={saving}
-            onChange={event => setApplyExisting(event.target.checked)} />同步应用到现有{defaultPhase === "enter" ? "入场" : "退场"}事件</label>
-          <button type="button" onClick={saveGlobal} disabled={saving} data-help-key="animation.saveGlobal">
-            <Save size={16} /><span>{saving ? "正在保存…" : `保存全局${defaultPhase === "enter" ? "入场" : "退场"}`}</span>
+        <h3>动效工作台</h3>
+        <div className="animation-project-actions">
+          <RichSelect value="" options={savedOptions} ariaLabel="打开已存动画"
+            disabled={saving || !savedOptions.length} placeholder={`已存动画 (${savedOptions.length})`}
+            searchLabel={savedOptions.length > 8 ? "搜索动画" : undefined}
+            menuMinWidth={280} onChange={openAnimation} />
+          <input aria-label="动画名称" placeholder="动画名称" value={draft.name} data-help-key="animation.name"
+            onChange={event => setDraft({ ...draft, name: event.target.value })} />
+          <button type="button" className="motion-save" data-help-key="animation.saveProject"
+            disabled={saving} onClick={saveAnimation}>
+            <Save size={16} />保存为预设
           </button>
-        </div>}
-        {saveStatus && <p className="animation-global-status" role="status">{saveStatus}</p>}
+        </div>
+
       </header>
+
+      <OperationResultDialog open={Boolean(overwrite)} tone="warning" label="已存动画"
+        title={`覆盖「${overwrite?.entry.preset.name ?? ""}」？`}
+        message="已插入剧情的动画不会改变。要保留两个版本，请取消并修改动画名称。"
+        icon={<Save size={20} />} testId="project-animation-overwrite" confirmLabel="取消" inertBackground suppressHoverHelp
+        contextAction={{ label: "确认覆盖", dismissOnClick: true, onClick: () => {
+          if (overwrite && ownsEditorProject(overwrite.owner)) void commitAnimation(overwrite.entry, overwrite.previous);
+        } }} onDismiss={() => setOverwrite(undefined)} />
 
       <OperationResultDialog open={Boolean(pendingSave)} tone="warning" label="全局立绘动画"
         title={`统一应用${pendingSave?.phase === "exit" ? "退场" : "入场"}动画？`}
@@ -556,126 +808,37 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
         }}} onDismiss={() => setPendingSave(undefined)} />
 
       <div className="animation-editor-grid">
-        <aside className="animation-template-sidebar">
-          <button
-            type="button"
-            ref={templatePickerTriggerRef}
-            className="animation-template-current-trigger"
-            aria-haspopup="dialog"
-            aria-expanded={templatePickerOpen}
-            aria-controls={templatePickerOpen ? templatePickerId : undefined}
-            data-help-key="animation.preset"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={openTemplatePicker}
-          >
-            <CurrentCategoryIcon size={16} />
-            <span>
-              <strong>{currentTemplate.title}</strong>
-              <small>{currentCategory.title}</small>
-            </span>
-          </button>
-          <GlassSelectionGroup
-            className="animation-template-groups"
-            role="tablist"
-            ariaLabel="动画模板分类"
-            selectedKey={categoryId}
-          >
-            {animationPresetCategories.map((category) => {
-              const Icon = category.icon;
-              const isActive = category.id === categoryId;
-              return (
-                <button
-                  key={category.id}
-                  type="button"
-                  className={isActive ? "is-active" : ""}
-                  role="tab"
-                  aria-selected={isActive}
-                  data-glass-selected={isActive}
-                  data-help-key="animation.category"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => chooseCategory(category.id)}
-                >
-                  <Icon size={16} />
-                  <span>{category.title}</span>
-                  <small>{category.summary}</small>
-                </button>
-              );
-            })}
-          </GlassSelectionGroup>
-
+        <aside className="motion-library">
+          <div role="group" aria-label="演出类别" className="motion-categories">
+            {animationPresetCategories.map(({id, icon: Icon, title}) =>
+              <button key={id} type="button" aria-pressed={id === categoryId} onClick={() => selectCategory(id)}>
+                <Icon size={16}/>{id === "sprite_emphasis" ? "角色发言" : title}
+              </button>)}
+          </div>
+          <section aria-label="效果模板" key={categoryId} className="motion-presets">
+            <h4>效果</h4>
+            {categoryTemplates.map(item => <button key={item.template_id} type="button" data-template-id={item.template_id}
+              aria-pressed={item.template_id === templateId} onClick={() => auditionTemplate(item)}>
+              {item.title}</button>)}
+          </section>
         </aside>
-
-        {templatePickerOpen && createPortal(
-          <div
-            ref={templatePickerPopoverRef}
-            id={templatePickerId}
-            className={`animation-template-popover is-${templatePickerPosition.placement}`}
-            role="dialog"
-            aria-label="动画模板选择"
-            style={{
-              top: templatePickerPosition.top,
-              left: templatePickerPosition.left,
-              width: templatePickerPosition.width,
-              maxHeight: templatePickerPosition.maxHeight,
-            } as CSSProperties}
-          >
-            <header className="animation-template-popover-header">
-              <div>
-                <strong>{currentCategory.title}</strong>
-                <span>{currentCategory.summary}</span>
-              </div>
-              <button type="button" aria-label="关闭动画模板选择" data-help-key="animation.templatePicker.close" onClick={() => closeTemplatePicker(true)}>
-                ×
-              </button>
-            </header>
-            <div className="animation-template-list selection-scroll-region">
-              {categoryTemplates.map((template) => {
-                const TemplateIcon =
-                  animationPresetCategories.find((category) => category.id === template.category_id)?.icon ?? currentCategory.icon;
-                return (
-                  <button
-                    key={template.template_id}
-                    type="button"
-                    className={`animation-template-card${template.template_id === currentTemplate.template_id ? " is-active" : ""}`}
-                    data-help-key="animation.preset"
-                    data-template-id={template.template_id}
-                    data-preset-id={template.preset_id}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
-                    onClick={() => chooseTemplate(template)}
-                  >
-                    <TemplateIcon size={16} />
-                    <span>
-                      <strong>{template.title}</strong>
-                      <p>{template.summary}</p>
-                      <small>{template.recommended_scene}</small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>,
-          document.body,
-        )}
-
-        <section className="animation-preview-panel">
+        <section className="animation-preview-panel" data-duet={emphasis} data-reversed={swapSides}>
           <header className="animation-section-header">
-            <div>
-              <h4>{currentTemplate.title} · 预览</h4>
-              <p>{currentTemplate.summary} {currentTemplate.recommended_scene}</p>
-            </div>
+            <h4>{currentTemplate.title}</h4>
+            {emphasis && <button type="button" onClick={() => { setSwapSides(!swapSides); previewCurrentPreset(); }}>切换发言人</button>}
           </header>
           <div className="animation-preview-fit">
             <div className={`animation-preview-stage is-${draft.target_type}`} ref={previewStageRef}>
               <div className="animation-preview-scene" ref={previewSceneRef}>
                   {draft.preset_id === SPRITE_FOCUS_PRESET_ID && <div className="animation-preview-focus-backdrop" ref={previewFocusBackdropRef} aria-hidden="true" />}
-                  <span className="animation-preview-hint">{renderPreviewHint(draft.target_type)}</span>
-                  {draft.preset_id === SPRITE_FOCUS_PRESET_ID && <div className="animation-preview-focus-companion" ref={previewFocusCompanionRef} aria-hidden="true">陪衬角色</div>}
+                  {emphasis && <div className="animation-preview-focus-companion" ref={previewFocusCompanionRef} aria-hidden="true">
+                    {(swapSides ? previewAssetSource : companionSrc) ? <img src={swapSides ? previewAssetSource : companionSrc} alt=""/> : <SampleFigure secondary={!swapSides}/>}
+                  </div>}
                   <div className={`animation-preview-target is-${draft.target_type}`} ref={previewTargetRef}>
-                    {draft.target_type === "sprite" && previewAssetSource ? (
-                      <img src={previewAssetSource} alt={previewAsset?.metadata.filename ?? "角色图像预览"} />
-                    ) : draft.target_type === "sprite" ? (
-                      <span>角色图像</span>
+                    {draft.target_type === "sprite" ? (
+                      (emphasis && swapSides ? companionSrc : previewAssetSource)
+                        ? <img src={emphasis && swapSides ? companionSrc : previewAssetSource} alt="发言人立绘"/>
+                        : <SampleFigure secondary={emphasis && swapSides}/>
                     ) : draft.target_type === "background" && previewAssetSource ? (
                       <img src={previewAssetSource} alt={previewAsset?.metadata.filename ?? "背景图预览"} />
                     ) : draft.target_type === "background" ? (
@@ -689,36 +852,56 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
               </div>
             </div>
           </div>
+          {emphasis && <div className="motion-speakers"><span data-speaking={!swapSides}>角色 A</span><span data-speaking={swapSides}>角色 B</span></div>}
           <div className="row-actions animation-preview-actions">
-            <button type="button" data-help-key="animation.preview" onClick={previewCurrentPreset}>
-              <Play size={16} />
-              <span>{playing ? "重新播放" : "预览播放"}</span>
+            <button type="button" data-help-key="animation.preview" onClick={togglePause}>
+              <Play size={15}/>{!playing ? "播放" : paused ? "继续" : "暂停"}
             </button>
-            <button type="button" data-help-key="animation.stopPreview" onClick={stopPreview} disabled={!playing}>
-              <Square size={14} /><span>停止</span>
-            </button>
-            <button type="button" data-help-key="animation.insert" onClick={applyToNode} disabled={!selectedNodeId}>
-              <Wand2 size={16} />
-              <span>插入到当前节点</span>
-            </button>
+            <input ref={scrub} aria-label="预览进度" type="range" min={0} max={100} step={0.1} defaultValue={0}
+              onChange={event => seek(Number(event.target.value))}/>
+            <small>{paused ? `${Math.round(progress * draft.duration_ms / 100)} / ` : ""}{draft.duration_ms} ms</small>
+            <button type="button" onClick={previewCurrentPreset}>重播</button>
+            <button type="button" data-help-key="animation.stopPreview" onClick={stopPreview} disabled={!playing}><Square size={13}/>停止</button>
           </div>
-          {previewError && <p role="status" className="animation-panel-note">{previewError}</p>}
-          {!selectedNodeId && <p className="animation-panel-note">先选中场景节点；旧工程也可以选中旧版动画节点继续维护。</p>}
-          {node?.data.nodeKind === "animation" && <p className="animation-panel-note">当前会覆盖旧版动画节点里的动画指令；建议完成后使用节点上的转换入口迁移。</p>}
-          {node?.data.scene && <p className="animation-panel-note">当前会把动画追加到场景节点的命令列表末尾。</p>}
+          {previewError && <p role="alert" className="animation-panel-note">{previewError}</p>}
         </section>
         <div className="animation-property-panel">
+          {(emphasis || defaultPhase) && <div className="motion-scope" data-single={once} role="group" aria-label="应用范围">
+            <button ref={scopeButton} type="button" disabled={saving} aria-pressed={!once} onClick={() => changeScope(false)}>{emphasis ? "全局发言" : defaultPhase === "enter" ? "全局入场" : "全局退场"}</button>
+            <button type="button" disabled={saving} aria-pressed={once} onClick={() => changeScope(true)}>单次演出</button>
+          </div>}
+          <div className="motion-scroll" key={`${templateId}:${insertMode}`}>
+          {emphasis && !once && <section className="motion-applied">
+            <span>当前：{speakerLabel}</span>
+            <p>已有和新增对白生效，无需插入事件。</p>
+            <div>{speaker.animation && <button type="button" disabled={saving} onClick={() => void saveSpeaker("default")}>恢复默认放大</button>}
+            {speaker.enabled && <button type="button" disabled={saving} onClick={() => void saveSpeaker("off")}>关闭发言动效</button>}</div>
+          </section>}
+          {insertMode && <section className="motion-placement">
+            {node?.data.scene && <strong className="motion-destination">仅此场景 · {node.data.scene.title}</strong>}
+            {node?.data.scene && <label>插入位置<RichSelect ariaLabel="插入位置" value={atEnd || line === undefined ? "end" : "before"}
+              options={[...(line !== undefined ? [{value:"before",label:`第 ${line + 1} 条事件前`}] : []), {value:"end",label:"场景末尾"}]}
+              onChange={next => setAtEnd(next === "end")} /></label>}
+            {draft.target_type === "sprite" && <label>演出对象<RichSelect ariaLabel="演出对象" value={spriteTargetId || "selected"}
+              options={spriteTargetOptions.map(id => ({ value:id, label:id === "selected" ? "当前立绘" : id === "all" ? "场上全部立绘" : names[id] || id }))}
+              onChange={id => setTarget(spriteTargetForCharacter(id))} /></label>}
+            {missingActor && <small role="alert">未找到该角色，请重新选择演出对象。</small>}
+            <label className="check-row"><input type="checkbox" checked={blocking} data-help-key="animation.blocking" onChange={e => setBlocking(e.target.checked)}/>播放完再继续剧情</label>
+            {draft.loop && <small>单次演出只播放一轮。</small>}
+          </section>}
+          {defaultPhase && !once && <section className="motion-applied">
+            <span>当前：{spriteDefaults?.[defaultPhase]?.display_name || "默认"}</span>
+            <label className="check-row"><input data-help-key="animation.syncEvents" type="checkbox" checked={applyExisting} disabled={saving}
+              onChange={event => setApplyExisting(event.target.checked)} />同步已有{defaultPhase === "enter" ? "入场" : "退场"}事件</label>
+          </section>}
           <div className="animation-inspector-modes" role="group" aria-label="动画参数面板">
-            <button type="button" aria-pressed={!isAdvancedOpen} onClick={() => setAdvancedOpen(false)}>基础参数</button>
-            <button type="button" aria-pressed={isAdvancedOpen} onClick={() => setAdvancedOpen(true)}>高级定制</button>
+            <button type="button" aria-pressed={!isAdvancedOpen} onClick={() => setAdvancedOpen(false)}>微调</button>
+            <button type="button" aria-pressed={isAdvancedOpen} onClick={() => setAdvancedOpen(true)}>关键帧</button>
           </div>
           {isAdvancedOpen ? (
           <section className="animation-advanced-panel">
+            {insertMode && <label>自定义目标<input value={target} data-help-key="animation.target" aria-label="动画目标" onChange={event => setTarget(event.target.value)} /></label>}
             <div className="advanced-grid-2 animation-advanced-fields">
-              <label>
-                动画名称
-                <input value={draft.name} data-help-key="animation.name" onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-              </label>
               <label>
                 动画编号
                 <input value={draft.preset_id} data-help-key="animation.id" onChange={(event) => setDraft({ ...draft, preset_id: event.target.value })} />
@@ -731,15 +914,15 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
                   onChange={(event) => setDraft({ ...draft, easing: event.target.value })}
                 />
               </label>
-              <label className="check-row">
+              {emphasis && !once && <label className="check-row">
                 <input
                   type="checkbox"
                   checked={draft.loop}
                   data-help-key="animation.loop"
                   onChange={(event) => setDraft({ ...draft, loop: event.target.checked })}
                 />
-                循环播放
-              </label>
+                本句内循环
+              </label>}
             </div>
             <AnimationTimeline
               key={templateId}
@@ -751,39 +934,14 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
           </section>
           ) : (
           <section className="animation-quick-controls">
-            <header className="animation-section-header">
-              <h4>快速微调</h4>
-            </header>
-            <div className="animation-control-grid">{currentTemplate.controls.map(renderControl)}</div>
-            <div className="advanced-grid-2 animation-target-row">
-              <label>
-                动画目标
-                <input value={target} data-help-key="animation.target" aria-label="动画目标" onChange={(event) => setTarget(event.target.value)} />
-              </label>
-              {draft.target_type === "sprite" && (
-                <div className="character-target-panel animation-character-target">
-                  <label>
-                    角色目标
-                    <RichSelect
-                      value={spriteTargetId || "selected"}
-                      options={spriteTargetOptions.map((id) => ({ value: id, label: id === "selected" ? "当前立绘" : id === "all" ? "全部立绘" : id }))}
-                      helpKey="animation.spriteTarget"
-                      onChange={(nextTargetId) => setTarget(spriteTargetForCharacter(nextTargetId))}
-                    />
-                  </label>
-                  <label>
-                    自定义角色 ID
-                    <input data-help-key="animation.spriteTargetCustom" value={spriteTargetId || ""} onChange={(event) => setTarget(spriteTargetForCharacter(event.target.value))} />
-                  </label>
-                </div>
-              )}
-              <label className="check-row">
-                <input type="checkbox" checked={blocking} data-help-key="animation.blocking" aria-label="等待动画完成" onChange={(event) => setBlocking(event.target.checked)} />
-                等待动画结束后再继续剧情
-              </label>
-            </div>
+            <div className="animation-control-grid">{currentTemplate.controls.filter(control => control.key !== "loop" || !insertMode).map(renderControl)}</div>
+            <button type="button" className="motion-reset" onClick={() => {
+              stopPreview(); setTweaks(createDefaultTweakValues(currentTemplate));
+              setDraft({ ...createDraft(templateId, currentTemplate.defaults), name: draft.name });
+            }}>重置参数</button>
           </section>
           )}
+            {previewAssetType && <details className="motion-preview-assets"><summary>预览素材</summary>
             {draft.target_type === "sprite" && (
               <AssetPicker
                 label="预览立绘素材"
@@ -808,6 +966,16 @@ export function AnimationEditorPanel({ active }: { active: boolean }) {
                 onChange={(assetId) => selectPreviewAsset("background", assetId)}
               />
             )}
+            </details>}
+          </div>
+          <footer className="motion-apply">
+            {saveStatus && <p role="status" className="animation-global-status">{saveStatus}</p>}
+            {insertMode ? <button className="primary-action" type="button" onClick={applyToNode} disabled={!canInsert || needsActor || saving}>
+              <Wand2 size={16}/>{!canInsert ? "先选择场景" : missingActor ? "请重新选择角色" : node?.data.nodeKind === "animation" ? "替换节点动画" : "插入一次演出"}
+            </button> : <button className="primary-action" type="button" disabled={saving} onClick={() => emphasis ? void saveSpeaker("apply") : saveGlobal()}>
+              <Wand2 size={16}/>{emphasis ? "设为全局发言动效" : defaultPhase === "enter" ? "保存全局入场" : "保存全局退场"}
+            </button>}
+          </footer>
         </div>
       </div>
     </section>

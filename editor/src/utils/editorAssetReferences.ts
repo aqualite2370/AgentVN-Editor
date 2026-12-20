@@ -63,8 +63,9 @@ export function collectCommandAssetFields(command: GameCommand, assets: readonly
 }> {
   // Preserve empty IDs for required fields so the inspector can explain an unconfigured command.
   const field = (name: string, id: string | null | undefined, type: AssetType) => ({ field: name, asset_id: id?.trim() ?? "", asset_type: type });
-  if (command.type === "background") return [field("background_id", command.background_id, "background")];
-  if (command.type === "show_image") return [{ ...field("image_id", command.image_id, "ui"), allowedTypes: ["background", "sprite", "portrait", "ui"] }];
+  if (command.type === "background") return [field("background_id", command.background_id, command.playback ? "video" : "background")];
+  if (command.type === "show_image") return command.playback ? [field("image_id",command.image_id,"video")]
+    : [{ ...field("image_id", command.image_id, "ui"), allowedTypes: ["background", "sprite", "portrait", "ui"] }];
   if (command.type === "story_control" && command.action === "show") return [
     field("content.imageAssetId", command.content?.imageAssetId, "ui"),
     field("content.backgroundAssetId", command.content?.backgroundAssetId, "ui"),

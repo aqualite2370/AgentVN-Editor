@@ -11,8 +11,60 @@ $PlayerResource = Join-Path $TauriDir "binaries\agentvn-player.exe"
 $BundleWorkspace = Join-Path $TauriDir "bundle-workspace"
 $BundledScriptManifest = Join-Path $Root "scripts\standalone-build-scripts.json"
 $WindowsOfflineToolsSource = Join-Path $Root "windows-offline-tools"
+$RuntimeLaunchMarkers = @("runtime-mode.json", "fixed-only.json", "release-package.json")
+
+# Review branding changes explicitly, including the preview shell inputs.
+$LibraryAssets = @{
+    'public\favicon.ico' = '075093efa013c7c5138b17c9f209b131ee7941caf5a040340aa080025c7e92e0'
+    'public\logo.png' = '50c8d4aea47d9747c9cc6ac8bcb2ee465d707a4f2cb3a52dec13ebbe8cc9f2ec'
+    'src-tauri\icons\icon.ico' = '075093efa013c7c5138b17c9f209b131ee7941caf5a040340aa080025c7e92e0'
+    'src-tauri\icons\icon.png' = '3a6d494aaa5e57ad7a9f32ce10403f4492a485771ca709b107abbfc3e3ec221b'
+}
+
+# Do not derive the distributable template from a previous standalone export.
+function Get-PlayerTemplateJson([string]$RuntimeRoot) {
+    $Cargo = Get-Content -LiteralPath (Join-Path $RuntimeRoot 'src-tauri\Cargo.toml') -Raw -Encoding UTF8
+    $Package = [regex]::Match($Cargo, '(?ms)^\[package\]\s*(.*?)(?=^\[|\z)').Groups[1].Value
+    $Version = [regex]::Match($Package, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+    if (-not $Version) { throw 'Missing Player package version.' }
+    $Template = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'player-library.template.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $Template.version = $Version
+    return ($Template | ConvertTo-Json -Depth 20 -Compress)
+}
 
 function Assert-PreparedRuntimeResources {
+    $RuntimeRoot = Join-Path $BundleWorkspace 'GameCli_framework'
+    $PlayerConfig = Join-Path $RuntimeRoot 'src-tauri\tauri.conf.json'
+    $Actual = Get-Content -LiteralPath $PlayerConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (($Actual | ConvertTo-Json -Depth 20 -Compress) -cne (Get-PlayerTemplateJson (Join-Path $Root 'GameCli_framework'))) {
+        throw 'Prepared Player template differs from the library defaults.'
+    }
+    foreach ($Folder in @('public','src-tauri\resources','src-tauri\icons')) {
+        $Path = Join-Path $RuntimeRoot $Folder
+        if (Test-Path -LiteralPath $Path) {
+            foreach ($Entry in Get-ChildItem -LiteralPath $Path -Force) {
+                $Relative = Join-Path $Folder $Entry.Name
+                if ($Entry.PSIsContainer -or $Relative -notin @('public\favicon.ico','public\logo.png','src-tauri\icons\icon.ico','src-tauri\icons\icon.png')) {
+                    throw "Unexpected Player resource: $Relative"
+                }
+            }
+        }
+    }
+    foreach ($Asset in $LibraryAssets.Keys) {
+        $Path = Join-Path $RuntimeRoot $Asset
+        $Digest = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $Hex = [BitConverter]::ToString($Digest.ComputeHash([IO.File]::ReadAllBytes($Path))).Replace('-', '')
+            if ($Hex -ne $LibraryAssets[$Asset]) { throw "Unreviewed Player asset: $Asset" }
+        } finally { $Digest.Dispose() }
+    }
+    $BundledRuntimePublic = Join-Path $BundleWorkspace "GameCli_framework\public"
+    foreach ($Marker in $RuntimeLaunchMarkers) {
+        $MarkerPath = Join-Path $BundledRuntimePublic $Marker
+        if (Test-Path -LiteralPath $MarkerPath) {
+            throw "Prepared editor resources contain a standalone runtime launch marker: $MarkerPath"
+        }
+    }
     $Config = Get-Content -LiteralPath (Join-Path $TauriDir "tauri.conf.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     $VersionPath = Join-Path $BundleWorkspace "build-versions.json"
     $Versions = Get-Content -LiteralPath $VersionPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -125,6 +177,7 @@ function Copy-DirectoryFiltered {
                 -Destination $Target `
                 -ExcludedDirectoryNames $ExcludedDirectoryNames
         } else {
+            if ($Target -eq (Join-Path $BundleWorkspace 'GameCli_framework\src-tauri\tauri.conf.json')) { continue }
             # Never ship development-session traces in the user installer.
             # In particular, .codex-vite-*.log files can contain workspace
             # paths, commands, and browser diagnostics from a local session.
@@ -235,6 +288,9 @@ function Prepare-BundledBuildWorkspace {
             "embedded-cartridge"
         )
 
+    $PlayerConfig = Join-Path $RuntimeTarget 'src-tauri\tauri.conf.json'
+    [IO.File]::WriteAllText($PlayerConfig, (Get-PlayerTemplateJson $RuntimeSource), (New-Object Text.UTF8Encoding($false)))
+
     # Runtime dependencies contain their own required dist/build directories
     # (for example lucide-react/dist and sharp/dist). Copy node_modules in a
     # separate pass so workspace-output filters cannot strip package contents.
@@ -255,8 +311,12 @@ function Prepare-BundledBuildWorkspace {
     }
 
     $BundledRuntimePublic = Join-Path $BundleWorkspace "GameCli_framework\public"
-    Remove-Item -LiteralPath (Join-Path $BundledRuntimePublic "runtime-mode.json") -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath (Join-Path $BundledRuntimePublic "fixed-only.json") -Force -ErrorAction SilentlyContinue
+    foreach ($Marker in $RuntimeLaunchMarkers) {
+        $MarkerPath = Join-Path $BundledRuntimePublic $Marker
+        if (Test-Path -LiteralPath $MarkerPath) {
+            Remove-Item -LiteralPath $MarkerPath -Force -ErrorAction Stop
+        }
+    }
 
     Copy-DirectoryFiltered `
         -Source (Join-Path $Root "shared") `

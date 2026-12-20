@@ -132,7 +132,7 @@
 .preview-launch-summary > div { min-width: 0; }
 .preview-launch-summary dt { color: var(--muted); font-size: 12px; }
 .preview-launch-summary dd { margin: 5px 0 0; overflow-wrap: anywhere; font-weight: 600; }
-.preview-launch-panel .gamecli-preview-log ol { height: 190px; max-height: none; overflow: auto; }
+.preview-launch-panel .gamecli-preview-log ol { height: auto; max-height: 190px; overflow: auto; }
 .preview-launch-panel .gamecli-preview-log { margin-top: 12px; }
 .preview-launch-panel .gamecli-preview-log li { overflow-wrap: anywhere; }
 .preview-launch-panel .gamecli-preview-detail p { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -144,6 +144,9 @@
   font-weight: 650;
 }
 .preview-launch-actions { justify-content: flex-start; border-top: 1px solid var(--line); }
+.preview-launch-actions [role=status] { color: var(--muted); font-size: 13px; }
+.editor-toolbar .toolbar-inner button:disabled { opacity: .55; cursor: not-allowed; }
+.preview-launch-panel button:disabled { cursor: not-allowed; }
 .preview-launch-maintenance { margin: 12px 0; color: var(--muted); font-size: 12px; }
 .preview-launch-maintenance summary { cursor: pointer; padding: 10px 0; }
 

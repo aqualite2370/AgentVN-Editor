@@ -132,8 +132,30 @@ class FixedBubblePosition(StrictBaseModel):
 BubblePosition = Annotated[CharacterBubblePosition | FixedBubblePosition, Field(discriminator="mode")]
 
 
+class PortraitAdjustment(StrictBaseModel):
+    x: int = Field(default=0, ge=-160, le=160)
+    y: int = Field(default=0, ge=-160, le=160)
+    scale: int = Field(default=100, ge=50, le=180)
+
+
+class StoryTranslationEntry(StrictBaseModel):
+    source: str
+    text: str
+    confirmed: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
+    locked: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
+    omitted: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
+
+
+class StoryTranslations(StrictBaseModel):
+    id: str
+    entries: dict[str, StoryTranslationEntry]
+
+
 class DialogCommand(StrictBaseModel):
+    translations: StoryTranslations | None = None
     type: Literal["dialog"] = "dialog"
+    speaker_mode: Literal["hidden", "alias"] | None = None
+    speaker_alias: str | None = Field(default=None, max_length=80)
     character_id: str
     text: str
     presentation_mode: Literal["dialog", "nvl", "bubble"] | None = None
@@ -141,6 +163,7 @@ class DialogCommand(StrictBaseModel):
     bubble_position: BubblePosition | None = None
     emotion: str | None = None
     portrait: str | None = None
+    portrait_adjustment: PortraitAdjustment | None = None
     voice: str | None = None
     side: CharacterSide | None = None
     font_asset_id: str | None = None
@@ -149,6 +172,7 @@ class DialogCommand(StrictBaseModel):
 
 
 class NarrationCommand(StrictBaseModel):
+    translations: StoryTranslations | None = None
     type: Literal["narration"] = "narration"
     text: str
     presentation_mode: Literal["dialog", "nvl", "bubble"] | None = None
@@ -164,8 +188,34 @@ class HideDialogCommand(StrictBaseModel):
     type: Literal["hide_dialog"] = "hide_dialog"
 
 
+class MediaPlayback(StrictBaseModel):
+    count: int = Field(ge=0, le=99)
+    rate: float = Field(ge=0.25, le=4)
+    volume: float = Field(ge=0, le=1)
+    dim: float | None = Field(default=None, ge=0, le=0.9)
+    start: float | None = Field(default=None, ge=0, le=86400)
+    to: float | None = Field(default=None, gt=0, le=86400)
+    end: Literal["hold", "close"] | None = None
+
+    @model_validator(mode="after")
+    def check_interval(self):
+        if self.to is not None and self.to <= (self.start or 0):
+            raise ValueError("Video end must be later than start")
+        if not self.count and self.end == "close":
+            raise ValueError("Looping video cannot auto-close")
+        return self
+
+
 class BackgroundCommand(StrictBaseModel):
     type: Literal["background"] = "background"
+    playback: MediaPlayback | None = None
+
+    @field_validator("playback")
+    @classmethod
+    def background_playback(cls, value):
+        if value and value.end == "close":
+            raise ValueError("A background cannot dismiss the scene")
+        return value
     background_id: str
     background_fit: BackgroundFit | None = None
     transition: str | None = None
@@ -173,8 +223,23 @@ class BackgroundCommand(StrictBaseModel):
     transition_config: VisualTransitionConfig | None = None
 
 
+class MediaRect(StrictBaseModel):
+    x: float = Field(ge=0, le=95, strict=True)
+    y: float = Field(ge=0, le=95, strict=True)
+    width: float = Field(ge=5, le=100, strict=True)
+    height: float = Field(ge=5, le=100, strict=True)
+
+    @model_validator(mode="after")
+    def check_bounds(self):
+        if self.x + self.width > 100 or self.y + self.height > 100:
+            raise ValueError("Media area exceeds the story stage")
+        return self
+
+
 class ShowImageCommand(StrictBaseModel):
     type: Literal["show_image"] = "show_image"
+    display_area: Literal["fullscreen", "inset"] | MediaRect | None = None
+    playback: MediaPlayback | None = None
     image_id: str
     image_fit: BackgroundFit = BackgroundFit.CONTAIN
     image_display_name: str | None = None
@@ -186,6 +251,14 @@ class ShowImageCommand(StrictBaseModel):
 
 class VideoCommand(StrictBaseModel):
     type: Literal["video"] = "video"
+    playback: MediaPlayback | None = None
+
+    @field_validator("playback")
+    @classmethod
+    def finite_playback(cls, value):
+        if value and (value.count == 0 or value.end == "close"):
+            raise ValueError("Cutscenes require a finite play count")
+        return value
     video_id: str
     video_fit: BackgroundFit = BackgroundFit.CONTAIN
     fade_in_ms: int = Field(default=500, ge=0, le=10000)
@@ -199,6 +272,7 @@ class SpriteCommand(StrictBaseModel):
     position: str | None = None
     offset_x: float | None = Field(default=None, ge=-40.0, le=40.0)
     offset_y: float | None = Field(default=None, ge=-30.0, le=30.0)
+    align_visible_height: bool | None = Field(default=None, strict=True)
     layer: int | None = None
     animation: str | None = None
     animation_display_name: str | None = None
@@ -276,6 +350,7 @@ class UILayoutComponentStyle(StrictBaseModel):
 
 
 class Choice(StrictBaseModel):
+    translations: StoryTranslations | None = None
     choice_id: str
     choice_display_name: str | None = None
     text: str

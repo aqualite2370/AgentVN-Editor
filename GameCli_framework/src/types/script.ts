@@ -4,11 +4,8 @@ import type { DialogPresentationMode, DialogVisualStyle, OpeningAudioTrack } fro
 export type { LoadingAnimationConfig } from "../../../shared/cartridge/types";
 import type { LoadingAnimationConfig } from "../../../shared/cartridge/types";
 
-export interface SpeakerFocusConfig {
-  enabled: boolean;
-  scale: number;
-  duration_ms: number;
-}
+import type { SpeakerFocusConfig } from "../../../shared/cartridge/types";
+export type { SpeakerFocusConfig };
 
 export interface RollbackRuntimeConfig {
   enabled?: boolean;

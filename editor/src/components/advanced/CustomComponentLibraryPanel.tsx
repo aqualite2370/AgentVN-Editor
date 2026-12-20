@@ -345,7 +345,7 @@ export function CustomComponentLibraryPanel({ onAddToProject }: {
           }} />
           <span>{record.name}</span></label>
         <button data-help-key="layout.custom.preview" type="button" onClick={() => setPreviewId(record.id)}>预览</button>
-        {onAddToProject && <button
+        {onAddToProject && (record.definition.quickPanelLabel ? <small>播放页 → 添加 → 底栏面板</small> : <button
           type="button"
           aria-label={`添加 ${record.name} 到当前页面`}
           title="复制到当前工程页面；只复制当前组件实际引用的素材依赖。"
@@ -357,7 +357,7 @@ export function CustomComponentLibraryPanel({ onAddToProject }: {
               setStatus(error instanceof Error ? error.message : String(error));
             }
           }}
-        >添加到当前页</button>}
+        >添加到当前页</button>)}
         <button data-help-key="layout.custom.deletePersonal" type="button" aria-label={`删除 ${record.name}`} onClick={() => void removeRecord(record)}>删除</button>
       </li>)}
     </ul>

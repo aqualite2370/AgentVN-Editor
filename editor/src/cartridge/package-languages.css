@@ -1,0 +1,8 @@
+.package-languages { display:grid; gap:8px; grid-column:1/-1; min-width:0; }
+.package-language-options { display:flex; gap:6px; flex-wrap:wrap; }
+.package-language-options button { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:8px; color:inherit; background:transparent; border:1px solid color-mix(in srgb,currentColor 20%,transparent); transition:background-color 160ms ease,border-color 160ms ease,transform 100ms ease; }
+.package-language-options button::before { content:''; width:9px; height:9px; border:1px solid currentColor; border-radius:50%; transition:box-shadow 160ms ease; }
+.package-language-options button[aria-pressed=true] { background:var(--section-tint); border-color:currentColor; }
+.package-language-options button[aria-pressed=true]::before { box-shadow:inset 0 0 0 5px currentColor; }
+.package-language-options button:active { transform:scale(.98); }
+.package-language-options button small { color:inherit; font-variant-numeric:tabular-nums; }

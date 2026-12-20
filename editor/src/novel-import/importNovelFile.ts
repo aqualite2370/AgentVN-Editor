@@ -127,10 +127,11 @@ async function extractFileContent(buffer: ArrayBuffer, fileType: NovelFileType):
       structuredHints: extracted.hints,
     };
   }
+  const text = fileType === "json" ? readJsonManuscript(decoded.text) : decoded.text;
   return {
     ...decoded,
-    plainText: decoded.text,
-    structureSource: decoded.text,
+    plainText: text,
+    structureSource: text,
   };
 }
 
@@ -763,4 +764,42 @@ async function hashArrayBuffer(buffer: ArrayBuffer): Promise<string | undefined>
     // error-log-ignore: 浏览器不支持摘要算法时只缺少去重指纹，不影响小说正文导入。
     return undefined;
   }
+}
+
+// Resolve the entire manuscript before returning any text. Never silently drop a
+// chapter or choose between different drafts stored under multiple body keys.
+function readJsonManuscript(source: string): string {
+  let book: unknown;
+  try {
+    book = JSON.parse(source.replace(/^\uFEFF/, ""));
+  } catch {
+    throw new Error("JSON 格式有误，请检查文件。纯文本小说请另存为 TXT 后导入。");
+  }
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  const bodyOf = (value: unknown, label: string): string => {
+    const fields = isRecord(value) ? [value.text, value.content] : [value];
+    const bodies = fields.filter((item): item is string => typeof item === "string" && !!item.trim());
+    if (!bodies.length) throw new Error(label + "缺少正文，请提供 text 或 content 文本。");
+    if (bodies.some(text => text !== bodies[0])) {
+      throw new Error(label + "的 text 与 content 不一致，请只保留要导入的正文。");
+    }
+    return bodies[0];
+  };
+  const rows = isRecord(book) && "chapters" in book ? book.chapters : book;
+  if (!Array.isArray(rows)) {
+    if (rows !== book) throw new Error("chapters 应为按顺序排列的章节列表。");
+    return bodyOf(book, "小说");
+  }
+  if (!rows.length) throw new Error("章节列表为空，请检查小说文件。");
+  return rows.map((row, i) => {
+    const label = "第" + (i + 1) + "章";
+    const body = bodyOf(row, label);
+    const title = isRecord(row) && typeof row.title === "string" ? row.title.trim() : "";
+    const first = body.split(/\r?\n/, 1)[0].trim();
+    const numbered = /^第[〇零一二三四五六七八九十百千万两0-9]+章/;
+    if ((!title || title === first) && numbered.test(first)) return body;
+    const heading = numbered.test(title) ? title : [label, title].filter(Boolean).join(" ");
+    return heading + "\n" + body;
+  }).join("\n\n");
 }

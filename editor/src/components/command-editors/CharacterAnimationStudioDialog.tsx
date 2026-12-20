@@ -1,4 +1,5 @@
 import { NumberInput } from "../common/NumberInput";
+import { webKeyframe } from "../../../../shared/animation/webKeyframe";
 import {
   Check,
   Clock3,
@@ -139,25 +140,6 @@ function normalizeConfig(value: CharacterSpriteAnimationConfig | null | undefine
   };
 }
 
-function keyframeToWaapi(frame: CharacterAnimationKeyframe): Keyframe {
-  const transform = [
-    frame.x !== undefined || frame.y !== undefined ? `translate3d(${frame.x ?? 0}px, ${frame.y ?? 0}px, 0)` : "",
-    frame.scale !== undefined ? `scale(${frame.scale})` : "",
-    frame.rotate !== undefined ? `rotate(${frame.rotate}deg)` : "",
-  ].filter(Boolean).join(" ");
-  const filter = [
-    frame.blur !== undefined ? `blur(${frame.blur}px)` : "",
-    frame.brightness !== undefined ? `brightness(${frame.brightness})` : "",
-  ].filter(Boolean).join(" ");
-  return {
-    offset: frame.offset,
-    opacity: frame.opacity,
-    transform: transform || undefined,
-    filter: filter || undefined,
-    easing: frame.easing,
-  };
-}
-
 function interpolateValue(left: number | undefined, right: number | undefined, ratio: number): number | undefined {
   if (left === undefined && right === undefined) return undefined;
   if (left === undefined) return right;
@@ -247,7 +229,7 @@ export function CharacterAnimationStudioDialog({
   }
 
   function compiledKeyframes(): Keyframe[] {
-    return keyframes.map(keyframeToWaapi);
+    return keyframes.map(frame => webKeyframe(frame, "3d"));
   }
 
   function isSpriteFocusDraft(): boolean {
@@ -574,11 +556,11 @@ export function CharacterAnimationStudioDialog({
               </label>
               <label>
                 时长 ms
-                <NumberInput type="number" min={80} max={10000} step={20} value={duration} disabled={disabled} data-help-key="command.sprite.animationConfig.duration" onChange={(event) => setConfig({ duration_ms: Number(event.target.value) })} />
+                <NumberInput aria-label="工作室动效时长（毫秒）" type="number" min={80} max={10000} step={20} value={duration} disabled={disabled} data-help-key="command.sprite.animationConfig.duration" onChange={(event) => setConfig({ duration_ms: Number(event.target.value) })} />
               </label>
               <label>
                 延迟 ms
-                <NumberInput type="number" min={0} max={10000} step={20} value={delay} disabled={disabled} data-help-key="command.sprite.animationConfig.delay" onChange={(event) => setConfig({ delay_ms: Number(event.target.value) })} />
+                <NumberInput aria-label="工作室动效延迟（毫秒）" type="number" min={0} max={10000} step={20} value={delay} disabled={disabled} data-help-key="command.sprite.animationConfig.delay" onChange={(event) => setConfig({ delay_ms: Number(event.target.value) })} />
               </label>
               <label>
                 全局缓动
@@ -653,7 +635,7 @@ export function CharacterAnimationStudioDialog({
             <div className="studio-field-grid">
               <label>
                 进度
-                <NumberInput
+                <NumberInput aria-label="关键帧进度"
                   type="number"
                   min={0}
                   max={1}
@@ -671,7 +653,7 @@ export function CharacterAnimationStudioDialog({
               {propertyTracks.map((track) => (
                 <label key={track.key}>
                   {track.label}{track.unit ? ` ${track.unit}` : ""}
-                  <NumberInput emptyValue=""
+                  <NumberInput aria-label={`关键帧${track.label}${track.unit ? ` ${track.unit}` : ""}`} emptyValue=""
                     type="number"
                     step={track.key === "scale" || track.key === "brightness" || track.key === "opacity" ? 0.05 : 1}
                     min={track.key === "opacity" ? 0 : undefined}

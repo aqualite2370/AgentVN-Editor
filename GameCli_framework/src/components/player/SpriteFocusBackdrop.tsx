@@ -5,7 +5,11 @@ type SpriteFocusStyle = CSSProperties & { "--sprite-focus-duration": string };
 
 export function SpriteFocusBackdrop({ effect }: { effect?: RuntimeAnimationEffect }) {
   if (!effect) return null;
-  const style = { "--sprite-focus-duration": `${effect.duration_ms}ms` } as SpriteFocusStyle;
+  const style: SpriteFocusStyle = {
+    "--sprite-focus-duration": `${effect.duration_ms}ms`,
+    animationIterationCount: effect.params.loop === true ? "infinite" : "1",
+    animationTimingFunction: typeof effect.params.easing === "string" ? effect.params.easing : undefined,
+  };
   return (
     <div
       key={effect.effect_id}

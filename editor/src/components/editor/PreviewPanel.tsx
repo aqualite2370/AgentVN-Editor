@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
 import {
@@ -30,7 +30,7 @@ import { useRuntimePreviewTransition } from "../../hooks/useRuntimePreviewTransi
 
 type RuntimePreviewScreen = "title_menu" | "playing" | "settings" | "save_load" | "history" | "gallery" | "about";
 type PreviewStatus = "idle" | "exporting" | "replaying" | "ready" | "error";
-type RoutePickerPosition = { top: number; left: number; width: number; maxHeight: number };
+type RoutePickerPosition = { top?: number; bottom?: number; left: number; width: number; maxHeight: number };
 
 const runtimePreviewUrl = new URL("./gamecli-preview/?preview=1&embedded=1", window.location.href).toString();
 const runtimePreviewOrigin = new URL(runtimePreviewUrl).origin;
@@ -94,13 +94,19 @@ function liveScene(scene: NonNullable<ReturnType<typeof useEditorStore.getState>
   };
 }
 
+export interface LinePreview {
+  play: (index: number, anchor: HTMLButtonElement) => void;
+}
+
 export function PreviewPanel({
+  linePreview,
   collapsed,
   workspaceActive = true,
   resizing,
   deferRuntimeMount = false,
   onCollapsedChange,
 }: {
+  linePreview?: Ref<LinePreview>;
   collapsed: boolean;
   workspaceActive?: boolean;
   resizing: boolean;
@@ -150,6 +156,12 @@ export function PreviewPanel({
   const replaySourceLabelRef = useRef<string | undefined>(undefined);
   const [activeSceneId, setActiveSceneId] = useState<string>();
   const [routePickerOpen, setRoutePickerOpen] = useState(false);
+  const routeLine = useRef<{
+    sceneId: string; index: number; commands: Scene["commands"]; anchor?: HTMLButtonElement;
+  } | undefined>(undefined);
+  const [textPending, setTextPending] = useState(false);
+  const pendingText = useRef(false);
+  const patchEpoch = useRef(0);
   const [routePickerCandidates, setRoutePickerCandidates] = useState<PreviewEntryPathCandidate[]>([]);
   const [routePickerPosition, setRoutePickerPosition] = useState<RoutePickerPosition>({
     top: 0,
@@ -271,7 +283,7 @@ export function PreviewPanel({
   }, []);
 
   const updateRoutePickerPosition = useCallback(() => {
-    const rect = reloadButtonRef.current?.getBoundingClientRect();
+    const rect = (routeLine.current?.anchor ?? reloadButtonRef.current)?.getBoundingClientRect();
     if (!rect) return;
     const width = Math.min(320, Math.max(220, window.innerWidth - 24));
     const left = Math.min(
@@ -284,7 +296,7 @@ export function PreviewPanel({
     const openBelow = availableBelow >= Math.min(estimatedHeight, 220) || availableBelow >= availableAbove;
     const maxHeight = Math.max(120, Math.min(360, openBelow ? availableBelow : availableAbove));
     setRoutePickerPosition({
-      top: openBelow ? rect.bottom + 6 : Math.max(12, rect.top - maxHeight - 6),
+      ...(openBelow ? { top: rect.bottom + 6 } : { bottom: window.innerHeight - rect.top + 6 }),
       left,
       width,
       maxHeight,
@@ -495,7 +507,7 @@ export function PreviewPanel({
     }
   }, [collapsed, resizing]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!routePickerOpen) return;
     updateRoutePickerPosition();
     const focusTimer = window.setTimeout(() => {
@@ -509,7 +521,7 @@ export function PreviewPanel({
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setRoutePickerOpen(false);
-      reloadButtonRef.current?.focus();
+      (routeLine.current?.anchor ?? reloadButtonRef.current)?.focus({ preventScroll: true });
     };
     window.addEventListener("resize", updateRoutePickerPosition);
     window.addEventListener("scroll", updateRoutePickerPosition, true);
@@ -525,7 +537,9 @@ export function PreviewPanel({
   }, [routePickerOpen, updateRoutePickerPosition]);
 
   useEffect(() => {
-    setRoutePickerOpen(false);
+    // A previous replay can acknowledge its scene after the author has
+    // already opened the entry paths for the next line.
+    if (!routeLine.current) setRoutePickerOpen(false);
   }, [activeSceneId]);
 
   const scheduleLivePatch = useCallback((options: {
@@ -538,6 +552,7 @@ export function PreviewPanel({
     pendingFullScriptRef.current ||= options.fullScript === true || options.includePresentation === true;
     options.sceneIds?.forEach((sceneId) => pendingSceneIdsRef.current.add(sceneId));
     if (liveRefreshTimerRef.current !== null) window.clearTimeout(liveRefreshTimerRef.current);
+    const epoch = patchEpoch.current;
     liveRefreshTimerRef.current = window.setTimeout(() => {
       liveRefreshTimerRef.current = null;
       void (async () => {
@@ -554,6 +569,7 @@ export function PreviewPanel({
           const presentation = includePresentation && script
             ? await createEditorLivePreviewData(liveExportInput(script))
             : undefined;
+          if (epoch !== patchEpoch.current) return;
           if (presentation) setUISkinCompatibilityWarnings(presentation.uiSkinCompatibilityWarnings);
           const editor = useEditorStore.getState();
           const scenes = !fullScript
@@ -565,6 +581,10 @@ export function PreviewPanel({
           const requestId = nextRequestId("patch");
           const runId = nextRunId();
           const sceneId = resolveLivePreviewPatchSceneId(latestScript, activeSceneIdRef.current);
+          if (fullScript) {
+            pendingText.current = false;
+            setTextPending(false);
+          }
           postLiveMessage({
             type: "agentvn.live-preview.patch",
             protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION,
@@ -582,6 +602,7 @@ export function PreviewPanel({
             start: sceneId ? stableSceneStart(sceneId, requestId) : undefined,
           });
         } catch (error) {
+          if (epoch !== patchEpoch.current) return;
           reportFrontendError("editor.preview", error, { operation: "patch-live-preview" });
           setStatus("error");
           setMessage(errorMessage(error));
@@ -590,8 +611,15 @@ export function PreviewPanel({
     }, livePreviewDebounceMs);
   }, [collapsed, postLiveMessage]);
 
-  function replaySceneFromPath(sceneId: string, candidate?: PreviewEntryPathCandidate) {
-    const script = currentLiveScript();
+  async function replaySceneFromPath(sceneId: string, candidate?: PreviewEntryPathCandidate, index = 0) {
+    let script: RuntimeScript;
+    try {
+      script = currentLiveScript();
+    } catch (error) {
+      setStatus("error");
+      setMessage(errorMessage(error));
+      return;
+    }
     const scene = script.scenes.find((item) => item.scene_id === sceneId);
     if (!scene) {
       setStatus("error");
@@ -604,8 +632,28 @@ export function PreviewPanel({
       return;
     }
 
+    if (linePreview) {
+      // An incomplete choice can be omitted at export. Resolve by ordinal within the event type.
+      const editor = useEditorStore.getState();
+      const source = editor.nodes.find(node => node.id === editor.selectedNodeId)?.data.scene;
+      if (!source || source.scene_id !== sceneId) return;
+      const target = source.commands[index];
+      if (target?.type === "dialog" || target?.type === "narration" || target?.type === "show_image") {
+        const ordinal = source.commands.slice(0, index).filter(item => item.type === target.type).length;
+        let seen = 0;
+        const runtimeIndex = scene.commands.findIndex(item => item.type === target.type && seen++ === ordinal);
+        const resolved = scene.commands[runtimeIndex];
+        if (resolved?.type !== target.type || (target.type === "show_image"
+          ? resolved.type !== "show_image" || resolved.image_id !== target.image_id
+          : resolved.type === "show_image" || resolved.text !== target.text)) {
+          setStatus("error");
+          setMessage("找不到这个事件，请检查当前场景。");
+          return;
+        }
+        index = runtimeIndex;
+      }
+    }
     const requestId = nextRequestId("reload-scene");
-    const runId = nextRunId();
     const sourceLabel = candidate ? previousSceneLabel(candidate) : "初始画面";
     replaySourceLabelRef.current = sourceLabel;
     setRoutePickerOpen(false);
@@ -614,28 +662,67 @@ export function PreviewPanel({
     setActiveScreen("playing");
     setStatus("replaying");
     setMessage(`正在从“${sourceLabel}”重载 ${sceneId}...`);
+    const start: PreviewStartSpec = {
+      requestId, target: { sceneId, commandIndex: index },
+      entryPath: candidate?.steps ?? [], mode: "play_target_event", playbackRate: 1,
+    };
+    if (linePreview) {
+      // Commit the current script and its start position together. A debounced
+      // scene-start patch must not replace the line just requested by the author.
+      if (liveRefreshTimerRef.current !== null) window.clearTimeout(liveRefreshTimerRef.current);
+      liveRefreshTimerRef.current = null;
+      pendingFullScriptRef.current = pendingPresentationRef.current = pendingText.current = false;
+      setTextPending(false);
+      pendingSceneIdsRef.current.clear();
+      const epoch = ++patchEpoch.current;
+      const editor = useEditorStore.getState();
+      const currentProject = useProjectStore.getState();
+      const frame = iframeRef.current?.contentDocument;
+      try {
+        const data = await createEditorLivePreviewData(liveExportInput(script));
+        const latest = useEditorStore.getState();
+        if (epoch !== patchEpoch.current || frame !== iframeRef.current?.contentDocument) return;
+        if (editor.projectLoadGeneration !== latest.projectLoadGeneration
+          || editor.selectedNodeId !== latest.selectedNodeId || !workspaceActiveRef.current) {
+          setStatus("ready");
+          replaySourceLabelRef.current = undefined;
+          return;
+        }
+        postLiveMessage({
+          type: "agentvn.live-preview.init", protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION,
+          sessionId: liveSessionRef.current, revision: nextLiveRevision(), requestId, runId: nextRunId(),
+          previewOptions: { unlockAllGallery: unlockAllGalleryRef.current },
+          manifest: data.manifest, script: data.script, uiSkin: data.uiSkin,
+          assetUrls: liveAssetUrls(currentProject.assetManifest), start, screen: "playing",
+        });
+      } catch (error) {
+        if (epoch !== patchEpoch.current) return;
+        setStatus("error");
+        setMessage(errorMessage(error));
+      }
+      return;
+    }
     postLiveMessage({
       type: "agentvn.live-preview.start",
       protocolVersion: LIVE_PREVIEW_PROTOCOL_VERSION,
       sessionId: liveSessionRef.current,
       revision: nextLiveRevision(),
       requestId,
-      runId,
+      runId: nextRunId(),
       start: {
-        requestId,
-        target: { sceneId, commandIndex: 0 },
-        entryPath: candidate?.steps ?? [],
-        mode: "play_target_event",
-        playbackRate: 1,
+        ...start,
         reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
       },
     });
   }
 
-  function reloadCurrentScene() {
-    if (!liveInitializedRef.current || status === "exporting" || status === "replaying") return;
+  function reloadCurrentScene(index?: number, anchor?: HTMLButtonElement) {
+    if (!liveInitializedRef.current || status === "exporting" || (status === "replaying" && index === undefined)) {
+      if (index !== undefined) useEditorStore.getState().setNotice("请等待预览就绪后再试。", "warning");
+      return;
+    }
     const editor = useEditorStore.getState();
-    const sceneId = pendingScene.current ?? activeSceneIdRef.current ?? selectedSceneId();
+    const sceneId = linePreview ? selectedSceneId() : pendingScene.current ?? activeSceneIdRef.current ?? selectedSceneId();
     if (!sceneId) {
       setStatus("error");
       setMessage("当前没有可重载的预览场景。");
@@ -648,17 +735,16 @@ export function PreviewPanel({
       return;
     }
     const candidates = findPreviewEntryPaths(editor.nodes, editor.edges, targetNode.id);
-    if (candidates.length === 0) {
-      replaySceneFromPath(sceneId);
+    if (candidates.length <= 1) {
+      void replaySceneFromPath(sceneId, candidates[0], index);
       return;
     }
-    if (candidates.length === 1) {
-      replaySceneFromPath(sceneId, candidates[0]);
-      return;
-    }
+    routeLine.current = linePreview && targetNode.data.scene
+      ? { sceneId, index: index ?? 0, commands: targetNode.data.scene.commands, anchor } : undefined;
     setRoutePickerCandidates(candidates);
     setRoutePickerOpen(true);
   }
+  useImperativeHandle(linePreview, () => ({ play: reloadCurrentScene }));
 
   const openPanel = () => {
     clearPhaseTimer();
@@ -716,13 +802,37 @@ export function PreviewPanel({
   }
 
   useEffect(() => useEditorStore.subscribe((current, previous) => {
+    if (linePreview && current.nodes !== previous.nodes && current.selectedNodeId === previous.selectedNodeId
+      && current.projectLoadGeneration === previous.projectLoadGeneration
+      && document.activeElement?.matches(".desk-line textarea")) {
+      const before = previous.nodes.find(node => node.id === previous.selectedNodeId)?.data.scene?.commands;
+      const after = current.nodes.find(node => node.id === current.selectedNodeId)?.data.scene?.commands;
+      if (before && after && before.length === after.length && after.some((item, i) => {
+        const old = before[i];
+        return (item.type === "dialog" || item.type === "narration") && old.type === item.type && item.text !== old.text;
+      })) {
+        pendingText.current = true;
+        setTextPending(true);
+        return;
+      }
+    }
     const changes = runtimeGraphChanges(current, previous);
     if (changes.fullScript) {
       scheduleLivePatch({ fullScript: true });
     } else if (changes.sceneIds.length > 0) {
       scheduleLivePatch({ sceneIds: changes.sceneIds });
     }
-  }), [scheduleLivePatch]);
+  }), [scheduleLivePatch, linePreview]);
+
+  useEffect(() => {
+    setRoutePickerOpen(false);
+    routeLine.current = undefined;
+    replaySourceLabelRef.current = undefined;
+    if (pendingText.current) {
+      pendingText.current = false;
+      scheduleLivePatch({ fullScript: true });
+    }
+  }, [linePreview, selectedNode?.id, scheduleLivePatch]);
 
   useEffect(() => {
     scheduleLivePatch({ fullScript: true });
@@ -831,9 +941,9 @@ export function PreviewPanel({
           <strong>实时场景预览</strong>
           <span
             role="status"
-            className={`embedded-runtime-preview-status is-${status}${uiSkinCompatibilityWarnings.length > 0 ? " has-compatibility-warning" : ""}`}
+            className={`embedded-runtime-preview-status is-${status}${textPending ? " has-edits" : ""}${uiSkinCompatibilityWarnings.length > 0 ? " has-compatibility-warning" : ""}`}
             title={uiSkinCompatibilityWarnings.length > 0 ? `${message}\n${uiSkinCompatibilityWarnings.join("\n")}` : message}
-          >{message}</span>
+          >{textPending && linePreview && status === "ready" && !uiSkinCompatibilityWarnings.length ? "正文已修改，点击行末播放键预览" : message}</span>
         </div>
         <button
           ref={reloadButtonRef}
@@ -842,12 +952,12 @@ export function PreviewPanel({
           className="embedded-runtime-refresh"
           disabled={status === "exporting" || status === "replaying" || !activeSceneId}
           aria-haspopup="menu"
-          aria-expanded={routePickerOpen}
-          onClick={reloadCurrentScene}
+          aria-expanded={routePickerOpen && !routeLine.current?.anchor}
+          onClick={() => reloadCurrentScene()}
         >
           <RefreshCw size={14} aria-hidden="true" /> 重载场景
         </button>
-        <label className="preview-gallery-option" title="仅影响预览，不改变正式游戏的画廊进度。">
+        {(!linePreview || activeScreen === "gallery") && <label className="preview-gallery-option" title="仅影响预览，不改变正式游戏的画廊进度。">
           <input data-help-key="preview.unlockGallery" type="checkbox" checked={unlockAllGallery}
             onChange={(event) => {
               const checked = event.target.checked;
@@ -865,7 +975,7 @@ export function PreviewPanel({
               });
             }} />
           <span>直接解锁全部画廊</span>
-        </label>
+        </label>}
         <button ref={collapseButtonRef} type="button" className="preview-collapse-button" aria-expanded={true} aria-label="收起实时预览" data-help-key="preview.closePanel" onClick={closePanel}>
           <ChevronUp size={15} aria-hidden="true" /> 收起
         </button>
@@ -914,6 +1024,7 @@ export function PreviewPanel({
           data-hover-help-suppressed="true"
           style={{
             top: routePickerPosition.top,
+            bottom: routePickerPosition.bottom,
             left: routePickerPosition.left,
             width: routePickerPosition.width,
             maxHeight: routePickerPosition.maxHeight,
@@ -934,6 +1045,13 @@ export function PreviewPanel({
                   data-help-key="preview.reloadSceneRoute"
                   onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
                   onClick={() => {
+                    const line = routeLine.current;
+                    if (line) {
+                      setRoutePickerOpen(false);
+                      if (line.sceneId === selectedSceneId() && line.commands === selectedNode?.data.scene?.commands)
+                        void replaySceneFromPath(line.sceneId, candidate, line.index);
+                      return;
+                    }
                     const sceneId = pendingScene.current ?? activeSceneIdRef.current;
                     if (sceneId) replaySceneFromPath(sceneId, candidate);
                   }}

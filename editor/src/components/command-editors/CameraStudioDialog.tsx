@@ -1,4 +1,5 @@
 import { NumberInput } from "../common/NumberInput";
+import { alignSpriteImage, retrySpriteWithoutCors, spriteCrossOrigin } from "../../../../shared/ui/spriteVisibleHeight";
 import {
   AlertTriangle,
   GripVertical,
@@ -12,7 +13,6 @@ import {
   RotateCcw,
   Trash2,
   Unplug,
-  X,
 } from "lucide-react";
 import {
   useEffect,
@@ -85,6 +85,7 @@ interface CameraStudioDialogProps {
 }
 
 interface VisibleSprite {
+  alignVisibleHeight: boolean;
   characterId: string;
   spriteId: string;
   position: string;
@@ -163,6 +164,7 @@ function visibleSpritesBefore(commands: GameCommand[], commandIndex: number): Vi
     sprites.set(command.character_id, {
       characterId: command.character_id,
       spriteId: command.sprite_id || previous?.spriteId || "",
+      alignVisibleHeight: command.align_visible_height === true,
       position: command.position ?? previous?.position ?? "center",
       offsetX: command.offset_x ?? previous?.offsetX ?? 0,
       offsetY: command.offset_y ?? previous?.offsetY ?? 0,
@@ -389,6 +391,8 @@ export function CameraStudioDialog({
   const [draggedShotIndex, setDraggedShotIndex] = useState<number>();
   const [playing, setPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
+  const [replayRevision, setReplayRevision] = useState(0);
+  const atEnd = playhead >= 1;
   const [playbackRate, setPlaybackRate] = useState<0.5 | 1 | 2>(1);
   const [reducedPreview, setReducedPreview] = useState(
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
@@ -612,7 +616,7 @@ export function CameraStudioDialog({
     return () => {
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
-  }, [draft, playbackRate, playing, reducedPreview]);
+  }, [draft, playbackRate, playing, reducedPreview, replayRevision]);
 
   useEffect(() => {
     if (announceTimerRef.current) window.clearTimeout(announceTimerRef.current);
@@ -631,6 +635,18 @@ export function CameraStudioDialog({
     if (animationRef.current) cancelAnimationFrame(animationRef.current);
     setPlayhead(0);
     setPlaying(true);
+    // Replaying while already playing must start a new clock as well.
+    setReplayRevision(value => value + 1);
+    sendRuntimeControl("replay");
+  }
+
+  function togglePlayback() {
+    if (!playing && (atEnd || draft.motion.kind === "sequence")) {
+      resetPlayback();
+      return;
+    }
+    setPlaying(!playing);
+    sendRuntimeControl(playing ? "pause" : "resume");
   }
 
   function sendRuntimeControl(
@@ -1093,6 +1109,14 @@ export function CameraStudioDialog({
 
   function frameKeyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (draft.motion.kind !== "reframe" && draft.motion.kind !== "sequence") return;
+    if (event.code === "Space") {
+      if (event.target !== event.currentTarget || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      // The focused shot owns Space before the underlying canvas can claim it.
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) togglePlayback();
+      return;
+    }
     const amount = event.shiftKey ? 0.025 : 0.006;
     if (event.key === "ArrowLeft") updatePose({ ...targetPose, center_x: targetPose.center_x - amount });
     else if (event.key === "ArrowRight") updatePose({ ...targetPose, center_x: targetPose.center_x + amount });
@@ -1230,9 +1254,9 @@ export function CameraStudioDialog({
       if (event.data.type === "agentvn.live-preview.error") {
         setRuntimeStatus("error");
         setRuntimeMessage(event.data.message);
-      } else {
+      } else if (event.data.type === "agentvn.live-preview.ready") {
         setRuntimeStatus("ready");
-        setRuntimeMessage("预览已同步");
+        setRuntimeMessage("已连接 GameCLI");
         runtimeTransition.markReady();
       }
     }
@@ -1252,18 +1276,12 @@ export function CameraStudioDialog({
         onApply(draft);
         return;
       }
-      if (event.code === "Space" && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) {
+      if (event.code === "Space") {
+        if (event.defaultPrevented || event.isComposing || (event.target instanceof Element
+          && event.target.closest("button,input,textarea,select,summary,[contenteditable],[role=button],[role=combobox],[role=checkbox]"))) return;
         event.preventDefault();
-        if (!playing && draft.motion.kind === "sequence") {
-          setPlayhead(0);
-          setPlaying(true);
-          sendRuntimeControl("replay");
-        } else {
-          setPlaying((value) => {
-            sendRuntimeControl(value ? "pause" : "resume");
-            return !value;
-          });
-        }
+        if (event.repeat) return;
+        togglePlayback();
       }
       if (event.key.toLowerCase() === "r" && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) {
         event.preventDefault();
@@ -1284,7 +1302,7 @@ export function CameraStudioDialog({
     }
     window.addEventListener("keydown", handleGlobalKey);
     return () => window.removeEventListener("keydown", handleGlobalKey);
-  }, [draft, isDirty, playing, reducedPreview]);
+  }, [draft, isDirty, playing, reducedPreview, atEnd]);
 
   const authoredPoses = sequenceMotion
     ? [currentPose, ...sequenceMotion.shots.map((shot) => shot.to)]
@@ -1336,12 +1354,13 @@ export function CameraStudioDialog({
       >
         <header className="camera-studio-header">
           <div>
-            <h2 id="camera-studio-title">{motionName(draft.motion.kind)}</h2>
-            <p>只移动剧情世界层，对白、选项和系统界面会保持固定。</p>
+            <h2 id="camera-studio-title">运镜工作室</h2>
+            <span>{motionName(draft.motion.kind)}</span>
           </div>
-          <button type="button" className="camera-studio-close" onClick={closeStudio} aria-label="关闭运镜工作室">
-            <X size={18} />
-          </button>
+          <div className="camera-studio-footer">
+            <button type="button" aria-label="关闭运镜工作室" className="camera-studio-cancel" onClick={closeStudio}>取消</button>
+            <button data-help-key="command.camera.apply" type="button" className="camera-studio-apply" onClick={() => onApply(draft)}>应用运镜</button>
+          </div>
         </header>
 
         <div className="camera-studio-layout">
@@ -1375,6 +1394,7 @@ export function CameraStudioDialog({
                         type="button"
                         key={candidate.id}
                         className={selectedPath?.id === candidate.id ? "is-active" : ""}
+                        aria-pressed={selectedPath?.id === candidate.id}
                         onClick={() => {
                           setSelectedPathId(candidate.id);
                           window.localStorage.setItem(pathStorageKey, candidate.id);
@@ -1398,17 +1418,21 @@ export function CameraStudioDialog({
             <section>
               <h3>动作</h3>
               <GlassSelectionGroup className="camera-kind-grid" selectedKey={draft.motion.kind === "sequence" ? "reframe" : draft.motion.kind}>
-                {(["reframe", "reset", "shake", "impact"] as const).map((kind) => (
-                  <button
-                    type="button"
-                    key={kind}
-                    className={draft.motion.kind === kind || (kind === "reframe" && draft.motion.kind === "sequence") ? "is-active" : ""}
-                    data-glass-selected={draft.motion.kind === kind || (kind === "reframe" && draft.motion.kind === "sequence")}
-                    onClick={() => selectKind(kind)}
-                  >
-                    {motionName(kind)}
-                  </button>
-                ))}
+                {(["reframe", "reset", "shake", "impact"] as const).map((kind) => {
+                  const selected = draft.motion.kind === kind || (kind === "reframe" && draft.motion.kind === "sequence");
+                  return (
+                    <button
+                      type="button"
+                      key={kind}
+                      className={selected ? "is-active" : ""}
+                      aria-pressed={selected}
+                      data-glass-selected={selected}
+                      onClick={() => selectKind(kind)}
+                    >
+                      {motionName(kind)}
+                    </button>
+                  );
+                })}
               </GlassSelectionGroup>
             </section>
 
@@ -1472,15 +1496,15 @@ export function CameraStudioDialog({
                 <section className="camera-number-grid">
                   <label>
                     横向中心
-                    <NumberInput data-help-key="command.camera.centerX" type="number" min="0" max="1" step="0.01" value={targetPose.center_x} onChange={(event) => updatePose({ ...targetPose, center_x: Number(event.target.value) })} />
+                    <NumberInput aria-label="横向中心" data-help-key="command.camera.centerX" type="number" min="0" max="1" step="0.01" value={targetPose.center_x} onChange={(event) => updatePose({ ...targetPose, center_x: Number(event.target.value) })} />
                   </label>
                   <label>
                     纵向中心
-                    <NumberInput data-help-key="command.camera.centerY" type="number" min="0" max="1" step="0.01" value={targetPose.center_y} onChange={(event) => updatePose({ ...targetPose, center_y: Number(event.target.value) })} />
+                    <NumberInput aria-label="纵向中心" data-help-key="command.camera.centerY" type="number" min="0" max="1" step="0.01" value={targetPose.center_y} onChange={(event) => updatePose({ ...targetPose, center_y: Number(event.target.value) })} />
                   </label>
                   <label>
                     缩放倍数
-                    <NumberInput data-help-key="command.camera.zoom"
+                    <NumberInput aria-label="缩放倍数" data-help-key="command.camera.zoom"
                       type="number"
                       min={advanced ? 0.5 : 1}
                       max={advanced ? 4 : 2.5}
@@ -1560,7 +1584,7 @@ export function CameraStudioDialog({
             <section className="camera-number-grid">
               <label>
                 时长（毫秒）
-                <NumberInput data-help-key="command.camera.duration"
+                <NumberInput aria-label="时长（毫秒）" data-help-key="command.camera.duration"
                   type="number"
                   min="0"
                   max={draft.motion.kind === "reframe" || draft.motion.kind === "sequence" || draft.motion.kind === "reset" ? 10000 : 3000}
@@ -1608,7 +1632,7 @@ export function CameraStudioDialog({
                   ] as const).map(([label, index, minimum, maximum]) => (
                     <label key={label}>
                       {label}
-                      <NumberInput data-help-key="command.camera.curvePoint"
+                      <NumberInput aria-label={label} data-help-key="command.camera.curvePoint"
                         type="number"
                         min={minimum}
                         max={maximum}
@@ -1684,14 +1708,18 @@ export function CameraStudioDialog({
                 {assetSource(backgroundAsset) ? <img src={assetSource(backgroundAsset)} alt="" className="camera-stage-background" /> : <div className="camera-stage-empty">当前没有背景图</div>}
                 {sprites.map((sprite) => {
                   const asset = assets.find((item) => item.asset_id === sprite.spriteId);
-                  return assetSource(asset) ? (
+                  const src = assetSource(asset);
+                  return src ? (
                     <img
-                      key={sprite.characterId}
+                      key={`${sprite.characterId}:${sprite.alignVisibleHeight}:${sprite.position}:${src}`}
                       ref={(element) => {
                         if (element) spritePreviewRefs.current.set(sprite.characterId, element);
                         else spritePreviewRefs.current.delete(sprite.characterId);
                       }}
-                      src={assetSource(asset)}
+                      crossOrigin={sprite.alignVisibleHeight ? spriteCrossOrigin(src) : undefined}
+                      src={src}
+                      onLoad={sprite.alignVisibleHeight ? event => alignSpriteImage(event.currentTarget, sprite.position) : undefined}
+                      onError={sprite.alignVisibleHeight ? event => retrySpriteWithoutCors(event.currentTarget) : undefined}
                       alt=""
                       data-camera-character-id={sprite.characterId}
                       className={`camera-stage-sprite is-${sprite.position}`}
@@ -2014,23 +2042,12 @@ export function CameraStudioDialog({
             <div className="camera-playback-bar">
               <button
                 type="button"
-                onClick={() => {
-                  if (!playing && sequenceMotion) {
-                    setPlayhead(0);
-                    setPlaying(true);
-                    sendRuntimeControl("replay");
-                    return;
-                  }
-                  setPlaying((value) => {
-                    sendRuntimeControl(value ? "pause" : "resume");
-                    return !value;
-                  });
-                }}
+                onClick={togglePlayback}
                 aria-label={playing ? "暂停运镜预览" : "播放运镜预览"}
               >
                 {playing ? <Pause size={16} /> : <Play size={16} />}
               </button>
-              <button data-help-key="command.camera.replay" type="button" onClick={() => { resetPlayback(); sendRuntimeControl("replay"); }} aria-label="重播运镜"><RotateCcw size={16} /></button>
+              <button data-help-key="command.camera.replay" type="button" onClick={resetPlayback} aria-label="重播运镜"><RotateCcw size={16} /></button>
               <label>
                 播放位置
                 <span className={`camera-playback-track${sequenceMotion ? " is-sequence" : ""}`}>
@@ -2069,6 +2086,7 @@ export function CameraStudioDialog({
                     key={rate}
                     className={playbackRate === rate ? "is-active" : ""}
                     data-glass-selected={playbackRate === rate}
+                    aria-pressed={playbackRate === rate}
                     onClick={() => {
                       setPlaybackRate(rate);
                       sendRuntimeControl("set_playback_rate", rate);
@@ -2094,10 +2112,6 @@ export function CameraStudioDialog({
           </main>
         </div>
 
-        <footer className="camera-studio-footer">
-          <button type="button" className="camera-studio-cancel" onClick={closeStudio}>取消</button>
-          <button data-help-key="command.camera.apply" type="button" className="camera-studio-apply" onClick={() => onApply(draft)}>应用运镜</button>
-        </footer>
         <p className="sr-only" aria-live="polite">{announceText}</p>
       </section>
     </div>

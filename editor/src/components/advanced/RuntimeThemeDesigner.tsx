@@ -1,6 +1,7 @@
+import { combineSkinDrafts } from "../../utils/runtimeSkinDraft";
 import { NumberInput } from "../common/NumberInput";
-import { useDeferredValue, useEffect, useMemo, useState, type CSSProperties } from "react";
-import { CheckCircle2, Monitor, Palette, RotateCcw, Save, Smartphone, Type } from "lucide-react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { CheckCircle2, Clock, Monitor, Palette, RotateCcw, Save, Smartphone, TriangleAlert, Type } from "lucide-react";
 import {
   applyRuntimeThemePreset,
   applyRuntimeThemeTokens,
@@ -415,22 +416,49 @@ function NumberControl({
     <label className="runtime-theme-number-field">
       <span>{label}</span>
       <div>
-        <RangeControl min={min} max={max} step={step} value={current} helpKey="theme.customNumber" ariaLabel={`${label} slider`} onChange={(nextValue) => onChange(nextValue)} />
-        <NumberInput emptyValue="" type="number" min={min} max={max} step={step} value={current} data-help-key="theme.customNumber" onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))} />
+        <RangeControl min={min} max={max} step={step} value={current} helpKey="theme.customNumber" ariaLabel={label} onChange={(nextValue) => onChange(nextValue)} />
+        <NumberInput aria-label={label} emptyValue="" type="number" min={min} max={max} step={step} value={current} data-help-key="theme.customNumber" onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))} />
       </div>
     </label>
   );
 }
 
-export function RuntimeThemeDesigner() {
+type ThemePageState = {
+  base: string;
+  draft: UISkinLayout;
+  preset: string;
+  scope: ThemeScope;
+  screen: PreviewScreen;
+  details: boolean;
+};
+
+export type ThemeSession = Partial<Record<"agentvn" | "renpy", ThemePageState>>;
+
+export function RuntimeThemeDesigner({ session }: { session?: ThemeSession }) {
+  const profile = useProjectStore(state => state.settings.runtimeUILayoutProfiles?.activeType === "renpy" ? "renpy" : "agentvn");
+  return <ThemePage key={profile} session={session} profile={profile} />;
+}
+
+function ThemePage({ session, profile }: { session?: ThemeSession; profile: keyof ThemeSession }) {
   const savedSkin = useProjectStore((state) => state.settings.runtimeUILayout);
   const setRuntimeUILayout = useProjectStore((state) => state.setRuntimeUILayout);
   const assetManifest = useProjectStore((state) => state.assetManifest);
-  const [draft, setDraft] = useState<UISkinLayout>(() => cloneUISkinLayout(savedSkin));
-  const [selectedPresetId, setSelectedPresetId] = useState(defaultRuntimeThemePresetId);
-  const [selectedScope, setSelectedScope] = useState<ThemeScope>("tokens");
-  const [previewScreen, setPreviewScreen] = useState<PreviewScreen>("player");
-  const [showDetails, setShowDetails] = useState(false);
+  // A draft may contain layout components as well as colors. Never apply a
+  // snapshot over a layout that has since been edited on another page.
+  const base = useMemo(() => JSON.stringify(savedSkin), [savedSkin]);
+  const restored = session?.[profile];
+  const initial = restored;
+  const restoreDraft = (prior: string, pending: UISkinLayout) => {
+    const layout = cloneUISkinLayout(savedSkin);
+    if (prior === JSON.stringify(pending)) return layout;
+    return combineSkinDrafts(JSON.parse(prior), layout, pending, "theme");
+  };
+  const previousBase = useRef(base);
+  const [draft, setDraft] = useState<UISkinLayout>(() => initial ? restoreDraft(initial.base, initial.draft) : cloneUISkinLayout(savedSkin));
+  const [selectedPresetId, setSelectedPresetId] = useState(initial?.preset ?? defaultRuntimeThemePresetId);
+  const [selectedScope, setSelectedScope] = useState<ThemeScope>(initial?.scope ?? "tokens");
+  const [previewScreen, setPreviewScreen] = useState<PreviewScreen>(initial?.screen ?? "player");
+  const [showDetails, setShowDetails] = useState(initial?.details ?? false);
   const [hoveredPresetId, setHoveredPresetId] = useState<string>();
   const [validationState, setValidationState] = useState<UISkinValidationState>({
     ready: false,
@@ -438,9 +466,18 @@ export function RuntimeThemeDesigner() {
     healthValidation: pendingUISkinValidation,
   });
 
-  useEffect(() => {
-    setDraft(cloneUISkinLayout(savedSkin));
-  }, [savedSkin]);
+  useLayoutEffect(() => {
+    if (previousBase.current !== base) {
+      const prior = previousBase.current;
+      previousBase.current = base;
+      setDraft(current => restoreDraft(prior, current));
+      return;
+    }
+    if (session) session[profile] = {
+      base, draft, preset: selectedPresetId, scope: selectedScope,
+      screen: previewScreen, details: showDetails,
+    };
+  }, [session, profile, base, savedSkin, draft, selectedPresetId, selectedScope, previewScreen, showDetails]);
 
   const assetPaths = useMemo(() => assetManifest.map((asset) => asset.metadata.path).filter((path): path is string => Boolean(path)), [assetManifest]);
   const assetIds = useMemo(() => assetManifest.map((asset) => asset.asset_id), [assetManifest]);
@@ -455,7 +492,7 @@ export function RuntimeThemeDesigner() {
   const layoutBlockingCount = healthValidation.errors.length;
   const blockingCount = schemaBlockingCount + layoutBlockingCount;
   const warningCount = schemaValidation.warnings.length + healthValidation.warnings.length;
-  const isDirty = JSON.stringify(savedSkin) !== JSON.stringify(draft);
+  const isDirty = base !== JSON.stringify(draft);
   const selectedStyle = selectedScope === "tokens" || selectedScope === "slider" ? undefined : selectedComponentStyle(draft, selectedScope);
   const selectedScopeUsesRuntimeTokens = selectedScope !== "tokens" && selectedScope !== "slider" && Boolean(stylePatchToRuntimeTokens(selectedScope, { backgroundColor: selectedStyle?.backgroundColor }));
   const canSaveTheme = validationPending || schemaBlockingCount === 0;
@@ -532,7 +569,7 @@ export function RuntimeThemeDesigner() {
       <header className="runtime-theme-header">
         <div>
           <h3>客户端主题</h3>
-          <p>{isDirty ? "主题有未保存修改，保存后会写入导出的 ui/layout.json；玩家客户端只读取这里导出的配色。" : "当前主题已保存。"}</p>
+          <p role="status">{isDirty ? "主题有未保存的修改" : "主题已保存"}</p>
         </div>
         <div className="row-actions">
           <GlassSelectionGroup className="runtime-theme-header-preview-switch" role="group" ariaLabel="顶部预览屏幕" selectedKey={previewScreen}>
@@ -560,6 +597,7 @@ export function RuntimeThemeDesigner() {
                   key={preset.preset_id}
                   className={selectedPresetId === preset.preset_id ? "is-active" : ""}
                   data-help-key="theme.preset"
+                  aria-pressed={selectedPresetId === preset.preset_id}
                   onPointerEnter={() => setHoveredPresetId(preset.preset_id)}
                   onPointerLeave={() => setHoveredPresetId((current) => current === preset.preset_id ? undefined : current)}
                   onFocus={() => setHoveredPresetId(preset.preset_id)}
@@ -588,7 +626,7 @@ export function RuntimeThemeDesigner() {
         <main className="runtime-theme-preview-panel">
           <GlassSelectionGroup className="runtime-theme-preview-toolbar" selectedKey={previewScreen}>
             {previewScreens.map((screen) => (
-              <button key={screen.id} type="button" className={previewScreen === screen.id ? "is-active" : ""} data-glass-selected={previewScreen === screen.id} data-help-key="theme.previewScreen" onClick={() => setPreviewScreen(screen.id)}>
+              <button key={screen.id} type="button" aria-pressed={previewScreen === screen.id} className={previewScreen === screen.id ? "is-active" : ""} data-glass-selected={previewScreen === screen.id} data-help-key="theme.previewScreen" onClick={() => setPreviewScreen(screen.id)}>
                 {screen.label}
               </button>
             ))}
@@ -708,9 +746,9 @@ export function RuntimeThemeDesigner() {
         </aside>
       </div>
 
-      <section className={`runtime-theme-status${schemaBlockingCount === 0 ? " ok" : " is-error"}${layoutBlockingCount > 0 ? " has-layout-errors" : ""}`}>
-        <button type="button" data-help-key="theme.validation" onClick={() => setShowDetails((current) => !current)}>
-          <CheckCircle2 size={16} />
+      <section className={`runtime-theme-status${validationPending ? "" : schemaBlockingCount ? " is-error" : layoutBlockingCount || warningCount ? " is-warning" : " ok"}${layoutBlockingCount > 0 ? " has-layout-errors" : ""}`}>
+        <button type="button" data-help-key="theme.validation" aria-expanded={showDetails} onClick={() => setShowDetails((current) => !current)}>
+          {validationPending ? <Clock size={16} /> : schemaBlockingCount || layoutBlockingCount || warningCount ? <TriangleAlert size={16} /> : <CheckCircle2 size={16} />}
           主题体检：{validationPending
             ? "检测中"
             : schemaBlockingCount > 0

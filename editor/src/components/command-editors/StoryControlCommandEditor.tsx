@@ -38,7 +38,7 @@ export function StoryControlImages({ content, onChange, inherit = false }: {
 function Milliseconds({ label, helpKey, value, set, max = 10000, min = 0 }: {
   label: string; helpKey: string; value: number; set: (value: number) => void; max?: number; min?: number;
 }) {
-  return <label>{label}<NumberInput data-help-key={helpKey} type="number" value={value} min={min} max={max} step={1}
+  return <label>{label}<NumberInput aria-label={label} data-help-key={helpKey} type="number" value={value} min={min} max={max} step={1}
     onChange={event => {
       const number = Number(event.target.value);
       if (Number.isFinite(number)) set(Math.min(max, Math.max(min, Math.round(number))));

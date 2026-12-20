@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import type { JsonValue } from "../../types/commands";
 import type { RuntimeAnimationEffect } from "../../types/settings";
 import { SPRITE_FOCUS_PRESET_ID } from "../../../../shared/animation/characterAnimation";
+import { webKeyframe } from "../../../../shared/animation/webKeyframe";
 import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
 
 type RuntimeKeyframe = {
@@ -135,22 +136,9 @@ function fallbackKeyframes(animationId: string): RuntimeKeyframe[] {
 }
 
 function compileKeyframe(keyframe: RuntimeKeyframe): Keyframe {
-  const transform = [
-    keyframe.x !== undefined || keyframe.y !== undefined ? `translate3d(${keyframe.x ?? 0}px, ${keyframe.y ?? 0}px, 0)` : "",
-    keyframe.scale !== undefined ? `scale(${keyframe.scale})` : "",
-    keyframe.rotate !== undefined ? `rotate(${keyframe.rotate}deg)` : "",
-  ].filter(Boolean).join(" ");
-  const filter = [
-    keyframe.blur !== undefined ? `blur(${keyframe.blur}px)` : "",
-    keyframe.brightness !== undefined ? `brightness(${keyframe.brightness})` : "",
-  ].filter(Boolean).join(" ");
-  return {
-    offset: keyframe.offset,
-    opacity: keyframe.opacity,
-    transform: transform || undefined,
-    filter: filter || undefined,
-    easing: keyframe.easing ? safeEasing(keyframe.easing) : undefined,
-  };
+  const frame = webKeyframe(keyframe, "3d");
+  if (keyframe.easing) frame.easing = safeEasing(keyframe.easing);
+  return frame;
 }
 
 function compileRuntimeAnimation(effect: RuntimeAnimationEffect): { keyframes: Keyframe[]; options: KeyframeAnimationOptions; transformOrigin?: string; loops: boolean } {
@@ -251,7 +239,8 @@ function stableJsonValue(value: JsonValue | Record<string, JsonValue> | undefine
 
 export function useRuntimeAnimation(ref: RefObject<HTMLElement | null>, effect?: RuntimeAnimationEffect, characterId?: string): void {
   const effectKey = runtimeEffectKey(effect);
-  const playbackKey = runtimePlaybackKey(effect);
+  const playback = runtimePlaybackKey(effect);
+  const playbackKey = characterId && playback ? JSON.stringify([playback, characterId]) : playback;
   const targetKey = runtimeTargetKey(effect, characterId);
   const animationRef = useRef<Animation | null>(null);
   const startedPlaybackKeyRef = useRef<string | undefined>();

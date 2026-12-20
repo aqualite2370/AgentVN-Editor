@@ -1,6 +1,6 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { Sparkles } from "lucide-react";
-import { useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { GitBranch, Sparkles } from "lucide-react";
+import { memo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { backendClient } from "../../api/backendClient";
 import { requestAdvancedTools } from "../advanced/advancedToolsBridge";
 import { getProviderSelectionPayload } from "../../providers/providerRegistry";
@@ -16,6 +16,7 @@ import type { SceneBeat } from "../../types/scene";
 import { buildPreviousSummary } from "../../utils/graphTraversal";
 import { buildEditorGenerationContextPackage } from "../../utils/generationContext";
 import { commandsToText } from "../../utils/commandPreview";
+import { choiceRuntimeText } from "../../utils/choiceText";
 import type { MemoryMode } from "../../types/memory";
 import { choiceDisplayLabel, sceneDisplayLabel } from "../../utils/displayNames";
 import {
@@ -182,7 +183,12 @@ function filteredVisualAssetDetail(references: RemovedGeneratedAssetReference[])
   return `模型引用了素材库中不存在或不可用的视觉素材：${assetIds.join("、")}。剧情、对白和其他合法命令已保留。`;
 }
 
-export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
+// React Flow positions the wrapper. Moving a card need not rebuild the story
+// summary or its generation controls. Store and context updates still render.
+export const SceneNode = memo(SceneNodeContent, (before, after) =>
+  before.id === after.id && before.data === after.data && before.selected === after.selected);
+
+function SceneNodeContent({ id, data, selected }: NodeProps<EditorNode>) {
   const globalMemoryMode = useEditorStore((state) => state.memoryMode);
   const confirmGeneration = useSceneGenerationConfirmation();
   const activeGeneration = useEditorStore((state) => state.activeGeneration);
@@ -693,8 +699,19 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
       onClick={notifyNodeCardClick}
     >
       <Handle id="default" type="target" position={Position.Top} />
+      {scene && <div className="map-summary">
+        <span>第 {scene.chapter} 章</span>
+        <strong>{sceneDisplayLabel(scene)}</strong>
+        {shouldShowChoiceHandles ? <>
+          <b><GitBranch size={22}/>{choices.length} 条分支</b>
+          <p className="map-choice-labels">{choices.slice(0, 2).map(choiceRuntimeText).join(" / ")}{choices.length > 2 && ` +${choices.length - 2}`}</p>
+        </> : <p>{scene.summary || commandsToText(scene.commands, 1)[0]}</p>}
+        {scene.is_ending && <b>结局</b>}
+      </div>}
       <header>
-        <span className="node-kicker">场景 / 第 {scene?.chapter ?? "-"} 章</span>
+        <span className="node-kicker">场景 / 第 {scene?.chapter ?? "-"} 章
+          {shouldShowChoiceHandles && <span className="scene-branch-count"><GitBranch size={13}/>{choices.length} 条分支</span>}
+        </span>
         <strong>{scene ? sceneDisplayLabel(scene) : data.label}</strong>
         {(isAiGenerated || isAiEdited || isImported) && (
           <span className={`ai-source-badge ${isAiEdited ? "is-edited" : ""} ${isImported ? "is-imported" : ""}`}>
@@ -711,7 +728,14 @@ export function SceneNode({ id, data, selected }: NodeProps<EditorNode>) {
             <pre>{streamText || "正在等待模型返回公开创作过程..."}</pre>
           </>
         ) : (
-          scene ? commandsToText(scene.commands).map((line, index) => <span key={index}>{line}</span>) : <span>无场景数据</span>
+          scene ? <>
+            {commandsToText(shouldShowChoiceHandles ? scene.commands.filter(c => c.type !== "choice") : scene.commands,
+              shouldShowChoiceHandles ? 2 : 3).map((line, index) => <span key={index}>{line}</span>)}
+            {shouldShowChoiceHandles && <span className="scene-exit-names" title={choices.map(choiceRuntimeText).join(" / ")}>
+              {choices.slice(0, 3).map((choice, i) => <span key={i}>{choiceRuntimeText(choice, i)}</span>)}
+              {choices.length > 3 && <b>+{choices.length - 3}</b>}
+            </span>}
+          </> : <span>无场景数据</span>
         )}
       </div>
       <footer>

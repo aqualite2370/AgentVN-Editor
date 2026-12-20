@@ -1,3 +1,5 @@
+import { useGameText as useDialogText } from '../shell/gameText';
+import { usePresentedLines, usePresentedDialog } from '../../store/storyLanguage';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { DialogState } from "../../types/settings";
 import { isTextRead } from "../../engine/readProgress";
@@ -7,7 +9,7 @@ import type { LibraryGame } from "../../types/cartridge";
 import type { NvlLineState } from "../../types/save";
 import type { UILayoutRect } from "../../../../shared/cartridge/uiSkin";
 import { DIALOG_TEXT_MIN_AUTO_FONT_SIZE_PX } from "../../../../shared/cartridge/dialogText";
-import { resolveRenpyQuickBar, resolveRenpyQuickBarReadingBounds } from "../../../../shared/cartridge/renpyQuickBar";
+import { quickPanelSlots, quickPanels, resolveRenpyQuickBar, resolveRenpyQuickBarReadingBounds } from "../../../../shared/cartridge/renpyQuickBar";
 import { placeSpeechBubble, type BubblePlacementRect } from "../../../../shared/cartridge/bubblePlacement";
 import {
   fontFamilyForAsset,
@@ -228,7 +230,8 @@ function createDialogTextMeasurer(
   measurer.style.top = "0";
   measurer.style.visibility = "hidden";
   measurer.style.pointerEvents = "none";
-  measurer.style.whiteSpace = "pre-wrap";
+  // Use the same wrap policy as the displayed text, including trailing spaces.
+  measurer.style.whiteSpace = style.whiteSpace === "break-spaces" ? "break-spaces" : "pre-wrap";
   measurer.style.width = String(width) + "px";
   measurer.style.height = "auto";
   measurer.style.maxHeight = "none";
@@ -306,7 +309,7 @@ function measureDialogText(
   const measurer = createDialogTextMeasurer(element, bounds, targetFontSize);
   if (!measurer) {
     return {
-      pages: [text],
+      pages: text.split('\f'),
       fontSize: Number.NaN,
       fontMode: "configured",
       fontScale: 1,
@@ -321,15 +324,16 @@ function measureDialogText(
     : text;
   let fontSize = configuredFontSize;
   let fontMode: DialogFontMode = "configured";
-  if (!measurer.fits(fitProbe, configuredFontSize)) {
+  const fitsAll = (size: number) => fitProbe.split('\f').every(part => measurer.fits(part, size));
+  if (!fitsAll(configuredFontSize)) {
     fontMode = "adaptive";
-    if (measurer.fits(fitProbe, minimumFontSize)) {
+    if (fitsAll(minimumFontSize)) {
       let low = minimumFontSize;
       let high = configuredFontSize;
       let best = minimumFontSize;
       for (let iteration = 0; iteration < 18 && high - low > 0.05; iteration += 1) {
         const middle = (low + high) / 2;
-        if (measurer.fits(fitProbe, middle)) {
+        if (fitsAll(middle)) {
           best = middle;
           low = middle;
         } else {
@@ -343,7 +347,7 @@ function measureDialogText(
       fontSize = minimumFontSize;
     }
   }
-  const pages = paginateDialogText(text, measurer, fontSize);
+  const pages = text.split('\f').flatMap(part => paginateDialogText(part, measurer, fontSize));
   measurer.remove();
   return {
     pages,
@@ -415,6 +419,11 @@ function nvlReadingHeight(element: HTMLElement, hasAuthoredRect: boolean): numbe
     - Number.parseFloat(style.borderBottomWidth || "0"));
 }
 
+// Completed NVL lines keep authored breaks when the next line joins the page.
+function nvlParagraphText(text: string): string {
+  return text.replace(/\f/g, "\n");
+}
+
 function nvlLineReservedHeight(textElement: HTMLElement): number {
   const line = textElement.closest<HTMLElement>("[data-nvl-measure-line]");
   if (!line) return 20;
@@ -434,18 +443,24 @@ function preventDialogTextIndicatorOverlap(
   textRect: UILayoutRect | undefined,
   continueRect: UILayoutRect | undefined,
 ): CSSProperties | undefined {
-  if (!style || !textRect || !continueRect) return style;
-  const overlaps =
+  if (!style) return style;
+  const overlaps = textRect && continueRect &&
     textRect.x < continueRect.x + continueRect.width &&
     textRect.x + textRect.width > continueRect.x &&
     textRect.y < continueRect.y + continueRect.height &&
     textRect.y + textRect.height > continueRect.y;
-  if (!overlaps) return style;
-  const safeWidth = Math.max(1, continueRect.x - textRect.x - 0.8);
+  // Layout padding is a uniform value. Use longhands in both themes so
+  // removing an indicator reservation restores the author's right inset.
+  const { padding, ...rest } = style;
   return {
-    ...style,
-    width: `${safeWidth}%`,
-    paddingRight: 0,
+    ...rest,
+    ...(padding !== undefined ? {
+      paddingTop: padding, paddingBottom: padding, paddingLeft: padding, paddingRight: padding,
+    } : {}),
+    ...(overlaps ? {
+      width: `${Math.max(1, continueRect.x - textRect.x - 0.8)}%`,
+      paddingRight: 0,
+    } : {}),
   };
 }
 
@@ -455,7 +470,9 @@ interface DialogBoxProps {
 }
 
 export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
-  const dialog = useRuntimeStore((state) => state.engineState.dialog);
+  const sourceDialog = useRuntimeStore(state => state.engineState.dialog);
+  const storyLanguage = useRuntimeStore(state => state.storyLanguage);
+  const dialog = usePresentedDialog();
   const dialogPageIndex = useRuntimeStore((state) => state.engineState.dialogPageIndex);
   const setDialogPagePosition = useRuntimeStore((state) => state.setDialogPagePosition);
   const effects = useRuntimeStore((state) => state.engineState.animationEffects);
@@ -464,7 +481,7 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
   const typingRevealRequested = useRuntimeStore((state) => state.engineState.typingRevealRequested);
   const isTyping = useRuntimeStore((state) => state.engineState.isTyping);
   const nvlPresentationMode = useRuntimeStore((state) => state.engineState.nvlPresentationMode);
-  const nvlPage = useRuntimeStore((state) => state.engineState.nvlPage);
+  const nvlPage = usePresentedLines(useRuntimeStore((state) => state.engineState.nvlPage));
   const choices = useRuntimeStore((state) => state.engineState.choices);
   const sprites = useRuntimeStore((state) => state.engineState.sprites);
   const isPreviewFrame = useRuntimeStore((state) => state.engineState.isPreviewFrame);
@@ -484,6 +501,7 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
   const speakerLayout = useUILayoutStyle("player", "speaker_label");
   const textLayout = useUILayoutStyle("player", "dialog_text");
   const handheldReading = useUILayoutFormFactor() === "handheld";
+  const dialogUi = useDialogText();
   const continueLayout = useUILayoutStyle("player", "continue_indicator");
   const runtimeUILayout = useRuntimeUILayout();
   const frameSize = useUILayoutFrameSize();
@@ -494,7 +512,8 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
   const customQuickBar = runtimeUILayout.layout_type === "renpy" && quickMenu?.style?.quickMenuPlacement === "custom";
   const quickBarGeometry = resolveRenpyQuickBar(frameSize, safeBounds, quickBarRoleStyle.enabled
     ? quickBarRoleStyle.geometry
-    : { width: 62, height: 32 }, customQuickBar ? quickMenu?.rect : undefined);
+    : { width: 62, height: 32 }, customQuickBar ? quickMenu?.rect : undefined,
+    quickPanels(runtimeUILayout.screens.find(s => s.screen_id === "player")?.components ?? []).reduce((count, item) => count + quickPanelSlots(item), 0));
   const readingBounds = resolveRenpyQuickBarReadingBounds(frameSize, safeBounds, quickBarGeometry, textLayout.rect, customQuickBar);
   const renpyDialogTextMaxHeight = readingBounds.dialogMaxHeight;
   const nvlBottomOffset = readingBounds.nvlBottomOffset;
@@ -520,7 +539,8 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
     : undefined;
   const portrait = useDialogPortrait({
     source: portraitSource, assetId: activeDialog?.portrait, panelRef: ref, textRef, speakerRef,
-    config: runtimeUILayout.dialogPortrait,
+    config: runtimeUILayout.dialogPortrait, side: activeDialog?.side,
+    adjustment: activeDialog?.portrait_adjustment,
     layoutKey: JSON.stringify([layout.rect, textLayout.rect, textLayout.style,
       speakerLayout.rect, speakerLayout.style, activeDialog?.speaker, dialogueModeLayoutKey, isBubblePresentation]),
   });
@@ -881,14 +901,15 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
       const measurement = measureDialogText(text, textElement, bounds,
         isNvlPresentation ? undefined : configuredDialogTextFontSize, preserveConfiguredSize, useVisibleRowProbe);
       const current = useRuntimeStore.getState().engineState;
-      if (current.dialog !== dialog) return;
-      const nextIndex = isNvlPresentation || isBubblePresentation
-        ? Math.min(current.dialogPageIndex, Math.max(0, measurement.pages.length - 1))
-        : useRuntimeStore.getState().resolveDialogReadingPage(measurement.pages, settings.fontScale, settings.lineSpacing);
+      // The displayed dialog may be a translated copy. Check the engine owner
+      // and language independently before publishing asynchronous measurements.
+      if (!active || current.dialog !== sourceDialog || useRuntimeStore.getState().storyLanguage !== storyLanguage) return;
+      const nextIndex = useRuntimeStore.getState().resolveDialogReadingPage(
+        measurement.pages, settings.fontScale, settings.lineSpacing, isNvlPresentation || isBubblePresentation);
       const previousPages = measuredDialogPagesRef.current;
       const pagesChanged = previousPages.length !== measurement.pages.length
         || previousPages.some((page, index) => page !== measurement.pages[index]);
-      if (pagesChanged) {
+      if (pagesChanged || nextIndex !== current.dialogPageIndex || measurement.pages.length !== current.dialogPageCount) {
         measuredDialogPagesRef.current = measurement.pages;
         setDialogPages(measurement.pages);
         setDialogPagePosition(nextIndex, measurement.pages.length);
@@ -933,7 +954,7 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
       window.removeEventListener("resize", scheduleMeasure);
       if (autoOptimizeReadingRow) resetMobileReadingGeometry(textElement);
     };
-  }, [configuredDialogTextFontSize, dialog?.text, dialog?.text_key, dialogMeasureKey, dialogPageIndex,
+  }, [sourceDialog, storyLanguage, configuredDialogTextFontSize, dialog?.text, dialog?.text_key, dialogMeasureKey, dialogPageIndex,
     isNvlPresentation, isBubblePresentation, nvlPage, setDialogPagePosition, textLayout.component, dialogueModeLayoutKey,
     runtimeUILayout.layout_type, renpyDialogTextMaxHeight, nvlReadingMaxHeight, choices,
     settings.fontScale, settings.lineSpacing, preserveConfiguredSize, useVisibleRowProbe, autoOptimizeReadingRow,
@@ -1184,6 +1205,10 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
   function advanceReading() {
     if (isPaginated) {
       if (!isDialogPageDone) {
+        // A restart can reuse an already completed typewriter for the same
+        // text and page. Revealing the whole page is sufficient to advance
+        // locally even if its one-shot completion callback has already run.
+        setIsDialogPageDone(true);
         setForceRevealPage(true);
         return;
       }
@@ -1246,7 +1271,7 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
                 }
               }}
             />
-          ) : line.text}
+          ) : nvlParagraphText(line.text)}
         </span>
         </PresentedControl>
       </span>
@@ -1268,7 +1293,7 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
         </PresentedControl>}
         <PresentedControl layout={runtimeUILayout} component={modeControl("text")}
           assetUrls={currentGame?.assetUrls} scale={presentationScale} applyBaseStyle={false}>
-        <span className="nvl-page-text" style={nvlTextStyleForLine(line)}>{line.text}</span>
+        <span className="nvl-page-text" style={nvlTextStyleForLine(line)}>{nvlParagraphText(line.text)}</span>
         </PresentedControl>
       </span>
     );
@@ -1277,7 +1302,8 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
   // NVL choices share the visual frame, not an interactive button ancestor.
   // Ordinary dialogue retains its existing native button and input contract.
   const DialogRoot = isNvlPresentation ? "div" : "button";
-  const advanceLabel = `\u7ee7\u7eed\u5267\u60c5\u3002${activeDialog.isNarration ? "\u65c1\u767d\uff1a" : activeDialog.speaker ? `${activeDialog.speaker}\uff1a` : ""}${activeDialog.text}`;
+  const speakerName = activeDialog.isNarration ? dialogUi("旁白") : activeDialog.speaker;
+  const advanceLabel = [dialogUi("点击继续"), speakerName, visibleText].filter(Boolean).join(" · ");
   return (
     <PresentedControl layout={runtimeUILayout} component={modeControl("panel")} applyBaseStyle={false}
       assetUrls={currentGame?.assetUrls} scale={Math.min(frameSize.width / 1280, frameSize.height / 720)}>
@@ -1323,7 +1349,7 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
           key={portraitSource}
           ref={portrait.imageRef}
           className="dialog-portrait"
-          data-portrait-placement={portrait.stagePlacement ? "stage-left" : "nameplate"}
+          data-portrait-placement={portrait.stagePlacement ? `stage-${portrait.side ?? "left"}` : "nameplate"}
           style={{ objectFit: runtimeUILayout.dialogPortrait?.fit ?? "contain" }}
           data-dialog-portrait={activeDialog.portrait}
           data-portrait-ready={portrait.ready ? "true" : "false"}
@@ -1404,7 +1430,7 @@ export function DialogBox({ onStoryInteraction, readerInput }: DialogBoxProps) {
         className={`${childGeometryEnabled && continueLayout.component ? "continue-indicator ui-layouted has-layout-style" : "continue-indicator"}`}
         style={continueStyle}
       >
-        {"\u70b9\u51fb\u7ee7\u7eed"}
+        {dialogUi("点击继续")}
       </span>
       </PresentedControl>
       </>

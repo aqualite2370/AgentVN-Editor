@@ -1,5 +1,7 @@
 import { useReactFlow } from "@xyflow/react";
-import { BookOpen, Bot, Eye, GitBranch, Home, Images, Radio, Save, Sparkles, X } from "lucide-react";
+import { BookOpen, Bot, Eye, GitBranch, Home, Images, Languages, Radio, Save, Sparkles, X } from "lucide-react";
+import { TranslationWorkbench } from "./TranslationWorkbench";
+import { useLineRequests, useWritingLanguage } from "./storyTranslation";
 import {
   Suspense,
   lazy,
@@ -17,7 +19,13 @@ import { OperationResultDialog } from "../common/OperationResultDialog";
 import { useEditorStore } from "../../store/editorStore";
 import { useProjectStore } from "../../store/projectStore";
 import { buildProjectExportFileName } from "../../utils/fileNames";
-import { buildProjectBundle, writeNativeProjectBundle } from "../../utils/projectBundle";
+import {
+  buildProjectBundle,
+  writeNativeProjectBundle,
+  writeProjectBundleToFileHandle,
+  type ProjectBundleFileHandle,
+} from "../../utils/projectBundle";
+import { projectZip32MaxEntryCount, projectZip32MaxValue } from "../../utils/projectBundleZip32";
 import { useEditorPreferencesStore } from "../../store/editorPreferencesStore";
 import { writeProjectBackup } from "../../utils/projectTimeline";
 import { advancedToolsEventName, type AdvancedToolsRequest, type AdvancedToolsTab } from "../advanced/advancedToolsBridge";
@@ -47,7 +55,7 @@ const loadProjectTimelinePanel = recoverableComponentLoader(() =>
   import("../timeline/ProjectTimelinePanel"), (module) => module.ProjectTimelinePanel);
 const loadPreviewWindowControls = recoverableComponentLoader(() =>
   import("../advanced/PreviewWindowControls"), (module) => module.PreviewWindowControls);
-const PreviewWindowControls = lazy(loadPreviewWindowControls);
+type PreviewControls = Awaited<ReturnType<typeof loadPreviewWindowControls>>["default"];
 const ExportCartridgePanel = lazy(loadExportCartridgePanel);
 const AdvancedToolsPanel = lazy(loadAdvancedToolsPanel);
 const AssistantChatPanel = lazy(loadAssistantChatPanel);
@@ -64,6 +72,43 @@ function downloadBlob(filename: string, blob: Blob) {
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+const largeBrowserProjectExportLimit = 128 * 1024 * 1024;
+const largeBrowserProjectExportUnsupported = "PROJECT_EXPORT_BROWSER_STREAMING_REQUIRED";
+
+type BrowserProjectSaveHandle = ProjectBundleFileHandle;
+
+type BrowserProjectSavePickerWindow = Window & {
+  showSaveFilePicker?: (options: {
+    suggestedName: string;
+    types: Array<{ description: string; accept: Record<string, string[]> }>;
+  }) => Promise<BrowserProjectSaveHandle>;
+};
+
+function estimateProjectAssetSize(assetManifest: unknown): { bytes: number; hasUnknownSizes: boolean } {
+  if (!Array.isArray(assetManifest)) return { bytes: 0, hasUnknownSizes: true };
+  let bytes = 0;
+  let hasUnknownSizes = false;
+  for (const value of assetManifest) {
+    if (!value || typeof value !== "object") {
+      hasUnknownSizes = true;
+      continue;
+    }
+    const metadata = (value as { metadata?: Record<string, unknown> }).metadata;
+    const rawSize = metadata?.size_bytes ?? metadata?.sizeBytes;
+    const size = typeof rawSize === "number" ? rawSize
+      : typeof rawSize === "string" && rawSize.trim() ? Number(rawSize)
+        : Number.NaN;
+    if (!Number.isFinite(size) || size < 0) hasUnknownSizes = true;
+    else bytes += size;
+  }
+  return { bytes, hasUnknownSizes };
+}
+
+function isUserCancelledFilePicker(error: unknown): boolean {
+  return Boolean(error && typeof error === "object"
+    && "name" in error && (error as { name?: unknown }).name === "AbortError");
 }
 
 const popoverExitMs = 640;
@@ -183,8 +228,13 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
   onWorkspaceActiveChange?: (active: boolean) => void;
 }) {
   const workspace = useWorkspaceController();
+  const generation = useEditorStore(s => s.projectLoadGeneration);
+  const writingLanguage = useWritingLanguage(s => s.generation === generation ? s.code : "");
+  const lineBusy = useLineRequests(s => s.count > 0);
+  const [translationGeneration, setTranslationGeneration] = useState<number>();
   const [renderedPanel, setRenderedPanel] = useState<ToolbarPanel | null>(null);
   const [panelStage, setPanelStage] = useState<ToolbarPanelStage>("closed");
+  const [novelReturn, setNovelReturn] = useState<AdvancedToolsRequest["novelReturn"]>();
   const [advancedRequest, setAdvancedRequest] = useState<AdvancedToolsRequest>();
   const [popoverLayoutMode, setPopoverLayoutMode] = useState(false);
   const popoverLayoutModeRef = useRef(false);
@@ -212,6 +262,8 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
   const surfaceInstantRef = useRef(false);
   const [primaryTask, setPrimaryTask] = useState(false);
   const previewBusyRef = useRef(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [PreviewWindowControls, setPreviewWindowControls] = useState<PreviewControls>();
   const previewSessionRef = useRef<PreviewWindowSession | undefined>(undefined);
   const memoryMode = useEditorStore((state) => state.memoryMode);
   const nodes = useEditorStore((state) => state.nodes);
@@ -901,7 +953,15 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
     if (load) {
       setSurfaceLoading(true);
       try {
-        await awaitModuleLoad<unknown>(load(), controller.signal);
+        // Render the resolved component directly. A second lazy boundary can
+        // otherwise show the loading surface again on the first preview.
+        if (surface === "preview") {
+          const module = await awaitModuleLoad(loadPreviewWindowControls(), controller.signal);
+          if (token !== surfaceTokenRef.current) return;
+          setPreviewWindowControls(() => module.default);
+        } else {
+          await awaitModuleLoad<unknown>(load(), controller.signal);
+        }
         if (token !== surfaceTokenRef.current) return;
       } catch (error) {
         if (token !== surfaceTokenRef.current || controller.signal.aborted) return;
@@ -978,6 +1038,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
       return;
     }
     if (surface === "import") {
+      setNovelReturn(toolsRequest?.novelReturn);
       openNovelWorkbench();
       return;
     }
@@ -1062,7 +1123,53 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
   async function exportPortableProjectFile() {
     if (projectExportBusy) return;
     setProjectExportBusy(true);
+    const initialProject = useProjectStore.getState();
+    const fileName = buildProjectExportFileName(initialProject.title);
+    const initialEstimate = estimateProjectAssetSize(initialProject.assetManifest);
+    const needsLargeBrowserSave = initialEstimate.hasUnknownSizes
+      || initialEstimate.bytes > largeBrowserProjectExportLimit;
+    const pickerWindow = window as BrowserProjectSavePickerWindow;
+    let fileSelection: Promise<
+      { handle: BrowserProjectSaveHandle } | { error: unknown }
+    > | undefined;
+    let selectedFileHandle: BrowserProjectSaveHandle | undefined;
     try {
+      const isNativeRuntime = "__TAURI_INTERNALS__" in window;
+      if (
+        !isNativeRuntime
+        && (
+          (!initialEstimate.hasUnknownSizes && initialEstimate.bytes >= projectZip32MaxValue)
+          || initialProject.assetManifest.length + 2 >= projectZip32MaxEntryCount
+        )
+      ) {
+        throw new Error("PROJECT_CONTAINER_TOO_LARGE: project exceeds the supported ZIP32 limits.");
+      }
+      if (
+        needsLargeBrowserSave
+        && !isNativeRuntime
+        && typeof pickerWindow.showSaveFilePicker === "function"
+      ) {
+        // Start the picker during the toolbar click's user activation, before
+        // save/network work yields control to the browser.
+        fileSelection = pickerWindow.showSaveFilePicker({
+          suggestedName: fileName,
+          types: [{ description: "AgentVN 工程文件", accept: { "application/zip": [".vnproj"] } }],
+        }).then(
+          handle => ({ handle }),
+          error => ({ error }),
+        );
+      }
+      if (needsLargeBrowserSave && !isNativeRuntime && !fileSelection) {
+        throw new Error(largeBrowserProjectExportUnsupported);
+      }
+      if (fileSelection) {
+        const selection = await fileSelection;
+        if ("error" in selection) {
+          if (isUserCancelledFilePicker(selection.error)) return;
+          throw selection.error;
+        }
+        selectedFileHandle = selection.handle;
+      }
       const saveResult = await workspace.requestSave();
       if (!saveResult.ok) {
         setNotice({
@@ -1081,13 +1188,26 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
         editorSettings: { ...currentProject.settings },
         createdAt: currentProject.createdAt,
       });
-      const fileName = buildProjectExportFileName(currentProject.title);
       const directory = useEditorPreferencesStore.getState().projectExportDirectories[currentProject.projectId];
       const nativePath = await writeNativeProjectBundle(exportedProject, fileName, directory);
       if (nativePath) {
         setProjectSaveMessage(`工程已保存到：${nativePath}`);
         setNotice(`工程包已保存：${nativePath}`, "success");
+      } else if (selectedFileHandle) {
+        const bytesWritten = await writeProjectBundleToFileHandle(
+          exportedProject,
+          selectedFileHandle,
+          (message, completed, total) => {
+            setNotice(`${message}（${Math.min(completed, total)}/${total}）`, "info");
+          },
+        );
+        setProjectSaveMessage(`工程文件已保存（${bytesWritten.toLocaleString()} 字节）。`);
+        setNotice("大型工程已直接写入所选文件。", "success");
       } else {
+        const estimate = estimateProjectAssetSize(exportedProject.asset_manifest);
+        if (estimate.hasUnknownSizes || estimate.bytes > largeBrowserProjectExportLimit) {
+          throw new Error(largeBrowserProjectExportUnsupported);
+        }
         const bundle = await buildProjectBundle(exportedProject, (message, completed, total) => {
           setNotice(`${message}（${Math.min(completed, total)}/${total}）`, "info");
         });
@@ -1119,12 +1239,21 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
       const message = error instanceof Error ? error.message
         : typeof error === "string" && error.trim() ? error
           : "无法把素材完整写入工程文件。";
+      const userMessage = message === largeBrowserProjectExportUnsupported
+        ? "当前浏览器不能安全写入大型工程文件。"
+        : message.startsWith("PROJECT_CONTAINER_TOO_LARGE:")
+          ? "工程包超出当前 ZIP32 格式限制，暂不支持 ZIP64。"
+        : message;
       setNotice({
         tone: "error",
         source: "保存工程",
-        message,
+        message: userMessage,
         detail: error instanceof Error ? error.stack : undefined,
-        action: message.startsWith("PROJECT_EXPORT_DIRECTORY_")
+        action: message === largeBrowserProjectExportUnsupported
+          ? "请改用支持“保存文件”的桌面 Chrome / Edge，或使用 AgentVN 桌面版；不会生成不完整的工程包。"
+          : message.startsWith("PROJECT_CONTAINER_TOO_LARGE:")
+            ? "未写入不完整的工程文件。请减少工程素材体积或资源数量后重试。"
+          : message.startsWith("PROJECT_EXPORT_DIRECTORY_")
           ? "请检查所示保存目录的写入权限与可用空间，恢复后重试；也可在选项的项目设置中重新选择本工程的保存目录，不会改存到其他目录。"
           : "请确认素材仍可在素材库中预览，然后重新保存；不会再生成缺少素材内容的工程文件。",
       });
@@ -1370,9 +1499,12 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
         >
         <Suspense fallback={<ToolbarPanelLoading panel={visiblePanel} />}>
           {visiblePanel === "preview" ? (
-            <PreviewWindowControls
+            PreviewWindowControls && <PreviewWindowControls
               sessionRef={previewSessionRef}
-              onBusyChange={(busy) => { previewBusyRef.current = busy; }}
+              onBusyChange={(busy) => {
+                previewBusyRef.current = busy;
+                setPreviewBusy(busy);
+              }}
               onBack={() => closePanel("preview")}
             />
           ) : visiblePanel === "cartridge" ? (
@@ -1404,7 +1536,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
           <strong>AgentVN</strong>
         </div>
 
-        <button type="button" className="toolbar-home-button" data-help-key="toolbar.home" onClick={() => {
+        <button type="button" disabled={previewBusy} className="toolbar-home-button" data-help-key="toolbar.home" onClick={() => {
           if (!previewBusyRef.current) onReturnHome();
         }}>
           <Home size={16} />
@@ -1420,17 +1552,24 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
           selectedKey={requestedSurface}
         >
           <button data-help-key="toolbar.edit"
+            disabled={previewBusy}
             type="button"
             className={requestedSurface === "edit" ? "is-active" : ""}
             aria-current={requestedSurface === "edit" ? "page" : undefined}
             data-glass-selected={requestedSurface === "edit"}
             data-workspace-surface="edit"
-            onClick={(event) => void openSurface("edit", event.detail === 0)}
+            onClick={(event) => {
+              // A library opened by an event is layered over the active editor.
+              // Selecting Edit again should dismiss that layer, not reselect the page.
+              if (activeSurfaceRef.current === "edit" && activePanel === "advanced") closePanel("advanced");
+              else void openSurface("edit", event.detail === 0);
+            }}
           >
             <GitBranch size={17} />
             编辑
           </button>
           <button data-help-key="toolbar.advanced"
+            disabled={previewBusy}
             ref={optionsTriggerRef}
             type="button"
             className={requestedSurface === "options" ? "is-active" : ""}
@@ -1445,7 +1584,13 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
             <Images size={17} />
             选项
           </button>
+          <button type="button" aria-haspopup="dialog" disabled={previewBusy || lineBusy}
+            title={lineBusy ? "正在翻译当前句" : undefined}
+            onClick={() => { if (activePanel) closePanel(); setTranslationGeneration(generation); }}>
+            <Languages size={17} />翻译工作台
+          </button>
           <button data-help-key="toolbar.assistant"
+            disabled={previewBusy}
             type="button"
             className={requestedSurface === "assistant" ? "is-active" : ""}
             aria-current={requestedSurface === "assistant" ? "page" : undefined}
@@ -1457,6 +1602,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
             {assistantName}
           </button>
           <button data-help-key="toolbar.preview"
+            disabled={previewBusy}
             type="button"
             className={requestedSurface === "preview" ? "is-active" : ""}
             aria-current={requestedSurface === "preview" ? "page" : undefined}
@@ -1468,6 +1614,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
             独立预览
           </button>
           <button data-help-key="toolbar.exportCartridge"
+            disabled={previewBusy}
             type="button"
             className={requestedSurface === "publish" ? "is-active" : ""}
             aria-current={requestedSurface === "publish" ? "page" : undefined}
@@ -1494,6 +1641,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
 
           <button
             ref={novelImportButtonRef}
+            disabled={previewBusy}
             type="button"
             aria-expanded={novelWorkbenchOpen && !novelWorkbenchClosing}
             aria-controls="novel-import-workbench"
@@ -1507,6 +1655,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
           <button
             type="button"
             data-help-key="toolbar.exportCartridge"
+            disabled={previewBusy}
             aria-expanded={activePanel === "cartridge"}
             onClick={() => openSurface("publish")}
           >
@@ -1517,6 +1666,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
           <button
             type="button"
             className="toolbar-secondary-action"
+            disabled={previewBusy}
             data-help-key="toolbar.advanced"
             aria-expanded={activePanel === "advanced"}
             onClick={() => openSurface("advanced")}
@@ -1539,6 +1689,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
                 aria-expanded={activePanel === "assistant"}
                 data-glass-selected={activePanel === "assistant"}
                 data-help-key="toolbar.assistant"
+                disabled={previewBusy}
                 onClick={() => openSurface("assistant")}
               >
                 <Bot size={16} />
@@ -1559,6 +1710,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
                 aria-expanded={activePanel === "advanced"}
                 data-glass-selected={settingsToolsActive}
                 data-help-key="toolbar.advanced"
+                disabled={previewBusy}
                 onClick={() => openSurface("advanced")}
               >
                 <Sparkles size={16} />
@@ -1582,6 +1734,12 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
         ? createPortal(toolbarPopover, document.body)
         : toolbarPopover}
 
+      {translationGeneration === generation && <TranslationWorkbench initialLanguage={writingLanguage || "en"}
+        onClose={() => setTranslationGeneration(undefined)}
+        onApply={code => {
+          useWritingLanguage.setState({ generation, code });
+          setTranslationGeneration(undefined);
+        }} />}
       {creationWorkbenchOpen && (
         <AssistantCreationWorkbenchWindow recoveryConversationId={creationRecoveryConversationId}
           openRequestId={creationWorkbenchOpenRequest}
@@ -1611,9 +1769,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
           >
             <header className="novel-import-workbench-header">
               <div>
-                <span className="toolbar-container-label">AI 工具</span>
                 <h3 id="novel-import-workbench-title">小说导入工作台</h3>
-                <p>解析长篇文本，生成可编辑的剧情节点与线路草稿。</p>
               </div>
               <button type="button" className="studio-icon-button" data-help-key="toolbar.novelImport.closeWorkbench" aria-label="关闭小说导入工作台" onClick={closeNovelWorkbench}>
                 <X size={18} />
@@ -1624,7 +1780,7 @@ export function EditorToolbar({ onReturnHome, onWorkspaceActiveChange }: {
                 <section className="advanced-tools-panel layout-mode novel-tool-frame is-tab-idle">
                   <div className="advanced-tab-viewport">
                     <div className="advanced-tab-content" data-tab="novel">
-                      <NovelImportWizard />
+                      <NovelImportWizard returnPoint={novelReturn} />
                     </div>
                   </div>
                 </section>

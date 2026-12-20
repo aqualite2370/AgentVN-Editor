@@ -1,0 +1,100 @@
+/* This layer only exists between library and editor. The startup rose has
+   its own timeline and never shares a surface or an animation with it. */
+.app-transition-stage .project-entry-loading-overlay.project-card-transition {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  backdrop-filter: none;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  pointer-events: auto;
+  background: transparent;
+  animation: none;
+}
+
+.project-card-scrim,
+.project-card-surface {
+  position: absolute;
+  inset: 0;
+}
+
+.project-card-scrim {
+  background: rgb(16 13 24 / 24%);
+  backdrop-filter: blur(10px);
+  will-change: opacity;
+}
+
+.project-card-surface {
+  transform-origin: 0 0;
+  background:
+    radial-gradient(ellipse at 36% 20%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 62%),
+    linear-gradient(150deg, var(--surface), var(--bg));
+  box-shadow: 0 12px 52px rgb(20 13 30 / 18%);
+  will-change: transform, opacity;
+}
+
+.project-card-progress {
+  position: relative;
+  width: 92px;
+  height: 3px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  animation: project-card-wait 120ms ease 140ms backwards;
+}
+
+.project-card-progress::before {
+  content: "";
+  display: block;
+  width: 46%;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  animation: project-card-progress 940ms ease-in-out infinite alternate;
+}
+
+@keyframes project-card-progress {
+  from { transform: translateX(0); }
+  to { transform: translateX(118%); }
+}
+
+@keyframes project-card-wait {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.app-transition-stage[data-project-phase] .app-view-home {
+  animation: none;
+  will-change: auto;
+}
+
+.app-transition-stage[data-project-phase] .app-view-editor {
+  z-index: 4;
+  background: var(--bg);
+}
+
+.app-transition-stage[data-project-phase] .app-view-editor.is-entry-pending {
+  opacity: 0;
+}
+
+.app-transition-stage[data-project-phase] .app-view-editor.is-entering {
+  animation: project-editor-reveal 240ms cubic-bezier(.2,.72,.28,1) both;
+}
+
+.app-transition-stage[data-project-phase] .app-view-editor.is-exiting {
+  animation: project-editor-depart 140ms ease-in both;
+}
+
+@keyframes project-editor-reveal {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes project-editor-depart {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}

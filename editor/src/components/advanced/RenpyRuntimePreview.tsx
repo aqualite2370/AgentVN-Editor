@@ -35,7 +35,7 @@ function sampleImage(assetId: string, type: "portrait" | "background", svg: stri
 }
 
 /** A separate Runtime instance; never reuses or remounts the node preview. */
-export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage, onSelectControl, interactive = true, fitToStage = false,
+export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage, onSelectControl, interactive = true, panelsOnly = false, fitToStage = false,
   dialogueMode, confirmationPreview = false, choicePreview = false, portraitPreview = false, overlay, onFrameReady }: {
   draft: UISkinLayout;
   page: UILayoutScreenId;
@@ -44,6 +44,7 @@ export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage
   onPage?: (page: RenpyNavigationPage) => void;
   onSelectControl?: (componentId: string) => void;
   interactive?: boolean;
+  panelsOnly?: boolean;
   fitToStage?: boolean;
   dialogueMode?: Exclude<DialogueLayoutMode, "dialog">;
   confirmationPreview?: boolean | import("../../../../shared/cartridge/confirmationLayout").ConfirmationPreviewKind;
@@ -250,7 +251,12 @@ export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage
       // Confirmation actions belong to the live Runtime. The editable panel,
       // title and body remain selectable without intercepting their buttons.
       const modalAction = origin.closest("button");
-      if (modalAction?.closest("[data-runtime-modal='true']")) return;
+      if (origin.closest("[data-runtime-modal='true']")) return;
+      if (modalAction?.matches("[data-quick-panel-trigger]")) {
+        const panelId = modalAction.dataset.componentId;
+        if (panelId && event.type === "click") selectionRef.current?.(panelId);
+        return;
+      }
       const target = origin.closest<HTMLElement>("[data-ui-component-id]");
       const id = target?.dataset.uiComponentId;
       if (!id) return;
@@ -264,6 +270,23 @@ export function RenpyRuntimePreview({ draft, page, mobile, assetManifest, onPage
       document.removeEventListener("keydown", select, true);
     };
   }, [loaded, Boolean(onSelectControl)]);
+
+  useEffect(() => {
+    const doc = frameRef.current?.contentDocument;
+    if (!panelsOnly || !doc) return;
+    const guard = (event: Event) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.("dialog[data-quick-panel]")) return;
+      if (target?.closest?.("button[data-quick-panel-trigger]") && (event.type !== "keydown"
+        || ["Enter", " "].includes((event as KeyboardEvent).key))) return;
+      if (event.type === "keydown" && (event as KeyboardEvent).key === "Tab") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const events = ["click", "pointerdown", "pointerup", "keydown", "contextmenu", "wheel"];
+    for (const type of events) doc.addEventListener(type, guard, { capture: true, passive: false });
+    return () => { for (const type of events) doc.removeEventListener(type, guard, true); };
+  }, [loaded, panelsOnly]);
 
   const iframe = <iframe ref={frameRef}
         title={draft.layout_type === "renpy" ? "Ren'Py（进阶）实际页面预览" : "AgentVN 实际页面预览"}

@@ -1,5 +1,6 @@
 import type { AssetRef, AssetType } from "../types/assets";
 import type { GameCommand } from "../types/commands";
+import { validMediaArea } from "../../../shared/cartridge/mediaArea";
 import type {
   AdaptedScene,
   BranchSuggestion,
@@ -262,12 +263,14 @@ function validateCommandReferences(input: {
     }
 
     if (command.type === "background") {
-      validateAssetReference({ assetId: command.background_id, expectedType: "background", path: `${path}.background_id`, assetTypes: input.assetTypes, hasProjectAssets: input.hasProjectAssets, errors: input.errors, warnings: input.warnings, passed: input.passed });
+      validateAssetReference({ assetId: command.background_id, expectedType: command.playback ? "video" : "background", path: `${path}.background_id`, assetTypes: input.assetTypes, hasProjectAssets: input.hasProjectAssets, errors: input.errors, warnings: input.warnings, passed: input.passed });
       return;
     }
 
     if (command.type === "show_image") {
-      validateAssetReference({ assetId: command.image_id, expectedType: "ui", imageLike: true, path: `${path}.image_id`, assetTypes: input.assetTypes, hasProjectAssets: input.hasProjectAssets, errors: input.errors, warnings: input.warnings, passed: input.passed });
+      if (command.display_area != null && !validMediaArea(command.display_area))
+        input.errors.push(`${path}.display_area: 展示区域超出画面或尺寸无效。`);
+      validateAssetReference({ assetId: command.image_id, expectedType: command.playback ? "video" : "ui", imageLike: !command.playback, path: `${path}.image_id`, assetTypes: input.assetTypes, hasProjectAssets: input.hasProjectAssets, errors: input.errors, warnings: input.warnings, passed: input.passed });
       return;
     }
 

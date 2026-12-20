@@ -260,6 +260,8 @@ export type SharedEditorStateUpdate = Partial<SharedEditorState>;
 
 export interface ProjectSummary {
   project_id: string;
+  /** Relative backend asset key for the cover or title background, never a filesystem path. */
+  cover_asset_path?: string;
   title: string;
   author: string;
   created_at?: string;

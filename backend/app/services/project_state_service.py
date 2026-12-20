@@ -779,6 +779,25 @@ class ProjectStateService:
             "has_detail": has_detail,
             "size_source": "storage" if has_detail else "unknown",
         }
+        # Store only the relative image key in the catalog. Opening the shelf
+        # should never deserialize every scene or send a full asset manifest.
+        appearance = normalized["editor_settings"].get("packageAppearance")
+        if has_detail and isinstance(appearance, dict):
+            owner = _safe_path_segment(normalized["project_id"], "project")
+            for key in ("coverAssetId", "titleBackgroundAssetId"):
+                target = appearance.get(key)
+                if not isinstance(target, str) or not target:
+                    continue
+                asset = next((a for a in normalized["asset_manifest"]
+                              if isinstance(a, dict) and a.get("asset_id") == target), None)
+                metadata = asset.get("metadata") if asset else None
+                if not isinstance(metadata, dict) or metadata.get("placeholder"):
+                    continue
+                image = metadata.get("backend_asset_path")
+                if (isinstance(image, str) and image.startswith(owner + "/")
+                        and re.fullmatch(r"[\w.-]+/[\w-]+/[\w.-]+\.(?:png|jpe?g|webp|avif)", image, re.I | re.ASCII)):
+                    summary["cover_asset_path"] = image
+                    break
         if size_bytes_override is not None:
             summary["container_size_bytes"] = int(size_bytes_override)
         if size_source:

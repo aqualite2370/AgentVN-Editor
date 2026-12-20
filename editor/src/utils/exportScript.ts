@@ -1,8 +1,9 @@
+import { publishedLine } from "../../../shared/cartridge/storyTranslations";
 import type { GameCommand } from "../types/commands";
 import type { LoadingAnimationConfig } from "../../../shared/cartridge/types";
 import type { EditorEdge, EditorNode, RuntimeScene, RuntimeScript } from "../types/nodes";
 import type { ProjectSettings } from "../types/project";
-import { DEFAULT_SPRITE_SCALE, nullableSpriteScale, sanitizeSpriteScale } from "../../../shared/cartridge/spriteScale";
+import { DEFAULT_SPRITE_SCALE, nullableSpritePlacementScale, sanitizeSpriteScale } from "../../../shared/cartridge/spriteScale";
 import { sanitizeSpeakerFocus } from "../../../shared/cartridge/speakerFocus";
 import { runtimeScriptSchemaVersion } from "../../../shared/cartridge/runtimeCapabilities";
 import { normalizeBgmCommandFields } from "../../../shared/cartridge/bgmTransition";
@@ -15,12 +16,38 @@ import { isDialogPresentationMode } from "../../../shared/cartridge/dialogPresen
 import { openingPresentationErrors } from "../../../shared/cartridge/openingPresentation";
 import { resolveSpriteAnimation, validateSpriteAnimationDefaults } from "./spriteAnimationDefaults";
 
-function normalizeRuntimeCommands(commands: GameCommand[]): GameCommand[] {
+// Older projects can omit anchor IDs. Keep their fallback independent of story
+// text, command offsets and release version. New anchors already have saved IDs.
+function legacyGalleryKey(sceneId: string, assetId: string): string {
+  const value = JSON.stringify([sceneId, assetId]);
+  let a = 2166136261;
+  let b = 5381;
+  for (let i = 0; i < value.length; i++) {
+    const unit = value.charCodeAt(i);
+    a = Math.imul(a ^ unit, 16777619);
+    b = Math.imul(b, 33) ^ unit;
+  }
+  return 'gallery_legacy_' + (a >>> 0).toString(36) + '_' + (b >>> 0).toString(36);
+}
+
+function normalizeRuntimeCommands(sceneId: string, commands: GameCommand[]): GameCommand[] {
+  const occurrences = new Map<string, number>();
+  const reserved = new Set<string>();
+  for (const command of commands) {
+    if (command.type === 'gallery_anchor' && command.anchor_id?.trim()) reserved.add(command.anchor_id.trim());
+  }
+  function legacyId(assetId: string) {
+    const key = legacyGalleryKey(sceneId, assetId);
+    let ordinal = occurrences.get(key) ?? 0;
+    while (reserved.has(key + '_' + ordinal)) ordinal++;
+    occurrences.set(key, ordinal + 1);
+    return key + '_' + ordinal;
+  }
   return commands.map((command) => {
     if (command.type === "gallery_anchor") {
       return {
         ...command,
-        anchor_id: command.anchor_id?.trim() || `gallery_anchor_${Math.random().toString(36).slice(2, 10)}`,
+        anchor_id: command.anchor_id?.trim() || legacyId(command.asset_id?.trim() ?? ""),
         title: command.title?.trim() ?? "",
         asset_id: command.asset_id?.trim() ?? "",
         description: command.description?.trim() || undefined,
@@ -33,7 +60,7 @@ function normalizeRuntimeCommands(commands: GameCommand[]): GameCommand[] {
       return normalizeCameraCommandFields(command);
     }
     if (command.type !== "sprite") return command;
-    const scale = nullableSpriteScale(command.scale);
+    const scale = nullableSpritePlacementScale(command.scale);
     if (scale === null) {
       const next = { ...command };
       delete next.scale;
@@ -65,7 +92,7 @@ function nodeToRuntimeScene(node: EditorNode): RuntimeScene | null {
       scene_display_name: scene.scene_display_name,
       title: scene.title,
       summary: scene.summary,
-      commands: normalizeRuntimeCommands(scene.commands),
+      commands: normalizeRuntimeCommands(scene.scene_id, scene.commands),
       tags: scene.tags,
       chapter: scene.chapter,
       is_ending: scene.is_ending,
@@ -158,10 +185,11 @@ function sceneIdForNode(node: EditorNode): string | null {
   return node.data.scene?.scene_id ?? syntheticSceneId(node);
 }
 
-function humanizeCharacterId(characterId: string): string {
+export function humanizeCharacterId(characterId: string): string {
   const trimmed = characterId.trim();
   if (!trimmed) return characterId;
   if (/[\u3400-\u9fff]/.test(trimmed)) return trimmed;
+  if (/^char_[a-z0-9_-]{12}$/i.test(trimmed)) return "未命名角色";
   if (/^(char|character)[_-][a-z0-9]{3,}$/i.test(trimmed)) return "未知角色";
   const stripped = trimmed.replace(/^(char|character)[_-]/i, "");
   return stripped
@@ -201,9 +229,41 @@ function normalizeLoadingAnimation(config: LoadingAnimationConfig | undefined): 
     ...(presentation ? { presentation } : {}) };
 }
 
-function defaultTargetSceneId(node: EditorNode, nodes: EditorNode[], edges: EditorEdge[]): string | undefined {
-  const edge = edges.find((item) => item.source === node.id && (!item.sourceHandle || item.sourceHandle === "default"));
-  const target = edge ? nodes.find((item) => item.id === edge.target) : undefined;
+type ExportGraph = {
+  nodesById: Map<string, EditorNode>;
+  nodeIdsBySceneId: Map<string, string>;
+  firstById: Map<string, EditorNode>;
+  edgesBySource: Map<string, EditorEdge[]>;
+};
+
+function indexExportGraph(nodes: EditorNode[], edges: EditorEdge[]): ExportGraph {
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  const nodeIdsBySceneId = new Map<string, string>();
+  // Reachability historically uses the last duplicate, edge resolution the first.
+  const firstById = nodesById.size === nodes.length ? nodesById : new Map<string, EditorNode>();
+  for (const node of nodes) {
+    if (!firstById.has(node.id)) firstById.set(node.id, node);
+    const id = sceneIdForNode(node);
+    if (id) nodeIdsBySceneId.set(id, node.id);
+  }
+  const edgesBySource = new Map<string, EditorEdge[]>();
+  for (const edge of edges) {
+    const outgoing = edgesBySource.get(edge.source);
+    if (outgoing) outgoing.push(edge);
+    else edgesBySource.set(edge.source, [edge]);
+  }
+  return { nodesById, nodeIdsBySceneId, firstById, edgesBySource };
+}
+
+function edgeForHandle(graph: ExportGraph, nodeId: string, handle?: string): EditorEdge | undefined {
+  return graph.edgesBySource.get(nodeId)?.find((edge) => handle === undefined
+    ? (!edge.sourceHandle || edge.sourceHandle === "default")
+    : edge.sourceHandle === handle);
+}
+
+function defaultTargetSceneId(node: EditorNode, graph: ExportGraph): string | undefined {
+  const edge = edgeForHandle(graph, node.id);
+  const target = edge ? graph.firstById.get(edge.target) : undefined;
   return target ? sceneIdForNode(target) ?? undefined : undefined;
 }
 
@@ -222,29 +282,22 @@ function explicitCommandTargetSceneIds(node: EditorNode): string[] {
   });
 }
 
-function reachableNodeIdsForExport(startId: string, nodes: EditorNode[], edges: EditorEdge[]): Set<string> {
+function reachableNodeIdsForExport(startId: string, graph: ExportGraph): Set<string> {
   const reachable = new Set<string>();
-  const nodesById = new Map(nodes.map((node) => [node.id, node]));
-  const nodeIdsBySceneId = new Map<string, string>();
-  for (const node of nodes) {
-    const sceneId = sceneIdForNode(node);
-    if (sceneId) nodeIdsBySceneId.set(sceneId, node.id);
-  }
-
   const queue = [startId];
-  while (queue.length > 0) {
-    const nodeId = queue.shift();
+  for (let cursor = 0; cursor < queue.length; cursor++) {
+    const nodeId = queue[cursor];
     if (!nodeId || reachable.has(nodeId)) continue;
     reachable.add(nodeId);
 
-    for (const edge of edges.filter((item) => item.source === nodeId)) {
+    for (const edge of graph.edgesBySource.get(nodeId) ?? []) {
       if (!reachable.has(edge.target)) queue.push(edge.target);
     }
 
-    const node = nodesById.get(nodeId);
+    const node = graph.nodesById.get(nodeId);
     if (!node) continue;
     for (const targetSceneId of explicitCommandTargetSceneIds(node)) {
-      const targetNodeId = nodeIdsBySceneId.get(targetSceneId);
+      const targetNodeId = graph.nodeIdsBySceneId.get(targetSceneId);
       if (targetNodeId && !reachable.has(targetNodeId)) queue.push(targetNodeId);
     }
   }
@@ -252,13 +305,13 @@ function reachableNodeIdsForExport(startId: string, nodes: EditorNode[], edges: 
   return reachable;
 }
 
-function patchTargets(scene: RuntimeScene, node: EditorNode, nodes: EditorNode[], edges: EditorEdge[]): RuntimeScene {
-  const allSceneIds = new Set(nodes.map((item) => sceneIdForNode(item)).filter((id): id is string => Boolean(id)));
-  const nextSceneId = scene.is_ending ? undefined : defaultTargetSceneId(node, nodes, edges);
+function patchTargets(scene: RuntimeScene, node: EditorNode, graph: ExportGraph): RuntimeScene {
+  const allSceneIds = graph.nodeIdsBySceneId;
+  const nextSceneId = scene.is_ending ? undefined : defaultTargetSceneId(node, graph);
   const commands = structuredClone(scene.commands).flatMap((command): GameCommand[] => {
     if (command.type === "jump") {
-      const jumpEdge = edges.find((item) => item.source === node.id && (!item.sourceHandle || item.sourceHandle === "default"));
-      const jumpTarget = jumpEdge ? nodes.find((item) => item.id === jumpEdge.target) : undefined;
+      const jumpEdge = edgeForHandle(graph, node.id);
+      const jumpTarget = jumpEdge ? graph.firstById.get(jumpEdge.target) : undefined;
       const edgeSceneId = jumpTarget ? sceneIdForNode(jumpTarget) ?? "" : "";
       const existingTargetSceneId = command.target_scene_id && allSceneIds.has(command.target_scene_id) ? command.target_scene_id : "";
       return [{ ...command, target_scene_id: edgeSceneId || existingTargetSceneId || nextSceneId || "" }];
@@ -266,10 +319,10 @@ function patchTargets(scene: RuntimeScene, node: EditorNode, nodes: EditorNode[]
     if (command.type === "conditional_jump") {
       const trueHandle = node.data.nodeKind === "loop" ? "loop" : "true";
       const falseHandle = node.data.nodeKind === "loop" ? "exit" : "false";
-      const trueEdge = edges.find((item) => item.source === node.id && item.sourceHandle === trueHandle);
-      const falseEdge = edges.find((item) => item.source === node.id && item.sourceHandle === falseHandle);
-      const trueTarget = trueEdge ? nodes.find((item) => item.id === trueEdge.target) : undefined;
-      const falseTarget = falseEdge ? nodes.find((item) => item.id === falseEdge.target) : undefined;
+      const trueEdge = edgeForHandle(graph, node.id, trueHandle);
+      const falseEdge = edgeForHandle(graph, node.id, falseHandle);
+      const trueTarget = trueEdge ? graph.firstById.get(trueEdge.target) : undefined;
+      const falseTarget = falseEdge ? graph.firstById.get(falseEdge.target) : undefined;
       const trueEdgeSceneId = trueTarget ? sceneIdForNode(trueTarget) ?? "" : "";
       const falseEdgeSceneId = falseTarget ? sceneIdForNode(falseTarget) ?? "" : "";
       const existingTargetSceneId = command.target_scene_id && allSceneIds.has(command.target_scene_id) ? command.target_scene_id : "";
@@ -280,18 +333,19 @@ function patchTargets(scene: RuntimeScene, node: EditorNode, nodes: EditorNode[]
         else_target_scene_id: falseEdgeSceneId || existingElseSceneId || null,
       }];
     }
+    if (command.type === "dialog" || command.type === "narration") return [publishedLine(command)];
     if (command.type !== "choice") return [command];
     const choices = command.choices
       .map((choice, index) => {
-        const edge = edges.find((item) => item.source === node.id && item.sourceHandle === choice.choice_id);
-        const target = edge ? nodes.find((item) => item.id === edge.target) : undefined;
+        const edge = graph.edgesBySource.get(node.id)?.find(item => item.sourceHandle === choice.choice_id);
+        const target = edge ? graph.firstById.get(edge.target) : undefined;
         const edgeTargetSceneId = target ? sceneIdForNode(target) ?? "" : "";
         const existingTargetSceneId = choice.target_scene_id && allSceneIds.has(choice.target_scene_id) ? choice.target_scene_id : "";
-        return {
+        return publishedLine({
           ...choice,
           text: choiceRuntimeText(choice, index),
           target_scene_id: edgeTargetSceneId || existingTargetSceneId || nextSceneId || "",
-        };
+        });
       })
       .filter((choice) => choice.target_scene_id && allSceneIds.has(choice.target_scene_id));
     return choices.length > 0 ? [{ ...command, choices }] : [];
@@ -299,17 +353,18 @@ function patchTargets(scene: RuntimeScene, node: EditorNode, nodes: EditorNode[]
   return { ...scene, commands, next_scene_id: nextSceneId };
 }
 
-export function exportScript(nodes: EditorNode[], edges: EditorEdge[]): RuntimeScript {
+function* buildScript(nodes: EditorNode[], edges: EditorEdge[]): Generator<void, RuntimeScript> {
+  const graph = indexExportGraph(nodes, edges);
   const start = nodes.find((node) => node.data.nodeKind === "start");
-  const reachable = start ? reachableNodeIdsForExport(start.id, nodes, edges) : new Set<string>();
+  const reachable = start ? reachableNodeIdsForExport(start.id, graph) : new Set<string>();
   const entrySceneId = resolveEntrySceneId(nodes, edges);
-  const scenes = nodes
-    .filter((node) => reachable.has(node.id) && node.data.nodeKind !== "start")
-    .map((node) => {
-      const scene = nodeToRuntimeScene(node);
-      return scene ? patchTargets(scene, node, nodes, edges) : null;
-    })
-    .filter((scene): scene is RuntimeScene => Boolean(scene));
+  const scenes: RuntimeScene[] = [];
+  for (const node of nodes) {
+    if (!reachable.has(node.id) || node.data.nodeKind === "start") continue;
+    const scene = nodeToRuntimeScene(node);
+    if (scene) scenes.push(patchTargets(scene, node, graph));
+    yield;
+  }
 
   const openingAudio = normalizeOpeningAudioTracks(start?.data.openingAudio);
   const script: RuntimeScript = {
@@ -326,16 +381,51 @@ export function exportScript(nodes: EditorNode[], edges: EditorEdge[]): RuntimeS
   };
 }
 
-export function resolveEntrySceneId(nodes: EditorNode[], edges: EditorEdge[]): string {
+export function exportScript(nodes: EditorNode[], edges: EditorEdge[]): RuntimeScript {
+  const steps = buildScript(nodes, edges);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+// Same scene order, reachability, cloning and target patching as synchronous export.
+export async function exportPreviewScript(nodes: EditorNode[], edges: EditorEdge[], pause: () => Promise<void>) {
+  const steps = buildScript(nodes, edges);
+  let deadline = performance.now() + 12;
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    if (performance.now() >= deadline) {
+      await pause();
+      deadline = performance.now() + 12;
+    }
+  }
+}
+
+function resolveEntryNode(nodes: EditorNode[], edges: EditorEdge[]): EditorNode | undefined {
   const start = nodes.find((node) => node.data.nodeKind === "start");
-  if (!start) return "";
+  if (!start) return;
   const startEdges = edges.filter((edge) => (
     edge.source === start.id
     && (!edge.sourceHandle || edge.sourceHandle === "default")
   ));
-  if (startEdges.length !== 1) return "";
-  const entryNode = nodes.find((node) => node.id === startEdges[0].target);
+  if (startEdges.length !== 1) return;
+  return nodes.find((node) => node.id === startEdges[0].target);
+}
+
+export function resolveEntrySceneId(nodes: EditorNode[], edges: EditorEdge[]): string {
+  const entryNode = resolveEntryNode(nodes, edges);
   return entryNode ? sceneIdForNode(entryNode) ?? "" : "";
+}
+
+// The launch panel only needs the entry, even for a book with thousands of commands.
+export function entrySceneLabel(nodes: EditorNode[], edges: EditorEdge[]): string {
+  const node = resolveEntryNode(nodes, edges);
+  if (!node) return "未设置";
+  const data = node.data;
+  const title = data.nodeKind === "scene" ? data.scene?.title
+    : data.nodeKind === "end" ? data.ending?.ending_title ?? data.label : data.label;
+  return title || sceneIdForNode(node) || "未设置";
 }
 
 export function applyProjectRuntimeSettingsToScript<T extends RuntimeScript>(script: T, settings: ProjectSettings): T {

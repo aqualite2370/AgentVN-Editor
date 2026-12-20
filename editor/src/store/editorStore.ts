@@ -27,20 +27,29 @@ const EDITOR_GRAPH_HISTORY_LIMIT = 50;
 
 type EditorGraphHistoryBatch = "node-drag" | "graph-delete";
 
-interface EditorGraphHistorySnapshot {
+interface HistoryContext {
   sceneGeneration?: string;
   sceneMemory?: SceneMemoryOperation;
-  nodes: EditorNode[];
-  edges: EditorEdge[];
   viewport: Viewport;
   memoryMode: MemoryMode;
   selectedNodeId?: string;
   selectedEdgeId?: string;
 }
 
+interface EditorGraphHistorySnapshot extends HistoryContext {
+  nodes: EditorNode[];
+  edges: EditorEdge[];
+}
+
+type NodeLocation = Pick<EditorNode, "position" | "dragging">;
+interface PositionHistory extends HistoryContext {
+  positions: Map<string, NodeLocation>;
+}
+type HistoryEntry = EditorGraphHistorySnapshot | PositionHistory;
+
 interface EditorGraphHistory {
-  past: EditorGraphHistorySnapshot[];
-  future: EditorGraphHistorySnapshot[];
+  past: HistoryEntry[];
+  future: HistoryEntry[];
   activeBatch?: EditorGraphHistoryBatch;
 }
 
@@ -91,8 +100,9 @@ interface EditorStoreActions {
   onNodesChange: (changes: NodeChange[]) => void;
   onEdgesChange: (changes: EdgeChange[]) => void;
   addNode: (node: EditorNode) => void;
+  extendScene: (nodeId: string, names: [string] | [string, string]) => boolean;
   createNode: (nodeKind: EditorNodeData["nodeKind"], position?: { x: number; y: number }) => void;
-  updateNodeData: (nodeId: string, patch: Partial<EditorNodeData>) => void;
+  updateNodeData: (nodeId: string, patch: Partial<EditorNodeData>, continuation?: EditorGraphHistory) => void;
   deleteNode: (nodeId: string) => void;
   duplicateNode: (nodeId: string) => void;
   selectNode: (nodeId?: string) => void;
@@ -149,7 +159,7 @@ const initialNodes: EditorNode[] = [
     commands: [
       { type: "background", background_id: "station_rain", background_fit: "stretch", transition: "fade" },
       { type: "narration", text: "\u96E8\u6C34\u6CBF\u7740\u7AD9\u724C\u8FB9\u7F18\u6EF4\u843D\u3002" },
-      { type: "dialog", character_id: "alice", text: "\u4F60\u7EC8\u4E8E\u6765\u4E86\u3002", emotion: "calm", side: "left" },
+      { type: "dialog", character_id: "alice", text: "\u4F60\u7EC8\u4E8E\u6765\u4E86\u3002", emotion: "calm" },
     ],
     tags: ["opening"],
     chapter: 1,
@@ -282,10 +292,37 @@ function captureGraphSnapshot(state: Pick<EditorStoreState, "nodes" | "edges" | 
   };
 }
 
-function restoreGraphSnapshot(snapshot: EditorGraphHistorySnapshot, state: EditorStoreState): Partial<EditorStoreState> {
+function capturePositions(state: EditorStoreState, ids: ReadonlySet<string>): PositionHistory {
+  const positions = new Map<string, NodeLocation>();
+  for (const node of state.nodes) {
+    if (ids.has(node.id)) {
+      const location: NodeLocation = { position: { ...node.position } };
+      if ("dragging" in node) location.dragging = node.dragging;
+      positions.set(node.id, location);
+    }
+  }
+  return { positions, viewport: { ...state.viewport }, memoryMode: state.memoryMode,
+    selectedNodeId: state.selectedNodeId, selectedEdgeId: state.selectedEdgeId };
+}
+
+function captureInverse(entry: HistoryEntry, state: EditorStoreState, memoryRevision?: number): HistoryEntry {
+  if ("positions" in entry) return capturePositions(state, new Set(entry.positions.keys()));
+  return { ...captureGraphSnapshot(state), sceneGeneration: entry.sceneGeneration,
+    sceneMemory: entry.sceneMemory && { ...entry.sceneMemory, revision: memoryRevision! } };
+}
+
+function restoreGraphSnapshot(snapshot: HistoryEntry, state: EditorStoreState): Partial<EditorStoreState> {
+  const nodes = "positions" in snapshot ? state.nodes.map(node => {
+    const saved = snapshot.positions.get(node.id);
+    if (!saved) return node;
+    const restored = { ...node, position: { ...saved.position } };
+    if ("dragging" in saved) restored.dragging = saved.dragging;
+    else delete restored.dragging;
+    return restored;
+  }) : structuredClone(snapshot.nodes);
   return {
-    nodes: structuredClone(snapshot.nodes),
-    edges: structuredClone(snapshot.edges),
+    nodes,
+    edges: "positions" in snapshot ? state.edges : structuredClone(snapshot.edges),
     viewport: { ...snapshot.viewport },
     memoryMode: snapshot.memoryMode,
     selectedNodeId: snapshot.selectedNodeId,
@@ -296,14 +333,11 @@ function restoreGraphSnapshot(snapshot: EditorGraphHistorySnapshot, state: Edito
   };
 }
 
-function pushGraphHistory(state: EditorStoreState, batch?: EditorGraphHistoryBatch): EditorGraphHistory {
-  if (state.graphHistory.activeBatch) {
-    return batch && state.graphHistory.activeBatch === batch
-      ? state.graphHistory
-      : state.graphHistory;
-  }
+function pushGraphHistory(state: EditorStoreState, batch?: EditorGraphHistoryBatch, moved?: ReadonlySet<string>): EditorGraphHistory {
+  if (state.graphHistory.activeBatch) return state.graphHistory;
+  const entry = moved ? capturePositions(state, moved) : captureGraphSnapshot(state);
   return {
-    past: [...state.graphHistory.past, captureGraphSnapshot(state)].slice(-EDITOR_GRAPH_HISTORY_LIMIT),
+    past: [...state.graphHistory.past, entry].slice(-EDITOR_GRAPH_HISTORY_LIMIT),
     future: [],
     activeBatch: batch,
   };
@@ -821,6 +855,10 @@ const createEditorState = (draft: boolean): StateCreator<EditorStore> =>
         if (graphChanges.every((change) => change.type === "dimensions")) {
           return { nodes };
         }
+        if (graphChanges.every(change => change.type === "position")) {
+          const moved = new Set(graphChanges.map(change => change.id));
+          return { nodes, dirty: true, graphHistory: pushGraphHistory(state, undefined, moved) };
+        }
         return withGraphHistory(state, { ...removed, nodes, dirty: true });
       }),
       onEdgesChange: (changes) =>
@@ -851,6 +889,55 @@ const createEditorState = (draft: boolean): StateCreator<EditorStore> =>
           }
           return withGraphHistory(state, { nodes: [...state.nodes, safeNode], dirty: true });
         }),
+      extendScene: (nodeId, names) => {
+        const state = get();
+        const source = state.nodes.find(n => n.id === nodeId);
+        const scene = source?.data.scene;
+        if (!source || !scene || state.selectedNodeId !== nodeId || state.activeGeneration
+          || scene.is_ending || names.some(name => !name.trim())
+          || state.edges.some(edge => edge.source === nodeId)
+          || scene.commands.some(c => c.type === "choice" || c.type === "jump" || c.type === "conditional_jump")) return false;
+
+        // Reserve a free row below the parent without moving any existing nodes.
+        const parent = existingNodeRect(source);
+        const occupied = state.nodes.map(existingNodeRect);
+        const children = names.map((name, i) => {
+          const node = createSceneNode({
+            x: parent.x + 412 * (i - (names.length - 1) / 2),
+            y: parent.y + Math.max(parent.height, 260) + 170,
+          }, state.memoryMode);
+          node.data.label = name.trim();
+          node.data.description = "";
+          node.data.scene = { ...node.data.scene!, title: node.data.label, chapter: scene.chapter };
+          return node;
+        });
+        for (const rect of occupied.sort((a, b) => a.y - b.y)) {
+          if (children.some(node => rectsOverlap({ ...node.position, width: 300, height: 300 }, rect))) {
+            children.forEach(node => { node.position.y = rect.y + rect.height + 120; });
+          }
+        }
+        const choices = children.map(node => ({
+          choice_id: `choice_${nanoid(8)}`, text: node.data.label,
+          target_scene_id: node.data.scene!.scene_id, conditions: [],
+        }));
+        const nodes = names.length === 1 ? state.nodes : state.nodes.map(node => {
+          if (node !== source) return node;
+          const editorMeta = node.data.editorMeta.source === "ai_generated"
+            ? { ...node.data.editorMeta, source: "ai_edited" as const } : node.data.editorMeta;
+          return { ...node, data: { ...node.data, editorMeta,
+            scene: { ...scene, commands: [...scene.commands, { type: "choice" as const, choices }] } } };
+        });
+        set(withGraphHistory(state, {
+          nodes: [...nodes, ...children],
+          edges: [...state.edges, ...children.map((node, i) => ({
+            id: `edge_${nanoid(8)}`, source: nodeId, target: node.id,
+            sourceHandle: names.length === 1 ? "default" : choices[i].choice_id,
+            targetHandle: "default",
+          }))],
+          dirty: true,
+        }));
+        return true;
+      },
       createNode: (nodeKind, position) => {
         const node = createNodeByKind(nodeKind, position ?? get().getSpawnPosition(nodeKind), get().memoryMode);
         get().addNode(node);
@@ -860,10 +947,10 @@ const createEditorState = (draft: boolean): StateCreator<EditorStore> =>
           get().registerNewNodeEffect(node.id, "manual");
         }
       },
-      updateNodeData: (nodeId, patch) =>
+      updateNodeData: (nodeId, patch, continuation) =>
         set((state) => {
           const choiceIds = patch.choice?.choices.map((choice) => choice.choice_id);
-          return withGraphHistory(state, {
+          const change = {
           nodes: state.nodes.map((node) => {
             if (node.id !== nodeId) return node;
             const data = { ...node.data, ...patch };
@@ -880,7 +967,10 @@ const createEditorState = (draft: boolean): StateCreator<EditorStore> =>
             ? state.edges.filter((edge) => edge.source !== nodeId || (Boolean(edge.sourceHandle) && choiceIds.includes(edge.sourceHandle!)))
             : state.edges,
           dirty: true,
-        });
+          };
+          // A different action, undo or project load replaces the history object.
+          return continuation === state.graphHistory && !continuation.activeBatch && !continuation.future.length
+            ? change : withGraphHistory(state, change);
         }),
       deleteNode: (nodeId) =>
         set((state) => {
@@ -1366,8 +1456,7 @@ const createEditorState = (draft: boolean): StateCreator<EditorStore> =>
         const state = get();
         const previous = state.graphHistory.past[state.graphHistory.past.length - 1];
         if (!previous || (previous.sceneMemory && memoryRevision !== previous.sceneMemory.revision + 1)) return false;
-        const present = { ...captureGraphSnapshot(state), sceneGeneration: previous.sceneGeneration,
-          sceneMemory: previous.sceneMemory && { ...previous.sceneMemory, revision: memoryRevision! } };
+        const present = captureInverse(previous, state, memoryRevision);
         set((current) => ({
           ...restoreGraphSnapshot(previous, current),
           lastError: {
@@ -1387,8 +1476,7 @@ const createEditorState = (draft: boolean): StateCreator<EditorStore> =>
         const state = get();
         const next = state.graphHistory.future[0];
         if (!next || (next.sceneMemory && memoryRevision !== next.sceneMemory.revision + 1)) return false;
-        const present = { ...captureGraphSnapshot(state), sceneGeneration: next.sceneGeneration,
-          sceneMemory: next.sceneMemory && { ...next.sceneMemory, revision: memoryRevision! } };
+        const present = captureInverse(next, state, memoryRevision);
         set((current) => ({
           ...restoreGraphSnapshot(next, current),
           graphHistory: {
@@ -1525,6 +1613,14 @@ const createEditorState = (draft: boolean): StateCreator<EditorStore> =>
     });
 
 export const useEditorStore = create<EditorStore>()(createEditorState(false));
+
+/** Commit a reviewed translation as one undo step, without reimporting nodes or sanitizing edges. */
+export function commitTranslationNodes(generation: number, previous: EditorNode[], nodes: EditorNode[]) {
+  const state = useEditorStore.getState();
+  if (state.projectLoadGeneration !== generation || state.nodes !== previous || state.graphHistory.activeBatch) return false;
+  useEditorStore.setState(withGraphHistory(state, { nodes, dirty: true }));
+  return true;
+}
 
 function sameAuthoredNode(a: EditorNode, b: EditorNode) {
   return a.data === b.data && a.type === b.type && a.position.x === b.position.x && a.position.y === b.position.y;

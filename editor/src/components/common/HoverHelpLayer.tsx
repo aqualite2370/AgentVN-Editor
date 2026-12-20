@@ -72,12 +72,30 @@ function getInheritedHelpEntry(element: HTMLElement): HoverHelpEntry | undefined
   );
 }
 
+// Keep the full entries searchable in the help index. These actions already
+// have a visible label or a short icon name; a second floating card adds noise.
+const selfDescribingActions = new Set([
+  "command.more", "command.expand", "command.list.insert", "command.camera.replay",
+  "command.sprite.scaleNotice.close", "workbench.commandType", "workbench.addCommand",
+  "workbench.confirmInsert", "workbench.close", "workbench.minimize",
+  "home.openDraft", "home.recentProject", "home.createProject", "home.checkUpdate",
+  "home.qqDialogClose", "home.deleteDialogClose", "home.deleteDialogCancel",
+  "toolbar.edit", "toolbar.theme", "inspector.deleteNode", "inspector.duplicateNode",
+  "preview.back", "preview.openPanel", "preview.closePanel", "preview.close",
+  "asset.sidebar.close", "asset.folder.toggle", "asset.folder.cancel", "asset.cancel",
+  "asset.editType.cancel", "asset.saveGeneratedCancel", "assetPicker.close",
+  "colorPicker.close", "colorPicker.cancel", "novel.task.closePanel", "novel.task.collapse",
+  "toolbar.novelImport.closeWorkbench", "animation.templatePicker.close", "timeline.restoreCancel",
+]);
+
 function getHelpContent(element: HTMLElement): { title: string; body: string } | undefined {
+  if (!element.dataset.help && selfDescribingActions.has(element.dataset.helpKey ?? "")) return;
   const entry = getInheritedHelpEntry(element);
   const body = (element.dataset.help || (entry && formatHoverHelp(entry)) || element.dataset.tooltip)?.trim();
   if (!body) return undefined;
   const title = element.dataset.helpTitle || entry?.title || element.getAttribute("aria-label")
     || element.getAttribute("title") || normalizeText(element.textContent ?? "") || "控件";
+  if (normalizeText(body) === normalizeText(element.textContent ?? "")) return;
   return { title: humanizeTitle(title), body };
 }
 

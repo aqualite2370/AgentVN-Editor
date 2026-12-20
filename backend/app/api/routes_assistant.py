@@ -215,7 +215,7 @@ ASSISTANT_COMPONENT_MARKUP_PROTOCOL = {
     "tags": ["div", "span", "p", "label", "button", "img"],
     "root": "Exactly one div with class=root. Each element has at most one supported class.",
     "classes": ["root", "title", "body", "button", "label", "group", "icon"],
-    "attributes": ["class", "type", "data-bind", "data-action", "data-asset", "aria-label"],
+    "attributes": ["class", "data-quick-panel", "type", "data-bind", "data-action", "data-asset", "aria-label"],
     "actions": ["start_game", "open_save_load", "open_preferences", "open_history", "open_gallery",
                 "open_about", "open_help", "close_menu", "rollback", "toggle_auto", "toggle_skip",
                 "quick_save", "quick_load"],
@@ -268,6 +268,7 @@ ASSISTANT_CREATION_SYSTEM_PROMPT = """你是 AgentVN 编辑器内的 Novellia Ag
 你只能根据当前用户需求、当前创造会话消息、明确提供的隔离草稿和本次明确授权的控件，提交最多 16 项提案。
 最终必须调用 submit_assistant_component_draft 工具；普通文本中的 JSON 不作为结果。
 新增组件放在 components 数组，每项有 name、description、html、css 和 screen_id。screen_id 只能是 title、player、game_menu、save_load、preferences、history、gallery、about、help；不确定时选 title。需求只需要单个组件时只提交一项；组合界面按页面或独立职责拆分，不能为凑数量制造冗余组件。
+用户要求从播放页快捷栏或底部菜单打开背包、图鉴等面板时，每个面板只生成一个 screen_id="player" 的组件。示例：<div class="root" data-quick-panel="背包"><span class="title">随身物品</span><p class="body">暂无物品</p></div>。data-quick-panel 只允许在该根 div 上设置，入口名以文字或数字开头，建议 2-4 字，最多 8 字。运行时自动创建底栏按钮、遮罩、返回和 Escape 关闭行为，面板内唯一可选动作是 close_menu（关闭该面板），不另画入口，不借用历史、画廊等无关动作。面板内容使用清楚的标题、分组和空状态；无数据来源时不杜撰玩家的物品、数量或拾取逻辑，description 说明仅展示界面。先校验、再预览同一份提案，依据实际返回修正后提交。
 修改已有布局控件放在 edits 数组，每项只能包含本请求 authorized_targets 中原样匹配的 target_id、screen_id，以及可选 label 和 rect。rect 只允许 x、y、width、height，所有值为画布百分比；只能在 0–100 画布内调整位置与尺寸。一次请求只涉及一个页面，同一 target 只能出现一次。不得输出 style、component_type、动作、结构、组件编号或未授权控件。
 components 与 edits 至少有一个非空；用户明确请求修改现有控件时，优先提交 edits，不要用新增组件冒充修改。
 组件使用受限 HTML/CSS 子集：仅 div、span、p、label、button、img；根节点唯一且为 div.root；

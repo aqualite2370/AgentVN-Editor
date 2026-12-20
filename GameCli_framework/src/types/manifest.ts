@@ -54,8 +54,10 @@ export interface GameManifest {
   tags: string[];
   language: string;
   shell?: {
+    allow_gallery_unlock?: boolean;
     background?: string;
     background_video?: string;
+    background_playback?: import("../../../shared/cartridge/mediaPlayback").MediaPlayback;
     background_fit?: BackgroundFit;
     title_background_dimming?: number;
     icon?: string;

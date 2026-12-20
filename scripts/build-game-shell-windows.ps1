@@ -96,21 +96,10 @@ try {
     if ([string]::IsNullOrWhiteSpace($LibraryVersion)) {
         throw "Cannot determine the GameCLI library package version."
     }
-    $LibraryConfig = @{
-        productName = "AgentVN Player"
-        version = $LibraryVersion
-        identifier = "com.agentvn.player"
-        build = @{ beforeBuildCommand = "" }
-        app = @{ windows = @(@{
-            title = "AgentVN Player"
-            width = 1280; height = 720; minWidth = 960; minHeight = 540
-            fullscreen = $true; maximized = $false; resizable = $false
-            maximizable = $false; minimizable = $false; decorations = $false
-        }) }
-        # Tauri uses JSON Merge Patch: [] replaces the inherited map, whereas
-        # an empty object would leave every user resource mapping in place.
-        bundle = @{ resources = @() }
-    }
+    # Share the reviewed defaults with the standalone workspace. An empty
+    # resources array replaces a project's resource map in Tauri merge patch.
+    $LibraryConfig = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'player-library.template.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $LibraryConfig.version = $LibraryVersion
     [System.IO.File]::WriteAllText($LibraryConfigPath,
         ($LibraryConfig | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding($false)))
     # The Rust side is locked to the Tauri versions in package-lock.json.

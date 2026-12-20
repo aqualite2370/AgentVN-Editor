@@ -5,6 +5,7 @@ import type { AboutPanelCopy, BackgroundFit, DialogPresentationMode, DialogVisua
 import type { UISkinLayout } from "../../../shared/cartridge/uiSkin";
 import type { RuntimeUILayoutProfiles } from "../../../shared/cartridge/uiLayoutProfiles";
 import type { SpriteAnimationDefaults } from "../utils/spriteAnimationDefaults";
+import type { ProjectAnimation } from "../animation/projectAnimations";
 
 export interface AssetLibraryFolder {
   folder_id: string;
@@ -25,9 +26,11 @@ export interface AssetLibrarySettings {
 }
 
 export interface PackageAppearanceSettings {
+  allowGalleryUnlock?: boolean;
   coverAssetId?: string;
   titleBackgroundAssetId?: string;
   titleBackgroundVideoAssetId?: string;
+  titlePlayback?: import("../../../shared/cartridge/mediaPlayback").MediaPlayback;
   titleBackgroundFit?: BackgroundFit;
   titleBackgroundDimming?: number;
   iconAssetId?: string;
@@ -101,6 +104,7 @@ export interface CharacterSpriteLayoutSettings {
   position?: string | null;
   offset_x: number;
   offset_y: number;
+  align_visible_height?: boolean;
   scale: number;
 }
 
@@ -113,9 +117,12 @@ export interface RollbackProjectSettings {
 }
 
 export interface ProjectSettings {
+  translationRules?: import('../utils/translationRules').TranslationRules;
+  releaseStoryLanguages?: import('../../../shared/cartridge/storyTranslations').StoryLanguage[];
   defaultMemoryMode: MemoryMode;
   defaultSpriteScale: number;
   spriteAnimationDefaults?: SpriteAnimationDefaults;
+  projectAnimations?: ProjectAnimation[];
   defaultDialogPresentation?: DialogPresentationMode;
   characterDialogPresentations?: Record<string, DialogPresentationMode>;
   speakerFocus: SpeakerFocusConfig;

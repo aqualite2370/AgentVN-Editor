@@ -1,3 +1,4 @@
+import { useGameText } from './gameText';
 import type { RuntimeScreen } from "../../store/runtimeStore";
 import type { CSSProperties } from "react";
 import { useRuntimeStore } from "../../store/runtimeStore";
@@ -22,6 +23,7 @@ const actions: Array<{ screen: RenpyMenuScreen; label: string; testId: string }>
  */
 export function RenpyMenuNavigation({ activeScreen, presentedScreen = activeScreen }:
   { activeScreen: RenpyMenuScreen; presentedScreen?: RenpyMenuScreen }) {
+  const menuText = useGameText();
   const skin = useRuntimeUILayout();
   const buttonStateStyle = useRenpyButtonStateStyle(undefined, undefined, "var(--renpy-menu-scale)");
   const currentGame = useRuntimeStore((state) => state.currentGame);
@@ -58,7 +60,7 @@ export function RenpyMenuNavigation({ activeScreen, presentedScreen = activeScre
   };
 
   return (
-    <nav className="renpy-menu-navigation" aria-label="进阶页面导航" data-testid="renpy-menu-navigation">
+    <nav className="renpy-menu-navigation" aria-label={menuText("进阶页面导航")} data-testid="renpy-menu-navigation">
       <PresentedControl layout={skin} component={navigationLayout.component}
         assetUrls={currentGame?.assetUrls} applyBaseStyle={false}>
         <div className="renpy-menu-navigation-list" style={navigationStyle}>
@@ -105,6 +107,7 @@ function RenpyNavigationButton({
   "aria-current"?: "page";
 }) {
   const role = useRenpyButtonRoleStyle("page_navigation", page, "var(--renpy-menu-scale)");
+  const ui = useGameText();
   return <button type="button"
     className={`renpy-menu-navigation-action${role.enabled ? " renpy-role-custom-control" : ""}`}
     data-testid={action.testId}
@@ -116,5 +119,5 @@ function RenpyNavigationButton({
     data-renpy-role-state={disabled ? "disabled" : stateProps["aria-current"] ? "selected" : "normal"}
     aria-current={stateProps["aria-current"]} disabled={disabled}
     style={role.enabled ? { ...buttonStateStyle, ...role.style } : buttonStateStyle}
-    onClick={onClick}>{action.label}</button>;
+    onClick={onClick}>{ui(action.label)}</button>;
 }

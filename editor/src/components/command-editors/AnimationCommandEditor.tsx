@@ -9,6 +9,9 @@ import { AssetPicker } from "../common/AssetPicker";
 import { RichSelect } from "../common/RichSelect";
 import { inspectEditorAnimationAsset } from "../../animation/animationAsset";
 import type { AssetRef } from "../../types/assets";
+import { animationAssetId } from "../../../../shared/animation/nativeAnimationAsset";
+import { useProjectStore } from "../../store/projectStore";
+import { builtInAnimationPresets } from "../../animation/presets";
 
 export function AnimationCommandEditor({
   command,
@@ -18,10 +21,16 @@ export function AnimationCommandEditor({
   onChange: (command: AnimationCommand) => void;
 }) {
   const nodes = useEditorStore((state) => state.nodes);
+  const assets = useProjectStore(state => state.assetManifest);
+  const external = command.animation_asset_id ?? animationAssetId(command, assets);
+  const embedded = !external && Array.isArray(command.params?.keyframes) && command.params.keyframes.length > 0;
+  const preset = builtInAnimationPresets.find(item => item.preset_id === command.animation_id);
+  const [replace, setReplace] = useState(false);
   const [assetError, setAssetError] = useState<string>();
   const [assetPending, setAssetPending] = useState(false);
   const generation = useRef(0);
   useEffect(() => {
+    setReplace(false);
     setAssetPending(false);
     setAssetError(undefined);
     return () => { ++generation.current; };
@@ -54,14 +63,21 @@ export function AnimationCommandEditor({
 
   return (
     <div className="form-grid">
-      <AssetPicker
+      {embedded && <div className="embedded-motion">
+        <strong>{command.animation_display_name || preset?.name || "自定义演出"}</strong>
+        <small>已内嵌 · {Number(command.params.duration) || 0} ms</small>
+        <button type="button" aria-expanded={replace} onClick={() => setReplace(!replace)}>
+          {replace ? "取消替换" : "换用素材"}
+        </button>
+      </div>}
+      {(!embedded || replace) && <AssetPicker
         label="演出动画素材"
         field="animation_asset_id"
-        value={command.animation_asset_id ?? command.animation_id}
+        value={external ?? (embedded || preset ? "" : command.animation_id)}
         allowedTypes={["animation"]}
         helpKey="command.animation.animationId"
-        onChange={(assetId, asset) => void selectAsset(assetId, asset)}
-      />
+        onChange={(assetId, asset) => { if (assetId || !embedded) void selectAsset(assetId, asset); }}
+      />}
       {assetPending && <span role="status">正在检查动画素材…</span>}
       {assetError && <span role="alert">{assetError}</span>}
       {command.animation_asset_id && <small>当前使用素材文件；演出参数可覆盖素材值，留空对象则沿用素材。重新选素材会清除参数覆盖。</small>}
@@ -84,12 +100,12 @@ export function AnimationCommandEditor({
               onChange={(nextTargetId) => onChange({ ...command, target: spriteTargetForCharacter(nextTargetId) })}
             />
           </label>
-          <label>
-            自定义角色 ID
-            <input data-help-key="command.animation.spriteTargetCustom" value={spriteTargetId || ""} onChange={(event) => onChange({ ...command, target: spriteTargetForCharacter(event.target.value) })} />
-          </label>
         </div>
       )}
+      <details className="animation-event-details"><summary>高级参数</summary>
+      {isSpriteTarget && <label>自定义角色 ID
+        <input data-help-key="command.animation.spriteTargetCustom" value={spriteTargetId || ""} onChange={(event) => onChange({ ...command, target: spriteTargetForCharacter(event.target.value) })} />
+      </label>}
       <label>
         演出目标 <FieldHelp field="target" helpKey="command.animation.target" />
         <LocalizedValueSelect
@@ -115,6 +131,7 @@ export function AnimationCommandEditor({
           }}
         />
       </label>
+      </details>
       <label className="check-row">
         <input
           type="checkbox"

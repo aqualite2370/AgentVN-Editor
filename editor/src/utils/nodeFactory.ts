@@ -192,6 +192,11 @@ export function cloneNode(node: EditorNode): EditorNode {
   cloned.id = `${node.data.nodeKind}_${nanoid(8)}`;
   cloned.position = { x: (node.position?.x ?? 240) + 40, y: (node.position?.y ?? 180) + 40 };
   if (cloned.data.scene) {
+    for (const command of cloned.data.scene.commands) {
+      const lines = command.type === 'choice' ? command.choices :
+        command.type === 'dialog' || command.type === 'narration' ? [command] : [];
+      for (const line of lines) if (line.translations) line.translations.id = nanoid();
+    }
     cloned.data.scene.scene_id = `scene_${nanoid(8)}`;
     cloned.data.scene.title = `${cloned.data.scene.title} 副本`;
     cloned.data.label = cloned.data.scene.title;

@@ -18,6 +18,7 @@ import { restoreRuntimeLayoutPage } from "../../utils/runtimeLayoutRestore";
 import type { PersonalComponentRecord } from "../../renpy/personalComponentLibrary";
 import type { AssetRef } from "../../types/assets";
 import { resolveUILayoutImagePreview } from "../../utils/uiLayoutAssetReference";
+import { ComponentActions, LayoutNavigation } from "./LayoutNavigation";
 import { RichSelect } from "../common/RichSelect";
 import { inspectFontCoverage } from "../../renpy/fontCoverageClient";
 import type { FontCoverageResult } from "../../renpy/fontCoverage";
@@ -95,7 +96,7 @@ const regionLabels: Record<string, string> = {
 };
 
 export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCoverageText, page, backgroundUrl, backgroundFit, backgroundDimming,
-  previewMode, onPreviewMode, onChange, onAssets, onPage, onOtherPages, onAddStoryControl, storyControlLimitMessage, onConfirmation, assets, onApplyGuiImport }: {
+  previewMode, onPreviewMode, onChange, onRemoveComponent, onAssets, onPage, onOtherPages, onGameMenu, onAddStoryControl, storyControlLimitMessage, onConfirmation, assets, onApplyGuiImport }: {
   draft: UISkinLayout;
   previewDraft?: UISkinLayout;
   title: string;
@@ -106,10 +107,12 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
   backgroundDimming?: number;
   previewMode: "desktop" | "mobile";
   onPreviewMode: (mode: "desktop" | "mobile") => void;
+  onRemoveComponent?: (id: string) => void;
   onChange: (layout: UISkinLayout) => void;
   onAssets?: (assets: AssetRef[]) => void;
   onPage: (page: RenpyNavigationPage) => void;
   onOtherPages: () => void;
+  onGameMenu?: () => void;
   onAddStoryControl?: MouseEventHandler<HTMLButtonElement>;
   storyControlLimitMessage?: string;
   onConfirmation?: () => void;
@@ -395,17 +398,17 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
   return <div className="runtime-layout-grid renpy-title-editor"
     data-testid={page === "title" ? "renpy-title-editor" : "renpy-menu-editor"} data-editor-page={page}>
     <aside className="runtime-layout-sidebar renpy-editor-fields">
-      <h4>Ren’Py · 页面与共享样式</h4>
-      <nav className="renpy-editor-page-list" aria-label="布局页面">
-        {(Object.keys(pageLabels) as RenpyNavigationPage[]).filter(id => id !== "help").map((id) => <button key={id} type="button"
-          aria-current={page === id ? "page" : undefined}
-          onClick={() => { setResetPending(false); onPage(id); }}>{pageLabels[id]}</button>)}
-      </nav>
-      <button type="button" data-testid="renpy-player-layout-entry" onClick={onOtherPages}>剧情与快捷栏布局</button>
-      {onAddStoryControl && <button data-help-key="layout.storyControl.add" type="button" disabled={Boolean(storyControlLimitMessage)}
-        onClick={onAddStoryControl}>添加自定义控件</button>}
-      {onAddStoryControl && storyControlLimitMessage && <small role="status">{storyControlLimitMessage}</small>}
-      {onConfirmation && <button data-help-key="layout.confirmation.open" type="button" data-testid="renpy-confirmation-layout-entry" onClick={onConfirmation}>确认提示</button>}
+      <LayoutNavigation page={page} sharedMenu={!!onGameMenu} onConfirm={onConfirmation} onPage={next => {
+        setResetPending(false);
+        if (next === "player") onOtherPages();
+        else if (next === "game_menu") onGameMenu?.();
+        else onPage(next);
+      }}/>
+      {onAddStoryControl && <ComponentActions key={page}>
+        <button data-help-key="layout.storyControl.add" type="button" disabled={Boolean(storyControlLimitMessage)}
+          onClick={onAddStoryControl}>添加剧情控件</button>
+        {storyControlLimitMessage && <small role="status">{storyControlLimitMessage}</small>}
+      </ComponentActions>}
       <RenpyGuiImportWorkbench layout={draft} existingAssets={assets} onApply={onApplyGuiImport} />
       <details className="renpy-personal-component-library">
         <summary>个人组件库</summary>
@@ -418,6 +421,8 @@ export function RenpyTitleEditor({ draft, previewDraft = draft, title, fontCover
           ? <p>从个人组件库添加组件后，可在这里微调位置与尺寸。</p>
           : projectComponents.map((component) => <fieldset key={component.component_id}>
             <legend>{component.label}</legend>
+            {onRemoveComponent && !component.required && !component.locked && <button type="button" className="layout-remove-instance"
+              onClick={() => onRemoveComponent(component.component_id)}>移除组件</button>}
             {(["x", "y", "width", "height"] as const).map((field) => (
               <label key={field}>{field}
                 <NumberInput data-help-key="layout.renpy.controlRect" type="number" min={field === "x" || field === "y" ? 0 : 2} max={100}

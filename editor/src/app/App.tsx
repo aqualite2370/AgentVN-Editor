@@ -1,5 +1,7 @@
 import "./App.css";
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import stationRain from "../assets/station-rain.webp?inline";
+import { buildProjectAssetPath } from "../utils/projectAssets";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownToLine } from "lucide-react";
 import { BackendProjectImportUnavailableError, backendClient } from "../api/backendClient";
 import type { ProjectSummary, SharedEditorState, SharedProjectGraphState } from "../api/types";
@@ -16,10 +18,11 @@ import { useProjectStore } from "../store/projectStore";
 import { useThemeStore } from "../store/themeStore";
 import type { NovelPersistenceState } from "../novel-import/types";
 import type { EditorProjectFile } from "../types/nodes";
-import { embeddedProjectPayloadImportLimitBytes, stripEmbeddedAssetPayloadsFromProject } from "../utils/embeddedAssetPayloads";
+import { createBrowserDraftBuilder, embeddedProjectPayloadImportLimitBytes, stripEmbeddedAssetPayloadsFromProject } from "../utils/embeddedAssetPayloads";
 import { parseProjectFile } from "../utils/projectImport";
 import { writeProjectBackupIfChanged } from "../utils/projectTimeline";
 import { ProjectEntryLoadingOverlay } from "./ProjectEntryLoadingOverlay";
+import { ProjectLibrary, ProjectEntryBoundary, useProjectTransition } from "./ProjectTransition";
 import { hydrateEditorFromProject as hydrateEditorFromProjectShared } from "./projectHydration";
 import { installNativeInteractionGuards } from "../../../shared/ui/nativeInteractionGuards";
 import { EditorUpdateDialog } from "../updates/EditorUpdateDialog";
@@ -41,18 +44,11 @@ const legacyEditorStoreKey = "agentvn.editor";
 const legacyProjectStoreKey = "agentvn.project";
 const reducedMotionTransitionMs = 520;
 const projectEntryMinLoadingMs = 1050;
-const projectEntryPrerenderTimeoutMs = 1800;
 const projectEntryClosingMs = 1120;
 const DEFAULT_BACKEND_BASE_URL = import.meta.env.VITE_BACKEND_URL ?? "http://127.0.0.1:8278";
 const legacyProjectStorageMaxChars = 16 * 1024 * 1024;
 const browserProjectStorageMaxChars = 12 * 1024 * 1024;
-type TransitionIntent = "enter-cartridge" | "exit-cartridge" | "standard";
 type EntryOverlayState = "idle" | "loading" | "ready" | "closing";
-type TransitionHomeSnapshot = {
-  recentProjects: RecentProjectRecord[];
-  currentDraft?: EditorProjectFile;
-  homeStatus?: string;
-};
 
 function sanitizeLegacyEditorSettings(settings?: Record<string, unknown>): Record<string, unknown> {
   if (!settings) return {};
@@ -131,59 +127,12 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
-function nextAnimationFrame(): Promise<void> {
-  return new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
-}
-
 function EditorRouteFallback() {
   return (
     <div className="editor-route-loading" role="status" aria-live="polite">
       <strong>正在载入编辑器</strong>
     </div>
   );
-}
-
-async function waitForEditorPrerender(timeoutMs: number): Promise<void> {
-  const requiredSelectors = [
-    ".editor-shell",
-    ".editor-toolbar",
-    '.flow-surface[data-editor-prerender-ready="true"]',
-    ".node-palette",
-    ".inspector-panel",
-  ];
-  const startedAt = performance.now();
-  while (performance.now() - startedAt < timeoutMs) {
-    if (requiredSelectors.every((selector) => document.querySelector(selector))) {
-      await nextAnimationFrame();
-      await nextAnimationFrame();
-      break;
-    }
-    await nextAnimationFrame();
-  }
-
-  // Keep the loading surface visible until the initial editor commit yields
-  // real browser idle time. This avoids starting the visible container morph
-  // on top of ReactFlow/observer work; it does not add time to the morph.
-  if (typeof window.requestIdleCallback !== "function") {
-    await nextAnimationFrame();
-    await nextAnimationFrame();
-    return;
-  }
-
-  const idleStartedAt = performance.now();
-  let consecutiveIdlePeriods = 0;
-  while (consecutiveIdlePeriods < 2 && performance.now() - idleStartedAt < timeoutMs) {
-    const deadline = await new Promise<IdleDeadline>((resolve) => {
-      window.requestIdleCallback(resolve, { timeout: Math.min(1000, timeoutMs) });
-    });
-    consecutiveIdlePeriods = !deadline.didTimeout && deadline.timeRemaining() >= 8
-      ? consecutiveIdlePeriods + 1
-      : 0;
-  }
 }
 
 function buildDraftFromSharedState(state: Pick<SharedEditorState, "project_graph" | "project_metadata">): EditorProjectFile | undefined {
@@ -234,6 +183,7 @@ function summaryToRecentProjectRecord(summary: ProjectSummary): RecentProjectRec
     size_source: summary.size_source ?? "unknown",
     schema_version: summary.schema_version,
     has_detail: summary.has_detail,
+    cover_asset_path: summary.cover_asset_path,
   };
 }
 
@@ -249,6 +199,7 @@ function normalizeRecentProjects(projects: RecentProjectRecord[], currentDraft?:
     ...projectToRecentProjectRecord(currentDraft),
     size_bytes: existingRecord?.size_bytes,
     size_source: existingRecord?.size_source,
+    cover_asset_path: existingRecord?.cover_asset_path,
   };
   return [currentRecord, ...records.filter((item) => item.project_id !== currentDraft.project_id)];
 }
@@ -373,14 +324,16 @@ function migrateLegacyState(remote: SharedEditorState, migrateProjects: boolean)
 }
 
 export function App() {
-  const [screen, setScreen] = useState<"home" | "editor">("home");
-  const [previousScreen, setPreviousScreen] = useState<"home" | "editor">();
-  const [transitionIntent, setTransitionIntent] = useState<TransitionIntent>("standard");
+  const newSceneGeneration = useRef<number | undefined>(undefined);
   const [recentProjects, setRecentProjects] = useState<RecentProjectRecord[]>([]);
   const [currentDraft, setCurrentDraft] = useState<EditorProjectFile | undefined>();
+  const buildDraft = useRef<ReturnType<typeof createBrowserDraftBuilder> | undefined>(undefined);
   const [homeStatus, setHomeStatus] = useState<string>();
-  const [exitingHomeSnapshot, setExitingHomeSnapshot] = useState<TransitionHomeSnapshot>();
-  const [entryOverlayState, setEntryOverlayState] = useState<EntryOverlayState>("idle");
+  const transition = useProjectTransition((error) => {
+    reportFrontendError("editor.project", error, { operation: "prepare-editor" });
+    setHomeStatus(`无法进入编辑台。${error.message}`);
+  });
+  const { screen, phase } = transition;
   const [homeHydrationOverlayState, setHomeHydrationOverlayState] = useState<EntryOverlayState>("loading");
   const [startupCycleReady, setStartupCycleReady] = useState(false);
   const [updateCheckSettled, setUpdateCheckSettled] = useState(false);
@@ -402,13 +355,10 @@ export function App() {
   const [supportsNativeProjectPicker, setSupportsNativeProjectPicker] = useState(false);
   const [didHydrate, setDidHydrate] = useState(false);
   const homeActionInFlight = useRef(false);
-  const entryTransitionStartedRef = useRef(false);
   const homeHydrationStartedAtRef = useRef(typeof performance === "undefined" ? 0 : performance.now());
-  const committedHomeSnapshotRef = useRef<TransitionHomeSnapshot>({
-    recentProjects: [],
-  });
   const themeTone = useThemeStore((state) => state.themeTone);
   const project = useProjectStore();
+  const draftSettings = useMemo(() => ({ ...project.settings }), [project.settings]);
   const nodes = useEditorStore((state) => state.nodes);
   const edges = useEditorStore((state) => state.edges);
   const viewport = useEditorStore((state) => state.viewport);
@@ -515,37 +465,7 @@ export function App() {
     };
   }, [backendEndpointReady]);
 
-  const isSwitchingView = Boolean(previousScreen);
-  const isEntryOverlayVisible = entryOverlayState !== "idle";
   const isHomeHydrationOverlayVisible = homeHydrationOverlayState !== "idle";
-  const isEnterCartridgeTransition = isSwitchingView && transitionIntent === "enter-cartridge";
-  const isExitCartridgeTransition = isSwitchingView && transitionIntent === "exit-cartridge";
-  const isEditorEntryTransitionPending = isEnterCartridgeTransition && entryOverlayState !== "closing";
-
-  useLayoutEffect(() => {
-    if (screen !== "home" || previousScreen) return;
-    committedHomeSnapshotRef.current = { recentProjects, currentDraft, homeStatus };
-  }, [screen, previousScreen, recentProjects, currentDraft, homeStatus]);
-
-  useEffect(() => {
-    if (entryOverlayState !== "loading" || screen !== "editor" || previousScreen !== "home" || transitionIntent !== "enter-cartridge") return;
-    let cancelled = false;
-
-    async function prepareEditorEntry() {
-      await Promise.all([
-        waitForEditorPrerender(projectEntryPrerenderTimeoutMs),
-        delay(projectEntryMinLoadingMs),
-      ]);
-      if (cancelled) return;
-      setEntryOverlayState("ready");
-    }
-
-    void prepareEditorEntry();
-    return () => {
-      cancelled = true;
-    };
-  }, [entryOverlayState, previousScreen, screen, transitionIntent]);
-
   useEffect(() => {
     if (!didHydrate || homeHydrationOverlayState !== "loading") return;
     const elapsedMs = performance.now() - homeHydrationStartedAtRef.current;
@@ -597,49 +517,20 @@ export function App() {
   }, [updateOrigin]);
 
   useEffect(() => {
-    if (!previousScreen || transitionIntent === "enter-cartridge" || entryOverlayState !== "idle") return;
-    let cancelled = false;
-    let startFrame = 0;
-    const finishViewTransition = () => {
-      if (cancelled) return;
-      setPreviousScreen(undefined);
-      setTransitionIntent("standard");
-      setExitingHomeSnapshot(undefined);
-    };
-    startFrame = window.requestAnimationFrame(() => {
-      if (cancelled) return;
-      const transitionNames = new Set([
-        "app-view-enter",
-        "app-view-exit",
-        "project-library-return",
-        "cartridge-container-unload",
-      ]);
-      const transitionAnimations = [...document.querySelectorAll(".app-view.is-entering, .app-view.is-exiting")]
-        .flatMap(view => view.getAnimations())
-        .filter(animation => animation instanceof CSSAnimation && transitionNames.has(animation.animationName));
-      if (transitionAnimations.length === 0) {
-        finishViewTransition();
-        return;
-      }
-      void Promise.allSettled(transitionAnimations.map(animation => animation.finished)).then(finishViewTransition);
-    });
-    return () => {
-      cancelled = true;
-      window.cancelAnimationFrame(startFrame);
-    };
-  }, [entryOverlayState, previousScreen, transitionIntent]);
-
-  useEffect(() => {
-    if (!didHydrate || screen !== "editor") return;
+    if (!didHydrate || screen !== "editor") {
+      buildDraft.current = undefined;
+      return;
+    }
+    buildDraft.current ??= createBrowserDraftBuilder();
     const snapshot = exportProject({
       projectId: project.projectId,
       title: project.title,
       author: project.author,
       assetManifest: project.assetManifest,
-      editorSettings: { ...project.settings },
+      editorSettings: draftSettings,
       createdAt: project.createdAt,
     });
-    setCurrentDraft(projectForBrowserStorage(snapshot));
+    setCurrentDraft(buildDraft.current(snapshot, useEditorStore.getState().projectLoadGeneration));
   }, [
     didHydrate,
     nodes,
@@ -651,31 +542,10 @@ export function App() {
     project.title,
     project.author,
     project.assetManifest,
-    project.settings,
+    draftSettings,
     project.createdAt,
     exportProject,
   ]);
-
-  function navigateTo(next: "home" | "editor") {
-    if (next === screen || previousScreen) return;
-    if (next === "editor") entryTransitionStartedRef.current = false;
-    setExitingHomeSnapshot(screen === "home" ? committedHomeSnapshotRef.current : undefined);
-    const nextIntent: TransitionIntent = screen === "home" && next === "editor"
-      ? "enter-cartridge"
-      : screen === "editor" && next === "home"
-        ? "exit-cartridge"
-        : "standard";
-    if (nextIntent === "enter-cartridge") {
-      setTransitionIntent(nextIntent);
-      setPreviousScreen(screen);
-      setEntryOverlayState("loading");
-      setScreen(next);
-      return;
-    }
-    setTransitionIntent(nextIntent);
-    setPreviousScreen(screen);
-    setScreen(next);
-  }
 
   async function refreshProjectCatalog({
     currentProject,
@@ -755,7 +625,7 @@ export function App() {
   }
 
   function beginHomeAction(message: string): boolean {
-    if (!didHydrate || previousScreen || homeActionInFlight.current) return false;
+    if (!didHydrate || transition.active || homeActionInFlight.current) return false;
     homeActionInFlight.current = true;
     setHomeStatus(undefined);
     setHomeBusyMessage(message);
@@ -816,10 +686,23 @@ export function App() {
   async function createProject() {
     if (!beginHomeAction("正在新建项目…")) return;
     try {
+      await transition.begin();
       const archivedRecentProjects = currentDraft
         ? await rememberProject(currentDraft, "new_project")
         : recentProjects;
       project.createProject({ title: "未命名视觉小说", author: "" });
+      // Only a new project owns this asset. Never resolve missing assets in
+      // imported projects by guessing from a matching filename or id.
+      project.setAssetManifest([{
+        asset_id: "station_rain",
+        asset_type: "background",
+        metadata: {
+          display_name: "雨夜车站", filename: "station-rain.webp", source: "bundled",
+          project_path: buildProjectAssetPath("background", "station_rain", "station-rain.webp"),
+          width: 1600, height: 900, mime_type: "image/webp",
+          data_url: stationRain, size_bytes: atob(stationRain.split(",")[1]).length,
+        },
+      }]);
       resetGraph();
       hydrateNovelImportFromProject(undefined);
       const nextProject = useProjectStore.getState();
@@ -850,14 +733,16 @@ export function App() {
           settings: { ...nextProject.settings },
         },
       });
-    setCurrentDraft(projectForBrowserStorage(nextDraft));
-    writeCurrentDraftToLocalStorage(nextDraft);
+      setCurrentDraft(projectForBrowserStorage(nextDraft));
+      writeCurrentDraftToLocalStorage(nextDraft);
       const savedDraft = await backendClient.saveProject(nextDraft);
       setCurrentDraft(savedDraft);
       writeCurrentDraftToLocalStorage(savedDraft);
       await refreshProjectCatalog({ currentProject: savedDraft });
-      navigateTo("editor");
+      newSceneGeneration.current = nextEditor.projectLoadGeneration;
+      transition.open();
     } catch (error) {
+      transition.rollback();
       reportFrontendError("editor.project", error, { operation: "create-project" });
       setHomeStatus(error instanceof Error ? error.message : String(error));
     } finally {
@@ -877,6 +762,7 @@ export function App() {
     const title = record.title || "未命名视觉小说";
     if (!beginHomeAction(`正在打开「${title}」…`)) return;
     try {
+      await transition.begin();
       const projectFile = record.project ?? await backendClient.loadProject(record.project_id, true);
       if (projectFile.project_id !== record.project_id) throw new Error("返回的项目与所选项目不一致。");
       importProject(projectFile);
@@ -884,8 +770,9 @@ export function App() {
       hydrateNovelImportFromProject(projectFile);
       setCurrentDraft(projectFile);
       setRecentProjects(normalizeRecentProjects(recentProjects, projectForBrowserStorage(projectFile)));
-      navigateTo("editor");
+      transition.open();
     } catch (error) {
+      transition.rollback();
       reportFrontendError("editor.project", error, { operation: "open-project", projectId: record.project_id });
       const message = error instanceof Error ? error.message : String(error);
       setHomeStatus(`无法打开「${title}」。${message} 可重试或选择其他项目。`);
@@ -916,11 +803,12 @@ export function App() {
     project.loadProjectMetadata(importedProject);
     hydrateNovelImportFromProject(importedProject);
     setHomeStatus(undefined);
-    navigateTo("editor");
+    transition.open();
   }
 
   async function selectProjectImportFile() {
     if (!beginHomeAction("请选择要导入的 AgentVN 工程文件…")) return;
+    let opening = false;
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       const ticket = await invoke<string | null>("select_project_import_file");
@@ -928,6 +816,8 @@ export function App() {
         setHomeStatus(undefined);
         return;
       }
+      opening = true;
+      await transition.begin();
       setHomeBusyMessage("正在导入项目并保存素材…");
       let backendProject: EditorProjectFile;
       try {
@@ -942,6 +832,7 @@ export function App() {
       // hosting. Do not run an independent, possibly divergent gate after commit.
       await finishProjectImport(backendProject, true);
     } catch (error) {
+      if (opening) transition.rollback();
       reportFrontendError("editor.project", error, {
         operation: "import-project-ticket",
       });
@@ -954,6 +845,7 @@ export function App() {
   async function importProjectFile(file: File) {
     if (!beginHomeAction(`正在导入「${file.name}」…`)) return;
     try {
+      await transition.begin();
       let importedProject: EditorProjectFile;
       let alreadyPersisted = true;
       const browserRuntime = !("__TAURI_INTERNALS__" in window);
@@ -986,6 +878,7 @@ export function App() {
 
       await finishProjectImport(importedProject, alreadyPersisted, file.size);
     } catch (error) {
+      transition.rollback();
       reportFrontendError("editor.project", error, {
         operation: "import-project-file",
         fileName: file.name,
@@ -1010,53 +903,11 @@ export function App() {
       if (saveFailed) setHomeStatus("项目库保存失败，已保留本机草稿。");
       endHomeAction();
     });
-    navigateTo("home");
+    transition.back();
   }
 
   function completeHomeHydrationCycle() {
     setStartupCycleReady(true);
-  }
-
-  function completeProjectEntryCycle() {
-    if (entryOverlayState !== "ready" || entryTransitionStartedRef.current) return;
-    const editorView = document.querySelector<HTMLElement>(".app-view-editor.is-entry-pending");
-    const overlay = document.querySelector<HTMLElement>('.project-entry-loading-overlay[data-overlay-kind="project-entry"].is-ready');
-    if (!editorView || !overlay) return;
-
-    // Start the established CSS animations after the state-render that prepared
-    // the editor has settled. A React state update here would make that same
-    // commit compete with the first visible container-morph frames.
-    entryTransitionStartedRef.current = true;
-    editorView.classList.remove("is-entry-pending");
-    editorView.classList.add("is-entering");
-    overlay.classList.remove("is-ready");
-    overlay.classList.add("is-closing");
-
-    let cancelled = false;
-    window.requestAnimationFrame(() => {
-      if (cancelled) return;
-      const transitionAnimations = [
-        ...editorView.getAnimations(),
-        ...overlay.getAnimations(),
-      ].filter(animation => {
-        if (!(animation instanceof CSSAnimation)) return false;
-        return animation.animationName === "container-boot"
-          || animation.animationName === "project-entry-overlay-out";
-      });
-      const finishEntryTransition = () => {
-        if (cancelled) return;
-        setPreviousScreen(undefined);
-        setTransitionIntent("standard");
-        setExitingHomeSnapshot(undefined);
-        setEntryOverlayState("idle");
-      };
-      if (transitionAnimations.length === 0) {
-        finishEntryTransition();
-        return;
-      }
-      void Promise.allSettled(transitionAnimations.map(animation => animation.finished))
-        .then(finishEntryTransition);
-    });
   }
 
   async function refreshEditorUpdate(button: HTMLButtonElement) {
@@ -1077,73 +928,71 @@ export function App() {
     }
   }
 
-  function renderScreen(target: "home" | "editor", useExitingSnapshot = false) {
-    const homeSnapshot = useExitingSnapshot ? exitingHomeSnapshot : undefined;
-    return target === "home" ? (
-      <ProjectHome
-        recentProjects={homeSnapshot ? homeSnapshot.recentProjects : recentProjects}
-        currentDraft={homeSnapshot ? homeSnapshot.currentDraft : currentDraft}
-        onCreateProject={createProject}
-        onOpenDraft={openDraft}
-        onOpenProject={(record) => void openProject(record)}
-        onDeleteProject={(record) => void deleteProject(record)}
-        onImportProject={(file) => void importProjectFile(file)}
-        onSelectProjectFile={supportsNativeProjectPicker ? () => void selectProjectImportFile() : undefined}
-        statusMessage={homeSnapshot ? homeSnapshot.homeStatus : homeStatus}
-        busyMessage={homeBusyMessage ?? (screen === "home" && previousScreen ? "正在返回启动台…" : undefined)}
-        isHydrating={!didHydrate}
-        updateStatus={manualUpdateStatus === "checking" ? "正在检查更新…"
-          : manualUpdateStatus === "current" ? "当前已是最新版本"
-          : manualUpdateStatus === "failed" ? "暂时无法检查更新，请点击重试" : undefined}
-        updateAction={(
-          <button
-            type="button"
-            ref={useExitingSnapshot ? undefined : updateButton}
-            className="home-action home-update-button"
-            data-help-key="home.checkUpdate"
-            aria-haspopup="dialog"
-            aria-label={editorUpdate ? `检查更新，已发现新版本 v${editorUpdate.version}` : "检查更新"}
-            aria-disabled={Boolean(updateOrigin) || manualUpdateStatus === "checking"}
-            disabled={useExitingSnapshot || Boolean(updateOrigin)}
-            data-in-flight={Boolean(updateOrigin)}
-            data-has-update={Boolean(editorUpdate)}
-            onClick={(event) => void refreshEditorUpdate(event.currentTarget)}
-          ><ArrowDownToLine size={20} data-particle-icon="" aria-hidden="true" /></button>
-        )}
-      />
-    ) : (
-      <Suspense fallback={<EditorRouteFallback />}>
-        <VisualNovelEditor
-          onReturnHome={returnHome}
-          deferRuntimePreview={isEnterCartridgeTransition && !useExitingSnapshot}
-        />
-        {!useExitingSnapshot && !isSwitchingView && !isEntryOverlayVisible && <NovelProcessTaskWorkbench />}
-      </Suspense>
-    );
-  }
+  const returning = phase === "returning";
+  const mountEditor = returning || (screen === "editor" && phase !== "expanding");
+  const editorClass = returning ? "is-exiting" : phase === "loading" ? "is-entry-pending"
+    : phase === "revealing" ? "is-entering" : "is-active";
 
   return (
     <AppErrorBoundary>
       <div className="app-root">
         <div
-          className={`app-transition-stage${isSwitchingView ? " is-switching" : ""}${isHomeHydrationOverlayVisible ? " is-home-hydrating" : ""}${isEnterCartridgeTransition ? " is-enter-cartridge is-project-entry-loading" : ""}${isExitCartridgeTransition ? " is-exit-cartridge" : ""}`}
+          className={`app-transition-stage${transition.active ? " is-switching" : ""}${isHomeHydrationOverlayVisible ? " is-home-hydrating" : ""}`}
+          data-project-phase={transition.active ? phase : undefined}
+          onClickCapture={transition.capture}
         >
-          {previousScreen && (
-            <div className={`app-view app-view-${previousScreen} is-exiting`} inert>
-              {renderScreen(previousScreen, true)}
+          <ProjectLibrary hidden={screen === "editor" && !transition.active}
+            frozen={transition.entering || screen === "editor"} returning={returning || phase === "rollback"}>
+            <ProjectHome
+              recentProjects={recentProjects}
+              currentDraft={currentDraft}
+              onCreateProject={createProject}
+              onOpenDraft={openDraft}
+              onOpenProject={(record) => void openProject(record)}
+              onDeleteProject={(record) => void deleteProject(record)}
+              onImportProject={(file) => void importProjectFile(file)}
+              onSelectProjectFile={supportsNativeProjectPicker ? () => void selectProjectImportFile() : undefined}
+              statusMessage={homeStatus}
+              busyMessage={transition.active ? undefined : homeBusyMessage}
+              isHydrating={!didHydrate}
+              updateStatus={manualUpdateStatus === "checking" ? "正在检查更新…"
+                : manualUpdateStatus === "current" ? "当前已是最新版本"
+                : manualUpdateStatus === "failed" ? "暂时无法检查更新，请点击重试" : undefined}
+              updateAction={(
+                <button
+                  type="button"
+                  ref={updateButton}
+                  className="home-action home-update-button"
+                  data-help-key="home.checkUpdate"
+                  aria-haspopup="dialog"
+                  aria-label={editorUpdate ? `检查更新，已发现新版本 v${editorUpdate.version}` : "检查更新"}
+                  aria-disabled={Boolean(updateOrigin) || manualUpdateStatus === "checking"}
+                  disabled={Boolean(updateOrigin)}
+                  data-in-flight={Boolean(updateOrigin)}
+                  data-has-update={Boolean(editorUpdate)}
+                  onClick={(event) => void refreshEditorUpdate(event.currentTarget)}
+                ><ArrowDownToLine size={20} data-particle-icon="" aria-hidden="true" /></button>
+              )}
+            />
+          </ProjectLibrary>
+          {mountEditor && (
+            <div className={`app-view app-view-editor ${editorClass}`} inert={transition.active}>
+              <ProjectEntryBoundary onFailure={transition.entering ? transition.rollback : undefined}>
+                <Suspense fallback={<EditorRouteFallback />}>
+                  <VisualNovelEditor
+                    startInScene={newSceneGeneration.current === useEditorStore.getState().projectLoadGeneration}
+                    onReturnHome={returnHome}
+                    deferRuntimePreview={transition.entering}
+                  />
+                  {!transition.active && <NovelProcessTaskWorkbench />}
+                </Suspense>
+              </ProjectEntryBoundary>
             </div>
           )}
-          <div className={`app-view app-view-${screen}${isSwitchingView
-            ? isEditorEntryTransitionPending ? " is-entry-pending" : " is-entering"
-            : " is-active"}`}>
-            {renderScreen(screen)}
-          </div>
           {isHomeHydrationOverlayVisible && (
             <ProjectEntryLoadingOverlay kind="home-hydration" state={homeHydrationOverlayState} loaderRef={startupLoader} onReadyCycleComplete={completeHomeHydrationCycle} />
           )}
-          {isEntryOverlayVisible && (
-            <ProjectEntryLoadingOverlay kind="project-entry" state={entryOverlayState} onReadyCycleComplete={completeProjectEntryCycle} />
-          )}
+          {transition.layer}
         </div>
         {editorUpdate && updateOrigin && (
           <EditorUpdateDialog update={editorUpdate} origin={updateOrigin} dock={getUpdateButton} onDismiss={dismissUpdate} />

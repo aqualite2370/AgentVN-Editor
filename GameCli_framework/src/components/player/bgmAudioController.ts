@@ -5,6 +5,8 @@ export interface BgmAudioElement {
   currentTime: number;
   volume: number;
   play(): Promise<void> | void;
+  /** Buffer-backed tracks signal readiness before starting a gain transition. */
+  whenReady?: (start: () => void) => void;
   pause(): void;
 }
 
@@ -71,6 +73,7 @@ export class BgmAudioController {
   private readonly options: BgmAudioControllerOptions;
   private masterVolume = 1;
   private current?: BgmTrack;
+  private preparing?: BgmTrack;
   private outgoing?: BgmTrack;
   private transition?: Transition;
   private frameId?: number;
@@ -96,7 +99,13 @@ export class BgmAudioController {
     if (!options.url) return;
     const fadeMs = normalizeDuration(options.fadeMs);
     const commandVolume = normalizeCommandVolume(options.volume);
+    if (this.preparing && this.preparing.url === options.url) {
+      this.preparing.commandVolume = commandVolume;
+      this.applyVolume(this.preparing);
+      return;
+    }
     this.cancelTransition();
+    this.cancelPreparation();
 
     if (this.current?.url === options.url) {
       this.disposeTrack(this.outgoing);
@@ -120,20 +129,38 @@ export class BgmAudioController {
     const incoming: BgmTrack = { audio, url: options.url, commandVolume, gain: fadeMs > 0 ? 0 : 1 };
     this.current = incoming;
     this.applyVolume(incoming);
-    this.startAudio(audio);
-
-    if (previous && fadeMs > 0) {
-      this.outgoing = previous;
-      this.startCrossfade(incoming, previous, fadeMs);
-    } else {
+    if (!fadeMs) {
+      this.startAudio(audio);
       this.disposeTrack(previous);
-      if (fadeMs > 0) this.startFadeIn(incoming, fadeMs);
-      else this.applyVolume(incoming);
+      return;
     }
+    this.outgoing = previous;
+    if (audio.whenReady) this.preparing = incoming;
+    const generation = this.generation;
+    const begin = () => {
+      if (generation !== this.generation || this.current !== incoming) return;
+      this.preparing = undefined;
+      if (previous) this.startCrossfade(incoming, previous, fadeMs);
+      else this.startFadeIn(incoming, fadeMs);
+    };
+    this.startAudio(audio);
+    if (audio.whenReady) audio.whenReady(begin);
+    else begin();
+  }
+
+  // When a replacement is still decoding, the outgoing track is the only
+  // audible one. Preserve it for the next transition or stop request.
+  private cancelPreparation(): void {
+    if (!this.preparing) return;
+    this.disposeTrack(this.preparing);
+    this.preparing = undefined;
+    this.current = this.outgoing;
+    this.outgoing = undefined;
   }
 
   stop(options: BgmStopOptions = {}): void {
     this.cancelTransition();
+    this.cancelPreparation();
     const tracks = [this.current, this.outgoing].filter((track): track is BgmTrack => Boolean(track));
     if (tracks.length === 0) return;
     const fadeMs = normalizeDuration(options.fadeMs);
@@ -148,6 +175,7 @@ export class BgmAudioController {
 
   dispose(): void {
     this.cancelTransition();
+    this.preparing = undefined;
     this.disposeTrack(this.current);
     this.disposeTrack(this.outgoing);
     this.current = undefined;
@@ -155,13 +183,18 @@ export class BgmAudioController {
   }
 
   private startAudio(audio: BgmAudioElement): void {
+    const failed = (error: unknown) => {
+      if (this.current?.audio !== audio) return;
+      if (this.preparing?.audio === audio) this.stop();
+      this.options.onPlayError?.(error, audio);
+    };
     try {
       const result = audio.play();
       if (result && typeof result.catch === "function") {
-        void result.catch((error) => this.options.onPlayError?.(error, audio));
+        void result.catch(failed);
       }
     } catch (error) {
-      this.options.onPlayError?.(error, audio);
+      failed(error);
     }
   }
 

@@ -38,6 +38,13 @@ const examples = [
     css: ".root { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 10px; background-color: #111827; } .button { color: #f4f7ff; background-color: #273449; border-color: #51647d; border-width: 1px; border-style: solid; padding: 8px 11px; border-radius: 4px; font-size: 13px; } .button:focus-visible { border-color: #92bfff; }",
   },
   {
+    id: "inventory-panel",
+    title: "背包面板",
+    prompt: "在播放页底栏加一个‘背包’入口。点击打开随身物品面板，显示标题、物品区和空状态，能返回剧情。只做界面，不编造物品。",
+    html: '<div class="root" data-quick-panel="背包"><span class="title">随身物品</span><div class="group"><p class="body">还没有收集到物品</p></div></div>',
+    css: ".root { display:flex; flex-direction:column; gap:18px; padding:24px; background-color:#172336; color:#f7ead7; border-radius:16px; } .title { font-size:24px; font-weight:700; } .group { display:flex; flex:1; align-items:center; justify-content:center; background-color:#23344c; border-radius:10px; padding:24px; } .body { font-size:18px; color:#d1d9ed; }",
+  },
+  {
     id: "project-info",
     title: "作品信息卡片",
     prompt: "构建一个简洁的作品信息卡片，展示作品标题和作者，不添加按钮或外部资源。",
@@ -197,6 +204,7 @@ export function AssistantCreationWorkbenchStudio({
       const first = included[firstIndex];
       for (let secondIndex = firstIndex + 1; secondIndex < included.length; secondIndex += 1) {
         const second = included[secondIndex];
+        if (first.draft.definition.quickPanelLabel || second.draft.definition.quickPanelLabel) continue;
         if (first.screenId !== second.screenId) continue;
         const overlap = first.rect.x < second.rect.x + second.rect.width
           && first.rect.x + first.rect.width > second.rect.x
@@ -277,7 +285,7 @@ export function AssistantCreationWorkbenchStudio({
       data-testid="assistant-creation-workbench-studio"
       data-has-draft={Boolean(draft || reviewItems?.length || elementEditItems?.length)}
       aria-label="组件预览与调用示例">
-      <header className="assistant-creation-studio-heading">
+      {(!draft || isBatchReview || isElementEditReview) && <header className="assistant-creation-studio-heading">
         <div>
           <span className="assistant-creation-eyebrow"><Eye size={13} />同窗预览</span>
           <h4>{isBatchReview ? `审核组件候选 · ${reviewItems!.length} 项`
@@ -288,7 +296,7 @@ export function AssistantCreationWorkbenchStudio({
           {isElementEditReview ? <><Check size={12} />隔离修改</>
             : draft || isBatchReview ? <><Check size={12} />隔离草稿</> : "示例模式"}
         </span>
-      </header>
+      </header>}
       {!draft && !isBatchReview && !isElementEditReview && (
         <div className="assistant-creation-example-picker" role="group" aria-label="选择组件构建示例">
           {examples.map(example => (
@@ -300,6 +308,10 @@ export function AssistantCreationWorkbenchStudio({
           ))}
         </div>
       )}
+      <details key={previewDraft.generatedAt} className="creation-access"><summary>授权组件、素材与现有控件
+        {(authorizedComponentIds.length + (authorizedProjectAssetIds?.length ?? 0) + authorizedElementTargets.length) > 0 &&
+          ` · 已选 ${authorizedComponentIds.length + (authorizedProjectAssetIds?.length ?? 0) + authorizedElementTargets.length} 项`}
+      </summary>
       <section className="assistant-creation-authorized-components"
         data-testid="assistant-creation-authorized-components"
         aria-label="本会话可用的个人组件">
@@ -394,6 +406,7 @@ export function AssistantCreationWorkbenchStudio({
           </>
         ) : <p>请切换到“进阶”布局后，才能选择并授权现有页面控件。</p>}
       </section>
+      </details>
       {elementEditItems?.length ? (
         <section className="assistant-creation-element-edit-review"
           data-testid="assistant-creation-element-edit-review" aria-label="审核现有控件修改">
@@ -511,7 +524,7 @@ export function AssistantCreationWorkbenchStudio({
                 <div className="assistant-creation-review-item-fields">
                   <label><span>目标页面</span>
                     <select data-help-key="assistant.creation.targetPage" aria-label={`${item.draft.name} 目标页面`} value={item.screenId}
-                      disabled={busy || Boolean(item.draft.projectMerge)}
+                      disabled={busy || Boolean(item.draft.projectMerge || item.draft.definition.quickPanelLabel)}
                       onChange={event => updateReviewItem(item.id, {
                         screenId: event.currentTarget.value as UILayoutScreenId,
                       })}>
@@ -594,7 +607,7 @@ export function AssistantCreationWorkbenchStudio({
                         page={reviewItem.screenId}
                         mobile={previewMobile}
                         assetManifest={batchPreviewPlan.assets}
-                        interactive={false}
+                        interactive={reviewItems!.some(item => item.included && item.screenId === reviewItem.screenId && item.draft.definition.quickPanelLabel)} panelsOnly
                       />
                     </Suspense>
                   </div>
@@ -609,12 +622,12 @@ export function AssistantCreationWorkbenchStudio({
         </section>
       )}
       {(!isElementEditReview || draft || isBatchReview) && <div className="assistant-creation-studio-preview-shell">
-        <div className="assistant-creation-studio-preview-label">
+        {!draft && <div className="assistant-creation-studio-preview-label">
           <span><Layers3 size={13} />{isBatchReview ? "当前候选预览" : draft ? "生成结果" : "效果预览"}</span>
           <span>{draft || isBatchReview ? "尚未合并到工程" : "静态安全预览"}</span>
-        </div>
+        </div>}
         <AssistantCreationDraftPreview
-          key={`${reviewItem?.id ?? (draft ? "draft" : "example")}-${previewDraft.name}`}
+          key={`${reviewItem?.id ?? (draft ? "draft" : "example")}-${previewDraft.name}-${previewDraft.generatedAt}`}
           draft={previewDraft}
           busy={busy || (!draft && !isBatchReview)}
           onSave={() => onSave(reviewItem?.draft ?? draft)}
@@ -630,23 +643,19 @@ export function AssistantCreationWorkbenchStudio({
       </div>}
       {!draft && !isBatchReview && !isElementEditReview && (
         <>
-          <section className="assistant-creation-integration-example"
+          {selectedExample.id !== "inventory-panel" && <section className="assistant-creation-integration-example"
             data-testid="assistant-creation-integration-example" aria-label="组件调用示例">
             <header><Copy size={13} /><strong>组件调用示例</strong></header>
             <p>按钮使用受限的 <code>data-action</code> 绑定 AgentVN 操作；保存后从“客户端布局 → 个人组件”添加到目标页面。</p>
             <pre><code>{`<button type="button" class="button"\n  data-action="open_help">打开帮助</button>`}</code></pre>
-          </section>
+          </section>}
           <button data-help-key="assistant.creation.useExample" type="button" className="assistant-creation-use-example"
             onClick={() => onChoosePrompt(selectedExample.prompt)}>
-            <Sparkles size={14} />用“{selectedExample.title}”填入构建需求
+            <Sparkles size={14} />使用「{selectedExample.title}」示例
           </button>
         </>
       )}
-      {draft && !isBatchReview && (
-        <p className="assistant-creation-review-hint">
-          草稿目前只存在于本次创造会话。保存到个人组件库后，再手动添加到工程布局；预览不会执行动作。
-        </p>
-      )}
+
     </aside>
   );
 }

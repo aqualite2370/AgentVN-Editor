@@ -1095,13 +1095,15 @@ def _normalize_command(command: dict[str, Any]) -> None:
 
 def _strip_unknown_command_fields(command: dict[str, Any]) -> None:
     allowed_by_type = {
-        "dialog": {"type", "character_id", "text", "emotion", "portrait", "voice", "side", "font_asset_id", "dialog_style", "dialog_style_mode"},
+        "dialog": {"type", "character_id", "speaker_mode", "speaker_alias", "text", "emotion", "portrait", "voice", "side", "font_asset_id", "dialog_style", "dialog_style_mode"},
         "narration": {"type", "text", "font_asset_id", "dialog_style", "dialog_style_mode", "narration_style"},
         "hide_dialog": {"type"},
-        "background": {"type", "background_id", "background_fit", "transition", "transition_display_name", "transition_config"},
+        "background": {"type", "background_id", "background_fit", "playback", "transition", "transition_display_name", "transition_config"},
         "show_image": {
             "type",
             "image_id",
+            "display_area",
+            "playback",
             "image_fit",
             "image_display_name",
             "caption",
@@ -1109,8 +1111,8 @@ def _strip_unknown_command_fields(command: dict[str, Any]) -> None:
             "backdrop_opacity",
             "backdrop_blur_px",
         },
-        "video": {"type", "video_id", "video_fit", "fade_in_ms", "fade_out_ms"},
-        "sprite": {"type", "character_id", "sprite_id", "position", "offset_x", "offset_y", "layer", "animation", "animation_display_name", "animation_config", "switch_transition", "scale", "visible"},
+        "video": {"type", "video_id", "video_fit", "playback", "fade_in_ms", "fade_out_ms"},
+        "sprite": {"type", "character_id", "sprite_id", "position", "offset_x", "offset_y", "align_visible_height", "layer", "animation", "animation_display_name", "animation_config", "switch_transition", "scale", "visible"},
         "choice": {"type", "choices", "button_style"},
         "state_update": {"type", "key", "operation", "value", "value_type"},
         "conditional_jump": {"type", "condition", "target_scene_id", "else_target_scene_id"},

@@ -1,3 +1,4 @@
+import { useGameText } from './gameText';
 import { FolderOpen, Save, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { QUICK_SAVE_SLOT_COUNT } from "../../utils/quickSavePolicy";
@@ -34,6 +35,7 @@ const COPY = {
 } as const;
 
 export function SaveLoadScreen() {
+  const ui = useGameText();
   const deleteCopy = useConfirmationCopy("deleteSave");
   const currentGame = useRuntimeStore((state) => state.currentGame);
   const runtimeMode = useRuntimeStore((state) => state.runtimeMode);
@@ -156,8 +158,8 @@ export function SaveLoadScreen() {
   } as CSSProperties;
   const itemFor = (slot: number) => visible.find((item) => item.slot === slot);
   const refFor = (slot: number): SaveSlotRef => ({ kind, slot });
-  const title = (sceneId: string) => currentGame?.script.scenes.find((scene) => scene.scene_id === sceneId)?.title ?? COPY.unknownScene;
-  const idleStatus = mode === "save" && canSave ? COPY.chooseSaveSlot : mode === "save" ? COPY.cannotSave : "";
+  const title = (sceneId: string) => currentGame?.script.scenes.find((scene) => scene.scene_id === sceneId)?.title ?? ui(COPY.unknownScene);
+  const idleStatus = mode === "save" && canSave ? ui(COPY.chooseSaveSlot) : mode === "save" ? ui(COPY.cannotSave) : "";
   function changePage(next: number) {
     if (next === page) return;
     paginationFocus.current = Boolean(pageNavigation.current?.contains(document.activeElement));
@@ -221,7 +223,7 @@ export function SaveLoadScreen() {
     <RenpyMenuFrame activeScreen="save_load" className={`screen-panel save-load-screen${frame.height < 360 ? " is-compact-save-layout" : ""}`}
       data-author-preview-grid={authorPreviewGrid ? "" : undefined}
       data-renpy-default-grid={desktopDefaultGrid ? "" : undefined}>
-      <section className="save-load-toolbar" aria-label="存读档控制">
+      <section className="save-load-toolbar" aria-label={ui("存读档控制")}>
         <div className="save-mode-switch" role="group">
           <Button variant="ghost" active={mode === "save"} disabled={!canSave || launchTransition !== "idle" || kind !== "manual"}
             className={categoryRole.enabled ? "renpy-role-custom-control" : ""}
@@ -231,7 +233,7 @@ export function SaveLoadScreen() {
             data-renpy-role-opacity={categoryRole.opacityConfigured ? "true" : undefined}
             data-renpy-role-state={!canSave || launchTransition !== "idle" || kind !== "manual" ? "disabled" : mode === "save" ? "selected" : "normal"}
             style={categoryRole.enabled ? categoryRole.style : undefined} onClick={() => setMode("save")}>
-            <Save size={16} /> 保存
+            <Save size={16} /> {ui("保存")}
           </Button>
           <Button variant="ghost" active={mode === "load"} disabled={launchTransition !== "idle"}
             className={categoryRole.enabled ? "renpy-role-custom-control" : ""}
@@ -241,7 +243,7 @@ export function SaveLoadScreen() {
             data-renpy-role-opacity={categoryRole.opacityConfigured ? "true" : undefined}
             data-renpy-role-state={launchTransition !== "idle" ? "disabled" : mode === "load" ? "selected" : "normal"}
             style={categoryRole.enabled ? categoryRole.style : undefined} onClick={() => setMode("load")}>
-            <FolderOpen size={16} /> 读取
+            <FolderOpen size={16} /> {ui("读取")}
           </Button>
         </div>
         <div className="save-kind-tabs" role="tablist">
@@ -253,7 +255,7 @@ export function SaveLoadScreen() {
             data-renpy-role-opacity={categoryRole.opacityConfigured ? "true" : undefined}
             data-renpy-role-state={busy || launchTransition !== "idle" ? "disabled" : kind === "manual" ? "selected" : "normal"}
             style={categoryRole.enabled ? categoryRole.style : undefined}
-            onClick={() => changeKind("manual")}>手动</button>
+            onClick={() => changeKind("manual")}>{ui("手动")}</button>
           <button className={`ui-button ghost save-kind-tab${categoryRole.enabled ? " renpy-role-custom-control" : ""}`}
             role="tab" aria-selected={kind === "auto"} disabled={!!busy || launchTransition !== "idle"}
             data-renpy-role-custom={categoryRole.enabled ? "true" : undefined}
@@ -262,7 +264,7 @@ export function SaveLoadScreen() {
             data-renpy-role-opacity={categoryRole.opacityConfigured ? "true" : undefined}
             data-renpy-role-state={busy || launchTransition !== "idle" ? "disabled" : kind === "auto" ? "selected" : "normal"}
             style={categoryRole.enabled ? categoryRole.style : undefined}
-            onClick={() => changeKind("auto")}>自动</button>
+            onClick={() => changeKind("auto")}>{ui("自动")}</button>
           <button className={`ui-button ghost save-kind-tab${categoryRole.enabled ? " renpy-role-custom-control" : ""}`}
             role="tab" aria-selected={kind === "quick"} disabled={!!busy || launchTransition !== "idle"}
             data-renpy-role-custom={categoryRole.enabled ? "true" : undefined}
@@ -271,18 +273,18 @@ export function SaveLoadScreen() {
             data-renpy-role-opacity={categoryRole.opacityConfigured ? "true" : undefined}
             data-renpy-role-state={busy || launchTransition !== "idle" ? "disabled" : kind === "quick" ? "selected" : "normal"}
             style={categoryRole.enabled ? categoryRole.style : undefined}
-            onClick={() => changeKind("quick")}>快存</button>
+            onClick={() => changeKind("quick")}>{ui("快存")}</button>
         </div>
         {(saveStorageInfo?.portable || saveMigrationError) && <Button variant="ghost"
           className="save-storage-location" data-testid="save-storage-open"
           disabled={!!busy || launchTransition !== "idle"} aria-busy={saveMigrationPending}
-          onClick={() => void openSaveMigration()}>存档位置／旧档迁移</Button>}
+          onClick={() => void openSaveMigration()}>{ui("存档位置／旧档迁移")}</Button>}
         <span className={`save-operation-status visually-hidden is-${saveNotice?.status ?? "idle"}`} role="status">
           {entryError ?? saveNotice?.message ?? idleStatus}
         </span>
       </section>
       {operationError && <p className="save-operation-error" role="alert">{operationError}</p>}
-      <nav className="save-page-navigation" aria-label="存档分页" ref={pageNavigation}>
+      <nav className="save-page-navigation" aria-label={ui("存档分页")} ref={pageNavigation}>
         <Button variant="ghost" data-testid="save-page-previous" disabled={!!busy || page === 0 || launchTransition !== "idle"}
           className={categoryRole.enabled ? "renpy-role-custom-control" : ""}
           data-renpy-role-custom={categoryRole.enabled ? "true" : undefined}
@@ -291,7 +293,7 @@ export function SaveLoadScreen() {
           data-renpy-role-opacity={categoryRole.opacityConfigured ? "true" : undefined}
           data-renpy-role-state={busy || page === 0 || launchTransition !== "idle" ? "disabled" : "normal"}
           style={categoryRole.enabled ? categoryRole.style : undefined}
-          onClick={() => changePage(page - 1)}>上一页</Button>
+          onClick={() => changePage(page - 1)}>{ui("上一页")}</Button>
         <span aria-live="polite">{page + 1} / {pageCount}</span>
         <Button variant="ghost" data-testid="save-page-next" disabled={!!busy || page + 1 >= pageCount || launchTransition !== "idle"}
           className={categoryRole.enabled ? "renpy-role-custom-control" : ""}
@@ -301,7 +303,7 @@ export function SaveLoadScreen() {
           data-renpy-role-opacity={categoryRole.opacityConfigured ? "true" : undefined}
           data-renpy-role-state={busy || page + 1 >= pageCount || launchTransition !== "idle" ? "disabled" : "normal"}
           style={categoryRole.enabled ? categoryRole.style : undefined}
-          onClick={() => changePage(page + 1)}>下一页</Button>
+          onClick={() => changePage(page + 1)}>{ui("下一页")}</Button>
       </nav>
       <div className="save-grid-region" ref={gridRegion}>
       <SavePageTransition ref={pageTransition} pageKey={`${kind}:${page}`} style={previewPlacement}>
@@ -326,18 +328,17 @@ export function SaveLoadScreen() {
                 disabled={!!busy || isEntryBusy || (mode === "load" && !item) || (mode === "save" && (!canSave || kind !== "manual"))}
                 aria-busy={isBusy || isEntryBusy || undefined}
                 aria-describedby={item ? `save-info-${kind}-${slot}` : undefined}
-                aria-label={item
-                  ? mode === "save"
-                    ? `覆盖${kindLabel[kind]}存档 ${slot}`
-                    : `读取${kindLabel[kind]}存档 ${slot}`
-                  : `保存到手动存档 ${slot}`}
+                aria-label={[
+                  mode === "save" ? ui(item ? "覆盖" : "保存") : ui(item ? "读取" : "空存档位"),
+                  ui(kindLabel[kind]), slot,
+                ].join(" ")}
                 onClick={() => activate(ref, item)}
               >
                 <span className="save-preview-frame">
                   {item?.preview_image ? <img src={item.preview_image} alt="" /> : <span className="save-preview-placeholder"><Save size={30} aria-hidden="true" /></span>}
                 </span>
                 <span className="save-card-copy" id={`save-info-${kind}-${slot}`}>
-                  <strong>{kind === "manual" ? COPY.archive : kindLabel[kind]} {String(slot).padStart(2, "0")}</strong>
+                  <strong>{ui(kind === "manual" ? COPY.archive : kindLabel[kind])} {String(slot).padStart(2, "0")}</strong>
                   {item && <><span>{title(item.scene_id)}</span><small>{timestamp
                     ? <><time>{timestamp.date}</time>{" "}<time>{timestamp.clock}</time></>
                     : new Date(item.created_at).toLocaleString()}</small></>}
@@ -347,7 +348,7 @@ export function SaveLoadScreen() {
                 <Button
                   className="save-delete-button"
                   variant="ghost"
-                  aria-label={COPY.delete}
+                  aria-label={ui(COPY.delete)}
                   disabled={!!busy || isEntryBusy}
                   onClick={(event) => { event.stopPropagation(); setPendingDelete(ref); }}
                 >

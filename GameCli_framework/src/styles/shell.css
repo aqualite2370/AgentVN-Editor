@@ -705,7 +705,6 @@
 .screen-panel > .gallery-grid,
 .screen-panel > .library-grid,
 .screen-panel > .save-grid,
-.screen-panel > .history-list,
 .screen-panel > .about-card {
   pointer-events: none;
 }

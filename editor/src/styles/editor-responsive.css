@@ -706,3 +706,10 @@
     min-height: 28px;
   }
 }
+
+.runtime-layout-designer button.layout-remove-instance {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:7px 12px;
+  border:1px solid var(--line); border-radius:8px; color:var(--accent); background:var(--surface);
+  transition:background 150ms, border-color 150ms;
+}
+.runtime-layout-designer button.layout-remove-instance:hover { background:color-mix(in srgb,var(--accent) 10%,var(--surface)); border-color:var(--accent); }

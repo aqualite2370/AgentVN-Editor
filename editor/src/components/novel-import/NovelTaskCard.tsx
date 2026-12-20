@@ -8,7 +8,7 @@ import { novelTaskMotion } from "./novelTaskMotion";
 type Point = { x: number; y: number };
 type Bounds = { left: number; top: number; right: number; bottom: number };
 const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
-const activeAvoidAreas = () => Array.from(document.querySelectorAll<HTMLElement>("[data-novel-task-avoid]"))
+const activeAreas = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector))
   .filter(element => !element.closest('[inert], [aria-hidden="true"], .toolbar-popover-morph-ghost')
     && element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible");
 
@@ -97,7 +97,7 @@ export function NovelTaskCard({ projectId, job, label, tone, inactive, suppresse
       animation.oncancel = release;
     }
   };
-  const measure = () => {
+  const measure = (maps = activeAreas(".flow-surface .story-minimap")) => {
     const root = rootRef.current;
     if (!root) return;
     const visual = window.visualViewport;
@@ -109,7 +109,7 @@ export function NovelTaskCard({ projectId, job, label, tone, inactive, suppresse
     const top = Math.min(viewportBottom - root.offsetHeight,
       Math.max(viewportTop, toolbar && toolbar.bottom < viewportBottom - root.offsetHeight ? toolbar.bottom + 12 : viewportTop));
     let bottom = Math.min(viewportBottom, status && status.top > top + root.offsetHeight ? status.top - 12 : viewportBottom);
-    const avoidAreas = activeAvoidAreas();
+    const avoidAreas = activeAreas("[data-novel-task-avoid]");
     for (const area of avoidAreas) {
       const rect = area.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0 && rect.top - 12 >= top + root.offsetHeight)
@@ -123,10 +123,22 @@ export function NovelTaskCard({ projectId, job, label, tone, inactive, suppresse
     // Live task/DOM updates must not pull a captured drag back to its last
     // saved preference. Pointer movement owns placement until release.
     if (dragRef.current?.dragged) return;
+    // Only the automatic dock avoids the minimap. A manual location remains
+    // relative to the full workspace, even while switching between surfaces.
+    let dockY = bounds.bottom;
+    if (!normalizedRef.current) {
+      for (const map of maps) {
+        const rect = map.getBoundingClientRect();
+        if (rect.right > bounds.right - 12 && rect.left < bounds.right + root.offsetWidth + 12
+          && rect.bottom > dockY - 12 && rect.top < dockY + root.offsetHeight + 12) {
+          dockY = Math.max(bounds.top, rect.top - root.offsetHeight - 12);
+        }
+      }
+    }
     place(normalizedRef.current
       ? { x: bounds.left + normalizedRef.current.x * (bounds.right - bounds.left),
         y: bounds.top + normalizedRef.current.y * (bounds.bottom - bounds.top) }
-      : { x: bounds.right, y: bounds.bottom }, true);
+      : { x: bounds.right, y: dockY }, true);
   };
   const persist = () => {
     const bounds = boundsRef.current, position = positionRef.current;
@@ -156,10 +168,11 @@ export function NovelTaskCard({ projectId, job, label, tone, inactive, suppresse
     const schedule = () => { if (alive && !frame) frame = requestAnimationFrame(refresh); };
     const refresh = () => {
       frame = 0;
-      const areas = activeAvoidAreas();
+      const maps = activeAreas(".flow-surface .story-minimap");
+      const areas = [...activeAreas("[data-novel-task-avoid]"), ...maps];
       for (const area of observedAreas) if (!areas.includes(area)) { observer.unobserve(area); observedAreas.delete(area); }
       for (const area of areas) if (!observedAreas.has(area)) { observer.observe(area); observedAreas.add(area); }
-      measure();
+      measure(maps);
       // ResizeObserver does not report an ancestor's FLIP/entry transform.
       // Follow only the live publish owner's finite motion until it settles.
       if (areas.some(area => area.closest(".toolbar-popover")?.getAnimations()

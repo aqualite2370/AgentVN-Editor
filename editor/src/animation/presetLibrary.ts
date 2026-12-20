@@ -260,9 +260,15 @@ export const animationPresetTemplates: AnimationPresetTemplate[] = [
     summary: "让背景与陪衬角色退暗，把注意力收束到目标角色。",
     target_type: "sprite",
     recommended_scene: "心理活动、内心独白、短暂失神与关键自省",
-    controls: [],
+    controls: [
+      { key: "duration_ms", label: "时长", type: "range", min: 200, max: 4000, step: 20 },
+      { key: "intensity", label: "放大强度", type: "range", min: 0, max: 2, step: 0.05 },
+    ],
     defaults: { duration_ms: 1400, intensity: 1, direction: "left", loop: false, softness: 1 },
-    buildPreset: () => clonePreset("sprite_focus"),
+    buildPreset: createPreset("sprite_focus", (preset, values) => {
+      adjustDuration(preset, values.duration_ms);
+      return adjustScaleAmplitude(preset, values.intensity, 1);
+    }),
   },
   {
     template_id: "sprite_shake",

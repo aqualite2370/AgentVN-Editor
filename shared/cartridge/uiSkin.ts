@@ -1656,6 +1656,8 @@ export function validateUISkinLayout(layout: unknown): CartridgeValidationResult
       }
       if (componentType === "custom_component") {
         const customIssues = validateCustomComponentDefinition(component.customComponent);
+        if (isPlainRecord(component.customComponent) && component.customComponent.quickPanelLabel && (screenId !== "player" || layout.layout_type !== "renpy"))
+          customIssues.push("快捷栏面板只能用于 Ren’Py 播放页。");
         for (const message of customIssues) {
           issues.push(issue("ui_custom_component", message, "error", `${componentPath}.customComponent`));
         }
@@ -2085,7 +2087,7 @@ export function getDefaultUISkinLayout(): UISkinLayout {
             zIndex: 41,
           },
           { component_id: "choice_list", component_type: "choice_list", label: "选项列表", required: true, rect: { x: 50, y: 44, width: 34, height: 32, anchor: "center" }, mobileRect: { x: 50, y: 40, width: 58, height: 34, anchor: "center" }, zIndex: 40 },
-          { component_id: "quick_menu", component_type: "quick_menu", label: "快捷菜单", required: true, rect: { ...currentDefaultQuickMenuRect }, mobileRect: { ...currentDefaultQuickMenuMobileRect }, style: { ...QUICK_MENU_DEFAULT_SURFACE_STYLE }, zIndex: 50 },
+          { component_id: "quick_menu", component_type: "quick_menu", label: "快捷菜单", required: true, rect: { ...currentDefaultQuickMenuRect }, mobileRect: { ...currentDefaultQuickMenuMobileRect }, style: { ...QUICK_MENU_DEFAULT_SURFACE_STYLE, quickMenuTransparent: true }, zIndex: 50 },
           ...createDefaultQuickMenuButtons(),
         ],
       },

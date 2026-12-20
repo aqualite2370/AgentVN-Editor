@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { AssistantCreationProcess } from "../../assistant/creationProcessQueue";
 
 const activeStatuses = new Set(["queued", "running", "cancelling"]);
@@ -18,6 +19,7 @@ export function AssistantCreationProcessMonitor({ processes, onCancel }: {
   processes: readonly AssistantCreationProcess[];
   onCancel: (id: string) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const active = processes.filter(process => activeStatuses.has(process.status))
     .sort((left, right) => left.submittedAt - right.submittedAt);
   const recentHistory = processes.filter(process => !activeStatuses.has(process.status))
@@ -26,14 +28,19 @@ export function AssistantCreationProcessMonitor({ processes, onCancel }: {
   const queuePositions = new Map(active.filter(process => process.status === "queued")
     .map((process, index) => [process.id, index + 1]));
 
+  const showHistory = expanded || recentHistory[0]?.status === "failed";
   return <section className="assistant-process-monitor" aria-label="全局创造进程"
     data-testid="assistant-process-monitor">
     <header>
-      <strong>全局创造进程</strong>
-      <span>{active.length ? `${active.length} 个进行中` : "暂无进行中的任务"} · 最近 6 条已结束记录</span>
+      <strong>{active.length ? `正在创作 · ${active.length}` : "创作记录"}</strong>
+      {recentHistory.length > 0 && recentHistory[0]?.status !== "failed" && <button type="button"
+        aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        {expanded ? "收起记录" : `查看最近 ${recentHistory.length} 条`}
+      </button>}
+      {!recentHistory.length && !active.length && <span>暂无记录</span>}
     </header>
     <ol>
-      {[...active, ...recentHistory].map(process => {
+      {[...active, ...(showHistory ? recentHistory : [])].map(process => {
         const cancellable = process.status === "queued" || process.status === "running";
         const queuePosition = queuePositions.get(process.id);
         return <li key={process.id} data-process-id={process.id} data-status={process.status}>

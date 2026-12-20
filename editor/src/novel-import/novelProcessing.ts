@@ -34,6 +34,8 @@ export interface ChunkRecord {
 }
 
 export interface NovelProcessJob {
+  /** Keep paused and partially completed states distinct in the workbench. */
+  backendStatus?: string;
   jobId: string;
   /** The provider used to create this backend job, independent of UI selection. */
   modelName?: string;
@@ -144,8 +146,7 @@ const quotePairs: Array<[string, string]> = [
   ["\"", "\""],
 ];
 
-const sentenceBoundaryPattern = /[。！？!?…]+[”’」』》〉）)\]]*/g;
-const paragraphBoundaryPattern = /\n{2,}/g;
+const boundaryPattern = /\n{2,}|[。！？!?…]+[”’」』》〉）)\]]*/g;
 
 export interface ChapterProcessingRow {
   chapter: ChapterCandidate;
@@ -223,9 +224,15 @@ export function getChapterVolumeLabel(chapter: ChapterCandidate): string {
   return match?.[0]?.replace(/\s+/g, "") ?? "未分卷";
 }
 
-export function buildChapterProcessingRows(chapters: ChapterCandidate[], processing: NovelProcessingState): ChapterProcessingRow[] {
+export function buildChapterProcessingRows(chapters: ChapterCandidate[], processing: Pick<NovelProcessingState, "chunks">): ChapterProcessingRow[] {
+  const byChapter = new Map<string, NovelProcessingState["chunks"]>();
+  for (const chunk of processing.chunks) {
+    const group = byChapter.get(chunk.chapterId);
+    if (group) group.push(chunk);
+    else byChapter.set(chunk.chapterId, [chunk]);
+  }
   return chapters.map((chapter) => {
-    const chapterChunks = processing.chunks.filter((chunk) => chunk.chapterId === chapter.chapter_id);
+    const chapterChunks = byChapter.get(chapter.chapter_id) ?? [];
     const anomalyFlags = Array.from(new Set([
       ...(chapter.confidence < 0.65 ? ["low_confidence"] : []),
       ...chapterChunks.flatMap((chunk) => chunk.anomalyFlags),
@@ -234,7 +241,7 @@ export function buildChapterProcessingRows(chapters: ChapterCandidate[], process
       chapter,
       charCount: Math.max(0, chapter.end_offset - chapter.start_offset),
       estimatedTokens: estimateProcessTokens("x".repeat(Math.max(0, chapter.end_offset - chapter.start_offset))),
-      status: getChapterProcessStatus(chapter.chapter_id, processing),
+      status: getChapterProcessStatus(chapter.chapter_id, { chunks: chapterChunks }),
       anomalyFlags,
       volumeLabel: getChapterVolumeLabel(chapter),
       chunkCount: chapterChunks.length,
@@ -526,6 +533,11 @@ interface Segment {
 
 function splitChapterTextIntoSegments(text: string, config: NovelProcessingConfig): Segment[] {
   const segments: Segment[] = [];
+  const boundaries: number[] = [];
+  if (text.length > config.chunkMaxChars) {
+    for (const match of text.matchAll(boundaryPattern)) boundaries.push(match.index! + match[0].length);
+  }
+  let first = 0;
   let cursor = 0;
   while (cursor < text.length) {
     const remaining = text.length - cursor;
@@ -542,7 +554,8 @@ function splitChapterTextIntoSegments(text: string, config: NovelProcessingConfi
       break;
     }
 
-    const cut = chooseSplitOffset(text, cursor, config);
+    while (first < boundaries.length && boundaries[first] < cursor + config.chunkMinChars) first++;
+    const cut = chooseSplitOffset(text, cursor, config, boundaries, first);
     const end = Math.max(cursor + 1, Math.min(text.length, cut.offset));
     segments.push({ start: cursor, end, anomalyFlags: cut.anomalyFlags });
     cursor = end;
@@ -550,73 +563,52 @@ function splitChapterTextIntoSegments(text: string, config: NovelProcessingConfi
   return segments.map((segment, index) => ({ ...segment, anomalyFlags: index === 0 ? segment.anomalyFlags : segment.anomalyFlags.filter((flag) => flag !== "below_min_chars") }));
 }
 
-function chooseSplitOffset(text: string, cursor: number, config: NovelProcessingConfig): { offset: number; anomalyFlags: string[] } {
-  const min = Math.min(text.length, cursor + config.chunkMinChars);
+function chooseSplitOffset(text: string, cursor: number, config: NovelProcessingConfig, boundaries: number[], first: number): { offset: number; anomalyFlags: string[] } {
   const target = Math.min(text.length, cursor + config.chunkTargetChars);
   const max = Math.min(text.length, cursor + config.chunkMaxChars);
-  const paragraphCandidates = collectBoundaryOffsets(text, paragraphBoundaryPattern, min, max)
-    .filter((offset) => !isInsideQuote(text.slice(cursor, offset)));
-  const sentenceCandidates = collectBoundaryOffsets(text, sentenceBoundaryPattern, min, max)
-    .filter((offset) => !isInsideQuote(text.slice(cursor, offset)));
-
-  const paragraphCut = chooseNearestCandidate(paragraphCandidates, target);
+  // Quote balance is relative to the segment start, even after a forced cut.
+  const balance = quotePairs.map(() => 0);
+  let scanned = cursor;
+  function insideQuoteAt(end: number) {
+    for (; scanned < end; scanned++) {
+      const char = text[scanned];
+      for (let i = 0; i < quotePairs.length; i++) {
+        const pair = quotePairs[i];
+        if (char === pair[0]) {
+          if (pair[0] !== pair[1]) balance[i]++;
+          else if (scanned === cursor || text[scanned - 1] !== "\\") balance[i] ^= 1;
+        } else if (char === pair[1]) balance[i]--;
+      }
+    }
+    return balance.some(value => value > 0);
+  }
+  const nearer = (previous: number | undefined, next: number) =>
+    previous === undefined || Math.abs(next - target) <= Math.abs(previous - target) ? next : previous;
+  let paragraphCut: number | undefined;
+  let sentenceCut: number | undefined;
+  let unsafeSentenceCut: number | undefined;
+  let hardInside: boolean | undefined;
+  for (let i = first; i < boundaries.length && boundaries[i] <= max; i++) {
+    const offset = boundaries[i];
+    if (offset >= target && hardInside === undefined) hardInside = insideQuoteAt(target);
+    const inside = insideQuoteAt(offset);
+    if (text[offset - 1] === "\n") {
+      if (!inside) paragraphCut = nearer(paragraphCut, offset);
+      if (!inside && offset >= target) break;
+    } else if (inside) {
+      unsafeSentenceCut = nearer(unsafeSentenceCut, offset);
+    } else {
+      sentenceCut = nearer(sentenceCut, offset);
+    }
+  }
   if (paragraphCut !== undefined) return { offset: paragraphCut, anomalyFlags: [] };
-
-  const sentenceCut = chooseNearestCandidate(sentenceCandidates, target);
   if (sentenceCut !== undefined) return { offset: sentenceCut, anomalyFlags: [] };
-
-  const unsafeSentenceCut = chooseNearestCandidate(collectBoundaryOffsets(text, sentenceBoundaryPattern, min, max), target);
   if (unsafeSentenceCut !== undefined) return { offset: unsafeSentenceCut, anomalyFlags: ["quote_boundary_uncertain"] };
 
   const hardOffset = target > cursor ? target : max;
   const anomalyFlags = ["hard_cut"];
-  if (isInsideQuote(text.slice(cursor, hardOffset))) anomalyFlags.push("cut_inside_quote");
+  if (hardInside ?? insideQuoteAt(hardOffset)) anomalyFlags.push("cut_inside_quote");
   return { offset: hardOffset, anomalyFlags };
-}
-
-function collectBoundaryOffsets(text: string, pattern: RegExp, min: number, max: number): number[] {
-  const regex = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
-  const offsets: number[] = [];
-  for (const match of text.matchAll(regex)) {
-    const end = (match.index ?? 0) + match[0].length;
-    if (end >= min && end <= max) offsets.push(end);
-  }
-  return offsets;
-}
-
-function chooseNearestCandidate(candidates: number[], target: number): number | undefined {
-  if (candidates.length === 0) return undefined;
-  return candidates
-    .slice()
-    .sort((a, b) => Math.abs(a - target) - Math.abs(b - target) || b - a)[0];
-}
-
-function isInsideQuote(text: string): boolean {
-  for (const [open, close] of quotePairs) {
-    if (open === close) {
-      const count = countUnescaped(text, open);
-      if (count % 2 !== 0) return true;
-      continue;
-    }
-    const openCount = countChar(text, open);
-    const closeCount = countChar(text, close);
-    if (openCount > closeCount) return true;
-  }
-  return false;
-}
-
-function countChar(text: string, char: string): number {
-  let count = 0;
-  for (const item of text) if (item === char) count += 1;
-  return count;
-}
-
-function countUnescaped(text: string, char: string): number {
-  let count = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    if (text[index] === char && text[index - 1] !== "\\") count += 1;
-  }
-  return count;
 }
 
 function clampInteger(value: unknown, min: number, max: number, fallback: number): number {

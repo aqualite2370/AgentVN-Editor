@@ -1,16 +1,9 @@
 import type { EditorEdge, EditorNode, EditorProjectFile } from "../types/nodes";
 import type { CharacterSpriteAnimationConfig } from "../../../shared/animation/characterAnimation";
 import { validateCharacterAnimationConfig } from "../../../shared/animation/characterAnimation";
-import { MAX_SPRITE_SCALE, MIN_SPRITE_SCALE } from "../../../shared/cartridge/spriteScale";
+import { isValidSpritePlacementScale } from "../../../shared/cartridge/spriteScale";
 import { MAX_SPRITE_LAYER, MIN_SPRITE_LAYER, isValidSpriteLayer } from "../../../shared/cartridge/spriteLayer";
-import {
-  MAX_SPRITE_OFFSET_X,
-  MAX_SPRITE_OFFSET_Y,
-  MIN_SPRITE_OFFSET_X,
-  MIN_SPRITE_OFFSET_Y,
-  isValidSpriteOffsetX,
-  isValidSpriteOffsetY,
-} from "../../../shared/cartridge/spritePlacement";
+import { isValidSpriteOffset } from "../../../shared/cartridge/spritePlacement";
 import { sceneReferenceLabel } from "./displayNames";
 
 export interface ValidationIssue {
@@ -42,6 +35,7 @@ interface ValidationRuntimeCommand {
   scale?: number | null;
   offset_x?: number | null;
   offset_y?: number | null;
+  align_visible_height?: boolean | null;
   layer?: number | null;
   choices?: ValidationRuntimeChoice[];
 }
@@ -269,16 +263,19 @@ export function validateScript(script: ValidationRuntimeScript): ValidationIssue
         if (!command.asset_id?.trim()) issues.push({ code: "gallery_anchor_asset_missing", message: `${currentSceneLabel} 的画廊锚点必须指定展示素材。` });
       }
       if (command.type === "sprite") {
-        if (command.offset_x !== null && command.offset_x !== undefined && !isValidSpriteOffsetX(command.offset_x)) {
+        if (command.align_visible_height != null && typeof command.align_visible_height !== "boolean") {
+          issues.push({ code: "sprite_visible_height", message: `${currentSceneLabel} 的立绘可见高度对齐设置必须是布尔值。` });
+        }
+        if (command.offset_x != null && !isValidSpriteOffset(command.offset_x)) {
           issues.push({
             code: "sprite_offset_x_range",
-            message: `${currentSceneLabel} 的立绘 X 偏移必须在 ${MIN_SPRITE_OFFSET_X}% 到 ${MAX_SPRITE_OFFSET_X}% 之间。`,
+            message: `${currentSceneLabel} 的立绘 X 偏移必须是有限数值。`,
           });
         }
-        if (command.offset_y !== null && command.offset_y !== undefined && !isValidSpriteOffsetY(command.offset_y)) {
+        if (command.offset_y != null && !isValidSpriteOffset(command.offset_y)) {
           issues.push({
             code: "sprite_offset_y_range",
-            message: `${currentSceneLabel} 的立绘 Y 偏移必须在 ${MIN_SPRITE_OFFSET_Y}% 到 ${MAX_SPRITE_OFFSET_Y}% 之间。`,
+            message: `${currentSceneLabel} 的立绘 Y 偏移必须是有限数值。`,
           });
         }
         if (
@@ -291,10 +288,10 @@ export function validateScript(script: ValidationRuntimeScript): ValidationIssue
             message: `${currentSceneLabel} 的人物层级无效：必须是 ${MIN_SPRITE_LAYER} 到 ${MAX_SPRITE_LAYER} 之间的整数。`,
           });
         }
-        if (command.scale !== null && command.scale !== undefined && (!Number.isFinite(command.scale) || command.scale < MIN_SPRITE_SCALE || command.scale > MAX_SPRITE_SCALE)) {
+        if (command.scale != null && !isValidSpritePlacementScale(command.scale)) {
           issues.push({
             code: "sprite_scale_range",
-            message: `${currentSceneLabel} 的角色立绘缩放超出范围：必须在 50% 到 200% 之间。`,
+            message: `${currentSceneLabel} 的角色立绘缩放必须是有限正数。`,
             severity: "warning",
           });
         }

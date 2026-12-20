@@ -1,0 +1,64 @@
+.animation-editor-shell.advanced-card {display:grid;height:100%;min-height:0;grid-template-rows:auto minmax(0,1fr);gap:12px;padding:10px;border:0;background:transparent;box-shadow:none}
+.animation-editor-shell.advanced-card .animation-editor-header {position:static;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 0 10px;border:0;border-bottom:1px solid var(--line);background:none;border-radius:0}
+.animation-editor-shell h3,.animation-editor-shell h4 {margin:0}
+.animation-editor-shell .animation-project-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.animation-editor-shell .animation-project-actions :is(.rich-select,input) {width:clamp(142px,13vw,252px);min-width:0}
+.animation-editor-shell.advanced-card .animation-editor-grid {display:grid;grid-template-columns:clamp(148px,12vw,218px) minmax(0,1fr) clamp(300px,25vw,440px);align-items:stretch;gap:clamp(12px,1vw,22px);min-height:0}
+.motion-library,.motion-scroll {overflow:auto;overscroll-behavior:contain;min-height:0;padding:2px 6px 6px 2px}
+.motion-presets,.motion-categories,.motion-placement {display:grid;gap:5px}
+.motion-presets {margin-top:12px;border-top:1px solid var(--line);padding-top:14px}
+.motion-presets h4 {font-size:12px;color:var(--muted);padding:0 12px 6px}
+.animation-editor-shell .motion-library button,.animation-editor-shell .motion-applied button,.animation-editor-shell .motion-reset,.animation-editor-shell .animation-section-header button {justify-content:flex-start;gap:9px;background:none;border:1px solid transparent;box-shadow:none;padding:7px 12px;min-height:34px;color:var(--muted)}
+.animation-editor-shell .motion-library button:hover,.animation-editor-shell .motion-applied button:hover,.animation-editor-shell .motion-reset:hover,.animation-editor-shell .animation-section-header button:hover {background:var(--section-tint);color:var(--ink-strong)}
+.animation-editor-shell .motion-library button[aria-pressed=true] {color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--panel-bg));font-weight:650}
+.animation-editor-shell .motion-presets button[aria-pressed=true]::after {content:'';width:6px;height:6px;border-radius:50%;margin-left:auto;background:currentColor}
+.animation-editor-shell .animation-preview-panel {display:grid;min-height:0;grid-template-rows:auto minmax(0,1fr) auto auto auto;padding:12px;gap:10px;background:var(--panel-bg);box-shadow:none}
+.animation-editor-shell .animation-preview-panel .animation-section-header {display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:34px}
+.animation-editor-shell .animation-preview-panel .animation-preview-fit {display:grid;place-items:center;min-height:0;container-type:size;grid-row:2}
+.animation-editor-shell .animation-preview-panel .animation-preview-stage {width:min(100%,177.7778cqh);height:auto;min-height:0;aspect-ratio:16/9;background:radial-gradient(ellipse at 50% 85%,#fee0bf 0%,transparent 65%),linear-gradient(160deg,#aba8c2,#f1c8b4 75%);border:0;box-shadow:inset 0 -32px 62px #51344721}
+.animation-editor-shell .animation-preview-scene :is(.animation-preview-focus-companion,.animation-preview-target.is-sprite) {position:absolute;top:auto;bottom:0;left:29%;width:42%;height:91%;padding:0;border:0;background:none;backdrop-filter:none;display:grid;place-items:end center;transform-origin:bottom center;transition:left var(--motion-normal) var(--ease-editor-container)}
+.animation-editor-shell .animation-preview-scene :is(.animation-preview-focus-companion,.animation-preview-target.is-sprite) :is(img,svg) {width:100%;height:100%;max-width:100%;max-height:650px;object-fit:contain;object-position:bottom}
+.animation-editor-shell [data-duet=true][data-reversed=false] .animation-preview-scene .animation-preview-target.is-sprite,.animation-editor-shell [data-duet=true][data-reversed=true] .animation-preview-scene .animation-preview-focus-companion {left:5%}
+.animation-editor-shell [data-duet=true][data-reversed=true] .animation-preview-scene .animation-preview-target.is-sprite,.animation-editor-shell [data-duet=true][data-reversed=false] .animation-preview-scene .animation-preview-focus-companion {left:53%}
+.motion-speakers {grid-row:3;display:flex;justify-content:space-around;color:var(--muted);font-size:13px}
+.motion-speakers span {transition:color var(--motion-fast) var(--ease-out)}
+.motion-speakers [data-speaking=true] {color:var(--accent);font-weight:650}
+.motion-speakers [data-speaking=true]::before {content:'●  '}
+.animation-editor-shell .animation-preview-panel .animation-preview-actions {display:flex;align-items:center;flex-wrap:wrap;gap:6px;grid-row:4}
+.animation-editor-shell .animation-preview-actions button {min-height:32px;padding:5px 8px;box-shadow:none}
+.animation-editor-shell .animation-preview-actions input[type=range] {min-width:55px;width:0;flex:1;accent-color:var(--accent);padding:0;cursor:pointer}
+.animation-preview-actions small {font-variant-numeric:tabular-nums;color:var(--muted)}
+.animation-editor-shell .animation-property-panel {display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+.motion-scroll {flex:1;display:flex;flex-direction:column;gap:14px}
+.motion-scroll>* {flex:none}
+.motion-scope,.animation-editor-shell .animation-inspector-modes {display:grid;grid-template-columns:1fr 1fr;gap:4px;border-radius:10px;background:var(--section-tint);padding:4px}
+.animation-editor-shell :is(.motion-scope,.animation-inspector-modes) button {min-height:32px;background:transparent;box-shadow:none;border-color:transparent;color:var(--muted);padding:5px 9px}
+.animation-editor-shell :is(.motion-scope,.animation-inspector-modes) button[aria-pressed=true] {background:var(--panel-bg-strong);color:var(--ink-strong);border-color:var(--line);box-shadow:0 2px 4px #371e2310;font-weight:650}
+.motion-applied {padding:6px 8px;display:grid;gap:6px}
+.motion-applied span {font-weight:650;overflow-wrap:anywhere}
+.motion-applied p {margin:0;font-size:13px;line-height:1.6;color:var(--muted)}
+.motion-applied>div {display:flex;gap:6px;flex-wrap:wrap}
+.animation-editor-shell .motion-applied button,.animation-editor-shell .motion-reset {color:var(--accent);font-size:13px;min-height:28px;padding:3px 6px;justify-self:start}
+.motion-placement label {display:grid;gap:5px}
+.motion-placement .check-row,.motion-applied .check-row {display:flex;align-items:center;gap:8px}
+.animation-editor-shell :is(.animation-quick-controls,.animation-advanced-panel,.animation-control-card) {padding:4px;min-height:0;box-shadow:none;border:0;background:transparent}
+.animation-editor-shell .animation-control-grid {grid-template-columns:1fr;min-height:0}
+.motion-preview-assets summary,.animation-event-details summary {padding:10px 6px;cursor:pointer;border-top:1px solid var(--line)}
+.motion-apply {display:grid;gap:8px;flex:none}
+.motion-apply .primary-action {background:var(--ink-strong);color:var(--bg);border:0;min-height:42px;font-weight:650;box-shadow:none}
+.motion-apply .animation-global-status {font-size:13px;line-height:1.45;overflow-wrap:anywhere;max-height:65px;overflow:auto;margin:0}
+.motion-presets,.motion-scroll,.motion-apply [role=status],.animation-editor-shell :is(.animation-quick-controls,.animation-advanced-panel) {animation:motion-context var(--motion-normal) var(--ease-editor-container)}
+@keyframes motion-context {from {opacity:.45;transform:translateY(5px)} to {opacity:1;transform:none}}
+@media(max-width:1450px){.animation-editor-shell.advanced-card {padding:2px;gap:6px}.animation-editor-shell .animation-preview-panel {padding:8px;gap:5px}.animation-editor-shell .motion-library button {min-height:30px;padding-block:5px}.animation-editor-shell .animation-project-actions button {padding-inline:9px}}
+
+.speaker-motion-links {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.speaker-motion-links button:first-child {color:var(--accent);background:var(--section-tint);box-shadow:none}
+.motion-destination {overflow-wrap:anywhere;padding:6px 0;font-size:13px;color:var(--ink-strong)}
+.animation-editor-shell .motion-scope {position:relative;isolation:isolate}
+.animation-editor-shell .motion-scope::before {
+  content:"";position:absolute;inset:4px auto 4px 4px;width:calc(50% - 6px);box-sizing:border-box;
+  border-radius:7px;background:var(--panel-bg-strong);border:1px solid var(--line);box-shadow:0 2px 4px #371e2310;
+  pointer-events:none;z-index:-1;transition:transform var(--motion-normal) var(--ease-editor-container)
+}
+.animation-editor-shell .motion-scope[data-single=true]::before {transform:translateX(calc(100% + 4px))}
+.animation-editor-shell .motion-scope button[aria-pressed=true] {background:none;border-color:transparent;box-shadow:none}

@@ -25,12 +25,22 @@ export function ensureRenpyQuickControls(layout: UISkinLayout): UISkinLayout {
   }) };
 }
 
-/** Nine fixed actions, one row. Geometry is independent of AgentVN's drawer. */
+// Longer names use extra slot width instead of shrinking every label or hiding text.
+export function quickPanelSlots(panel: UILayoutComponent): number {
+  return Math.max(1, Math.ceil(Array.from(panel.customComponent?.quickPanelLabel ?? "").length / 4));
+}
+
+export function quickPanels(components: UILayoutComponent[]) {
+  return components.filter(c => c.visible !== false && c.component_type === "custom_component" && c.customComponent?.quickPanelLabel);
+}
+
+/** Built-in and authored actions share one row. Geometry is independent of AgentVN's drawer. */
 export function resolveRenpyQuickBar(
   frame: { width: number; height: number },
   safeBounds: { x: number; y: number; width: number; height: number },
   button: { width: number; height: number } = { width: 62, height: 32 },
   authoredRect?: UILayoutRect,
+  extraButtons = 0,
 ) {
   const width = Math.max(1, frame.width);
   const height = Math.max(1, frame.height);
@@ -40,7 +50,8 @@ export function resolveRenpyQuickBar(
   const baseButtonWidth = Math.max(1, button.width);
   const baseButtonHeight = Math.max(1, button.height);
   const baseGap = 6;
-  const baseWidth = RENPY_QUICK_CONTROLS.length * baseButtonWidth + (RENPY_QUICK_CONTROLS.length - 1) * baseGap;
+  const count = RENPY_QUICK_CONTROLS.length + extraButtons;
+  const baseWidth = count * baseButtonWidth + (count - 1) * baseGap;
   const baseHeight = baseButtonHeight;
   const margin = Math.min(8 * viewportScale, safeWidth / 16, safeHeight / 16);
   let scale = Math.max(0.001, Math.min(viewportScale,

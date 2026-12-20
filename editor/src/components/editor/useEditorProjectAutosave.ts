@@ -18,7 +18,7 @@ function recoveryMetadataRevision(project: EditorProjectFile): string {
 }
 
 /** One coalesced graph+metadata writer; switching workspaces flushes pending edits. */
-export function useEditorProjectAutosave() {
+export function useEditorProjectAutosave(drag: { readonly current: { dragging: boolean } }) {
   useEffect(() => {
     let disposed = false;
     let timer: number | undefined;
@@ -90,9 +90,20 @@ export function useEditorProjectAutosave() {
         if (!disposed && pending) { pending = false; void flush(); }
       }
     };
+    // Starting the previous position's full-project write in the middle of a
+    // new drag blocks pointer input. Only defer the ordinary debounce, never
+    // the original deadline, page hide, workspace switch or manual saves.
+    const flushWhenIdle = () => {
+      if (disposed) return;
+      if (drag.current.dragging) {
+        timer = window.setTimeout(flushWhenIdle, 150);
+        return;
+      }
+      void flush();
+    };
     const schedule = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => { void flush(); }, 800);
+      timer = window.setTimeout(flushWhenIdle, 800);
       // Typing and dragging may never pause for 800ms. Keep the deadline from
       // the first edit, while still coalescing writes through the shared queue.
       if (deadlineTimer === undefined) {
@@ -145,5 +156,5 @@ export function useEditorProjectAutosave() {
       window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, []);
+  }, [drag]);
 }

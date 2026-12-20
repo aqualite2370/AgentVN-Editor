@@ -1,3 +1,4 @@
+import { validQuickPanelLabel } from './customComponent';
 import type {
   CustomComponentAction,
   CustomComponentBinding,
@@ -139,6 +140,7 @@ export function parseCustomComponentMarkup(html: string, css: string, options: {
 
   const syntheticRoot: CustomComponentNode = { tag: "div", children: [] };
   const stack: Array<{ node: CustomComponentNode; sourceTag: string }> = [{ node: syntheticRoot, sourceTag: "#root" }];
+  let quickPanelLabel: string | undefined;
   let nodeCount = 0;
   const tokens = html.match(/<!--[\s\S]*?-->|<\/?[A-Za-z][^>]*>|[^<]+|</g) ?? [];
   if (tokens.join("") !== html) issues.push("HTML 包含无法解析的标记。");
@@ -191,6 +193,13 @@ export function parseCustomComponentMarkup(html: string, css: string, options: {
       continue;
     }
     const allowedAttributes = new Set(["class", "type", "data-bind", "data-action", "data-asset", "aria-label"]);
+    if (!options.contentSlot && stack.length === 1 && sourceTag === "div" && attributes.class === "root") {
+      allowedAttributes.add("data-quick-panel");
+      if ("data-quick-panel" in attributes) {
+        quickPanelLabel = attributes["data-quick-panel"];
+        if (!validQuickPanelLabel(quickPanelLabel)) issues.push("快捷栏入口需要 1–8 个可见字符。");
+      }
+    }
     if (options.contentSlot && sourceTag === "slot") allowedAttributes.add("name");
     for (const name of Object.keys(attributes)) {
       if (!allowedAttributes.has(name)) issues.push(`属性“${name}”不受支持。`);
@@ -213,6 +222,8 @@ export function parseCustomComponentMarkup(html: string, css: string, options: {
       issues.push("AgentVN 动作只能绑定到 button 节点。");
     if (attributes["data-bind"] && !BINDINGS.has(attributes["data-bind"] as CustomComponentBinding))
       issues.push(`数据绑定“${attributes["data-bind"]}”不在授权字段清单中。`);
+    if (quickPanelLabel && attributes["data-action"] && attributes["data-action"] !== "close_menu")
+      issues.push("快捷栏面板只支持返回剧情（close_menu）。");
     if (attributes["data-action"] && !ACTIONS.has(attributes["data-action"] as CustomComponentAction))
       issues.push(`动作“${attributes["data-action"]}”不在 AgentVN 白名单中。`);
     const node: CustomComponentNode = {
@@ -244,7 +255,7 @@ export function parseCustomComponentMarkup(html: string, css: string, options: {
   if (issues.length) return { ok: false, issues };
   return {
     ok: true,
-    component: { schemaVersion: 1, root: syntheticRoot.children[0], styles },
+    component: { schemaVersion: 1, root: syntheticRoot.children[0], styles, ...(quickPanelLabel ? { quickPanelLabel } : {}) },
     issues: [],
   };
 }

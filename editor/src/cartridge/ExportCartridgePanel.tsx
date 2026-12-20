@@ -1,3 +1,6 @@
+import './package-languages.css';
+import { releaseLanguageCounts } from './storyLanguageExport';
+import { storyLanguages, type StoryLanguage } from '../../../shared/cartridge/storyTranslations';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useReactFlow } from "@xyflow/react";
 import {
@@ -337,6 +340,7 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
   const project = useProjectStore();
   const reactFlow = useReactFlow();
   const script = useMemo(() => applyProjectRuntimeSettingsToScript(exportScript() as RuntimeScript, project.settings), [exportScript, nodes, edges, project.settings]);
+  const localeSummary = useMemo(() => releaseLanguageCounts(script), [script]);
   const initialPackageDraft = useMemo<Partial<PackageTaskDraft>>(() => ({
     gameId: normalizeGameId(script.game_id || project.projectId || "agentvn_game") || "agentvn_game",
     title: project.title,
@@ -390,6 +394,16 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
     windowsEnvResult: packageSessionState.windowsEnvResult,
     windowsEnvBusy: packageSessionState.windowsEnvBusy,
   };
+  const selectedLanguages = project.settings.releaseStoryLanguages;
+  const releaseLanguages = selectedLanguages === undefined ? localeSummary.available
+    : localeSummary.available.filter(code => selectedLanguages.includes(code));
+  const toggleReleaseLanguage = (code: StoryLanguage) => {
+    const current = useProjectStore.getState();
+    if (current.projectId !== project.projectId) return;
+    const selection = current.settings.releaseStoryLanguages ?? localeSummary.available;
+    current.setReleaseStoryLanguages(selection.includes(code)
+      ? selection.filter(value => value !== code) : [...selection, code]);
+  };
   const setMode = (value: PackageExportMode) => packageSession.setDraft({ mode: value });
   const setTargetPlatform = (value: PackageTargetPlatform) => packageSession.setDraft({ targetPlatform: value });
   const setGameId = (value: string) => packageSession.setDraft({ gameId: value });
@@ -432,7 +446,7 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
   const stageViewportRef = useRef<HTMLElement | null>(null);
   const gameIdRef = useRef<HTMLInputElement>(null);
   const androidIdRef = useRef<HTMLInputElement>(null);
-  const requestedIdentityFocus = useRef<{ projectId: string; field: "game" | "android" } | undefined>(undefined);
+  const requestedIdentityFocus = useRef<{ projectId: string; field: "game" | "android" | "title" | "author" | "description" } | undefined>(undefined);
   const exportButtonRef = useRef<HTMLButtonElement | null>(null);
   const preflightDetailTriggerRef = useRef<HTMLButtonElement | null>(null);
   const exportProgressStepRef = useRef(0);
@@ -443,6 +457,10 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
   const packageAppearance = project.settings.packageAppearance ?? {};
   const scan = useMemo(() => collectProjectAssets(script, manifestAssets), [manifestAssets, script]);
   const assetAudit = useMemo(() => buildProjectAssetAudit(nodes, project.assetManifest, { includeOptional: true }), [nodes, project.assetManifest]);
+  const [requestedAssetPage, setAssetPage] = useState(0);
+  const assetPageSize = 10;
+  const assetPages = Math.ceil(assetAudit.pending.length / assetPageSize);
+  const assetPage = Math.max(0, Math.min(requestedAssetPage, assetPages - 1));
   const preflight = useMemo(() => runExportPreflight({
     script,
     nodes,
@@ -555,6 +573,12 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
             ? "等待选择输出目录"
             : "准备就绪";
   const passedCheckCount = preflight.checks.filter((check) => check.status === "pass").length;
+  const checkOrder = { blocked: 0, warning: 1, pass: 2 };
+  const orderedChecks = [...preflight.checks].sort((a,b) => checkOrder[a.status] - checkOrder[b.status]);
+  const missingMetadata = (["title", "author", "description"] as const).flatMap(field => {
+    const issue = preflight.blockers.find(item => item.code === `${field}_required`);
+    return issue ? [{field, message: issue.message}] : [];
+  });
   const workspaceStages = [
     {
       id: "settings" as const,
@@ -746,7 +770,8 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
       const request = requestedIdentityFocus.current;
       requestedIdentityFocus.current = undefined;
       if (workspaceStage === "settings" && request?.projectId === project.projectId) {
-        const field = request.field === "android" ? androidIdRef.current : gameIdRef.current;
+        const field = request.field === "android" ? androidIdRef.current : request.field === "game" ? gameIdRef.current
+          : stageViewportRef.current?.querySelector<HTMLElement>(`[data-help-key="package.${request.field}"]`);
         if (field && !field.matches(":disabled")) {
           field.scrollIntoView({ block: "center", inline: "nearest", behavior: "auto" });
           field.focus({ preventScroll: true });
@@ -758,7 +783,7 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
     return () => window.cancelAnimationFrame(frame);
   }, [project.projectId, workspaceStage]);
 
-  function locateReleaseIdentity(field: "game" | "android") {
+  function locateReleaseIdentity(field: "game" | "android" | "title" | "author" | "description") {
     requestedIdentityFocus.current = { projectId: project.projectId, field };
     setWorkspaceStage("settings");
   }
@@ -1277,6 +1302,7 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
         author: author.trim(),
         version,
         language,
+        storyLanguages: releaseLanguages,
         description: description.trim(),
         includeGallery,
         includeMetadata,
@@ -1803,7 +1829,20 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
                         <small id="android-package-identity-hint">{androidIdIssue ?? "覆盖更新时，包名必须与已发布 APK 一致。"}</small>
                       </label>
                     )}
-                    <label>语言<input value={language} onChange={(event) => setLanguage(event.target.value)} title="游戏语言" data-help-key="package.language" /></label>
+                    <label>原文语言<input value={language} onChange={(event) => setLanguage(event.target.value)} title="游戏语言" data-help-key="package.language" /></label>
+                    {!!localeSummary.available.length && <div className="package-description-field package-languages" role="group" aria-label="随游戏发布的译文">
+                      <span>随游戏发布的译文</span>
+                      <div className="package-language-options">
+                        {localeSummary.available.map(code => {
+                          const selected = releaseLanguages.includes(code);
+                          return <button key={code} type="button" aria-pressed={selected} disabled={isExporting}
+                            onClick={() => toggleReleaseLanguage(code)}>
+                            {storyLanguages[code]} <small>{localeSummary.counts.get(code)} / {localeSummary.total}</small>
+                          </button>;
+                        })}
+                      </div>
+                      <small>{!releaseLanguages.length ? '仅发布原文' : '未译内容显示原文'}</small>
+                    </div>}
                     <label className="package-description-field">
                       游戏简介
                       <textarea value={description} onChange={(event) => setDescription(event.target.value)} title="游戏简介" data-help-key="package.description" />
@@ -1856,16 +1895,25 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
                     <div><dt>音频/演出可选项</dt><dd>{assetAudit.optional_audio_performance.length}</dd></div>
                   </dl>
                   {assetAudit.pending.length > 0 ? (
+                    <>
+                    {assetPages > 1 && (
+                      <nav className="asset-preflight-pages" aria-label="待处理素材分页">
+                        <button type="button" disabled={assetPage === 0} onClick={() => setAssetPage(assetPage - 1)}>上一页</button>
+                        <span aria-live="polite">第 {assetPage + 1} / {assetPages} 页</span>
+                        <button type="button" disabled={assetPage === assetPages - 1} onClick={() => setAssetPage(assetPage + 1)}>下一页</button>
+                      </nav>
+                    )}
                     <div className="asset-preflight-list">
-                      {assetAudit.pending.slice(0, 10).map((item) => (
+                      {assetAudit.pending.slice(assetPage * assetPageSize, (assetPage + 1) * assetPageSize).map((item) => (
                         <button type="button" key={item.id} data-help-key="package.assetPreflightItem" onClick={() => locateNode(item.node_id)} disabled={!item.node_id}>
                           <span>{item.optional ? "可选" : item.placeholder ? "占位" : "缺失"}</span>
                           <strong>{item.scene_title}</strong>
-                          <small>{item.label}</small>
+                          <small>{item.command_index != null && `事件 ${item.command_index + 1} · `}{item.label}</small>
                           <ChevronRight size={15} aria-hidden="true" />
                         </button>
                       ))}
                     </div>
+                    </>
                   ) : (
                     <p className="inline-status">视觉资源已满足发布要求。</p>
                   )}
@@ -1881,13 +1929,20 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
                   <span>03</span>
                   <div>
                     <h2 id="package-checks-title">发布检查</h2>
-                    <p>检查详情按需打开，主页面只保留结论。</p>
                   </div>
                 </div>
                 <strong className={`is-${preflight.status}`}>{preflightStatusLabels[preflight.status]}</strong>
               </header>
 
               <section className={`package-section preflight-panel is-${preflight.status}`} aria-live="polite">
+                {missingMetadata.map(({field, message}) => (
+                  <div key={field} className="release-repair">
+                    <CircleX size={16}/><span>{message}</span>
+                    <button type="button" disabled={isExporting} onClick={() => locateReleaseIdentity(field)}>
+                      定位到{({title:"游戏标题", author:"作者", description:"游戏简介"})[field]}
+                    </button>
+                  </div>
+                ))}
                 <div className="preflight-overview">
                   <div>
                     <span>总体状态</span>
@@ -1905,7 +1960,7 @@ export function ExportCartridgePanel({ onClose }: { onClose: () => void }) {
                   ))}
                 </div>
                 <div className="preflight-checks">
-                  {preflight.checks.map((item) => (
+                  {orderedChecks.map((item) => (
                     <PreflightCheckRow key={item.id} check={item} onOpen={openPreflightDetail}
                       expanded={widePreflight ? !preflightDetailClosing && preflightDetailCheck?.id === item.id : undefined} />
                   ))}

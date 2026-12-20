@@ -1,6 +1,17 @@
 export type AdvancedToolsTab = "settings" | "layout" | "theme" | "novel" | "assets" | "library" | "animation" | "preview" | "providers" | "history";
 
+export interface NovelReturnPoint {
+  projectId: string;
+  sessionId: string;
+  search?: string;
+  selectedOnly?: boolean;
+  listTop?: number;
+  briefOpen?: boolean;
+  advancedOpen?: boolean;
+}
+
 export interface AdvancedToolsRequest {
+  novelReturn?: NovelReturnPoint;
   id: string;
   tab: AdvancedToolsTab;
   title?: string;

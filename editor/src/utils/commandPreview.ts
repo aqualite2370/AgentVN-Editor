@@ -12,7 +12,7 @@ export function commandPreview(command: GameCommand): string {
     case "background":
       return transitionDisplayLabel(command) ? `切换背景 / 过场：${transitionDisplayLabel(command)}` : "切换背景";
     case "show_image":
-      return `展示图片：${command.image_display_name?.trim() || command.image_id || "未选择素材"}`;
+      return `展示媒体：${command.image_display_name?.trim() || command.image_id || "未选择素材"}`;
     case "video":
       return `播放过场视频：${command.video_id || "未选择素材"}`;
     case "sprite":

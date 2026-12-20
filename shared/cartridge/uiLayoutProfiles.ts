@@ -252,6 +252,7 @@ export function createRenpyUILayout(): UISkinLayout {
     } else if (component.component_type === "quick_menu") {
       component.style = {
         ...component.style,
+        quickMenuTransparent: true,
         backgroundColor: "#111111",
         color: "#ffffff",
         borderColor: "#555555",

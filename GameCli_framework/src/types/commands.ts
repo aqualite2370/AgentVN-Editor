@@ -1,7 +1,7 @@
 import type { CharacterSpriteAnimationConfig } from "../../../shared/animation/characterAnimation";
 import type { VisualTransitionConfig } from "../../../shared/animation/visualTransition";
 import type { CameraCommand as SharedCameraCommand } from "../../../shared/camera/cameraMotion";
-import type { BackgroundFit, BubblePositionConfig, DialogPresentationMode, DialogVisualStyle } from "../../../shared/cartridge/types";
+import type { BackgroundFit, BubblePositionConfig, DialogPresentationMode, DialogVisualStyle, PortraitAdjustment } from "../../../shared/cartridge/types";
 import type { UILayoutComponentStyle } from "../../../shared/cartridge/uiSkin";
 
 export type CharacterSide = "left" | "right" | "center";
@@ -11,7 +11,10 @@ export type BgmAction = "play" | "stop";
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 export interface DialogCommand {
+  translations?: import("../../../shared/cartridge/storyTranslations").StoryTranslations;
   type: "dialog";
+  speaker_mode?: "hidden" | "alias";
+  speaker_alias?: string;
   presentation_mode?: DialogPresentationMode;
   bubble_position?: BubblePositionConfig;
   clear_nvl_page_before?: boolean;
@@ -19,6 +22,7 @@ export interface DialogCommand {
   text: string;
   emotion?: string | null;
   portrait?: string | null;
+  portrait_adjustment?: PortraitAdjustment | null;
   voice?: string | null;
   side?: CharacterSide | null;
   font_asset_id?: string | null;
@@ -27,6 +31,7 @@ export interface DialogCommand {
 }
 
 export interface NarrationCommand {
+  translations?: import("../../../shared/cartridge/storyTranslations").StoryTranslations;
   type: "narration";
   presentation_mode?: DialogPresentationMode;
   bubble_position?: BubblePositionConfig;
@@ -45,14 +50,17 @@ export interface HideDialogCommand {
 export interface BackgroundCommand {
   type: "background";
   background_id: string;
+  playback?: import("../../../shared/cartridge/mediaPlayback").MediaPlayback;
   background_fit?: BackgroundFit;
   transition?: string | null;
   transition_config?: VisualTransitionConfig | null;
 }
 
 export interface ShowImageCommand {
+  display_area?: import("../../../shared/cartridge/mediaArea").MediaArea;
   type: "show_image";
   image_id: string;
+  playback?: import("../../../shared/cartridge/mediaPlayback").MediaPlayback;
   image_fit?: BackgroundFit;
   image_display_name?: string | null;
   caption?: string | null;
@@ -64,6 +72,7 @@ export interface ShowImageCommand {
 export interface VideoCommand {
   type: "video";
   video_id: string;
+  playback?: import("../../../shared/cartridge/mediaPlayback").MediaPlayback;
   video_fit?: BackgroundFit;
   fade_in_ms?: number;
   fade_out_ms?: number;
@@ -76,6 +85,7 @@ export interface SpriteCommand {
   position?: string | null;
   offset_x?: number | null;
   offset_y?: number | null;
+  align_visible_height?: boolean | null;
   layer?: number | null;
   animation?: string | null;
   animation_config?: CharacterSpriteAnimationConfig | null;
@@ -85,6 +95,7 @@ export interface SpriteCommand {
 }
 
 export interface Choice {
+  translations?: import("../../../shared/cartridge/storyTranslations").StoryTranslations;
   choice_id: string;
   choice_display_name?: string | null;
   text: string;

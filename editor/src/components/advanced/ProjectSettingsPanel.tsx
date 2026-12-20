@@ -183,7 +183,7 @@ function isHexColor(value: unknown): value is string {
   return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
 }
 
-export function ProjectSettingsPanel() {
+export function ProjectSettingsPanel({ onEditSpeaker }: { onEditSpeaker?: () => void }) {
   const [editorBackgroundError, setEditorBackgroundError] = useState<string | undefined>();
   const editorBackgroundInputRef = useRef<HTMLInputElement>(null);
   const title = useProjectStore((state) => state.title);
@@ -286,10 +286,17 @@ export function ProjectSettingsPanel() {
 
   return (
     <section className="advanced-card project-settings-panel">
-      <h3>项目设置</h3>
-      <p>项目元数据用于识别工程；玩家端字体、首页、设置页图片会写入导出的卡带和独立包。</p>
-
-      <div className="form-grid">
+      <div className="project-jump" role="group" aria-label="项目设置分区">
+        {([['base', '工程'], ['editing', '编辑器'], ['visual', '字体与标题'], ['dialog', '对白与发言'], ['story', '剧情与画廊'], ['about', '关于']] as const).map(([id, label]) => (
+          <button key={id} type="button" onClick={event => {
+            const root = event.currentTarget.closest('.project-settings-panel');
+            const target = root?.querySelector<HTMLElement>('[data-section="' + id + '"]');
+            target?.focus({ preventScroll: true });
+            target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          }}>{label}</button>
+        ))}
+      </div>
+      <div className="form-grid" tabIndex={-1} data-section="base">
         <label>
           项目名称
           <input
@@ -348,7 +355,7 @@ export function ProjectSettingsPanel() {
         />
       )}
 
-      <section className="package-appearance-setting editor-hover-help-setting">
+      <section className="package-appearance-setting editor-hover-help-setting" tabIndex={-1} data-section="editing">
         <header>
           <div>
             <strong><CircleHelp size={16} /> 鼠标悬停提示</strong>
@@ -441,7 +448,7 @@ export function ProjectSettingsPanel() {
         </div>
       </section>
 
-      <section className="runtime-font-setting package-appearance-setting">
+      <section className="runtime-font-setting package-appearance-setting" tabIndex={-1} data-section="visual">
         <header>
           <div>
             <strong><Type size={16} /> 玩家端默认字体</strong>
@@ -602,7 +609,7 @@ export function ProjectSettingsPanel() {
         </div>
       </section>
 
-      <section className="package-appearance-setting dialog-presentation-setting">
+      <section className="package-appearance-setting dialog-presentation-setting" tabIndex={-1} data-section="dialog">
         <header><div><strong>对白呈现默认</strong>
           <p>节点显式设置优先，其次角色默认，最后工程默认；旁白只继承工程默认。</p>
         </div></header>
@@ -617,20 +624,27 @@ export function ProjectSettingsPanel() {
       <section className="package-appearance-setting speaker-focus-setting">
         <header>
           <div>
-            <strong><ZoomIn size={16} /> 角色发言聚焦</strong>
-            <p>角色发言时轻微放大其可见立绘；旁白和未显示立绘的角色不会触发聚焦。</p>
+            <strong><ZoomIn size={16} /> 角色发言动效</strong>
+            <p>{speakerFocus.animation ? `动效工作台 · ${speakerFocus.animation.name}` : "角色发言时轻微放大其可见立绘。"}</p>
           </div>
           <label className="check-row">
             <input
               type="checkbox"
               checked={speakerFocus.enabled}
               data-help-key="settings.speakerFocus.enabled"
+              aria-label="启用角色发言聚焦"
               onChange={(event) => setSpeakerFocus({ ...speakerFocus, enabled: event.target.checked })}
             />
             启用
           </label>
         </header>
-        <div className="form-grid">
+        <div className="speaker-motion-links">
+          {onEditSpeaker && <button type="button" onClick={onEditSpeaker}>编辑全局发言动效</button>}
+          {speakerFocus.animation && <button type="button" onClick={() => setSpeakerFocus({ ...speakerFocus, animation: undefined })}>
+            恢复默认放大
+          </button>}
+        </div>
+        {!speakerFocus.animation && <div className="form-grid">
           <label>
             聚焦倍率
             <RangeControl
@@ -657,7 +671,21 @@ export function ProjectSettingsPanel() {
             />
             <output>{speakerFocus.duration_ms} ms</output>
           </label>
-        </div>
+        </div>}
+      </section>
+
+      <section tabIndex={-1} data-section="story" className="package-appearance-setting">
+        <header>
+          <div>
+            <strong>画廊</strong>
+            <p>允许玩家在画廊一次解锁当前版本的全部 CG。</p>
+          </div>
+          <label className="check-row">
+            <input type="checkbox" checked={packageAppearance.allowGalleryUnlock === true}
+              onChange={event => updatePackageAppearance({ allowGalleryUnlock: event.target.checked })}/>
+            允许一键解锁
+          </label>
+        </header>
       </section>
 
       <section className="package-appearance-setting">
@@ -668,6 +696,7 @@ export function ProjectSettingsPanel() {
           </div>
           <label className="check-row">
             <input data-help-key="settings.rollback.enabled"
+              aria-label="启用剧情回退"
               type="checkbox"
               checked={rollback.enabled}
               onChange={(event) => setRollbackSettings({ ...rollback, enabled: event.target.checked })}
@@ -736,11 +765,11 @@ export function ProjectSettingsPanel() {
       <RuntimeVisualAssetsPanel
         appearance={packageAppearance}
         onChange={updatePackageAppearance}
-        onClear={() => setPackageAppearance(packageAppearance.about ? { about: packageAppearance.about } : {})}
+        onClear={() => setPackageAppearance({ about: packageAppearance.about, allowGalleryUnlock: packageAppearance.allowGalleryUnlock })}
         helpPrefix="settings.runtimeVisual"
       />
 
-      <section className="package-appearance-setting runtime-about-copy-setting">
+      <section className="package-appearance-setting runtime-about-copy-setting" tabIndex={-1} data-section="about">
         <header>
           <div>
             <strong><Type size={16} /> 关于面板文案</strong>
@@ -783,7 +812,7 @@ export function ProjectSettingsPanel() {
             <div key={index} className="runtime-about-field-row">
               <input aria-label={`关于字段 ${index + 1} 标签`} value={field.label ?? ""} placeholder="标签" data-help-key="settings.about.fieldLabel" onChange={(event) => updateAboutField(index, { label: event.target.value })} />
               <input aria-label={`关于字段 ${index + 1} 内容`} value={field.value ?? ""} placeholder="内容" data-help-key="settings.about.fieldValue" onChange={(event) => updateAboutField(index, { value: event.target.value })} />
-              <button type="button" data-help-key="settings.about.removeField" onClick={() => removeAboutField(index)}>移除</button>
+              <button type="button" aria-label={`移除关于字段 ${index + 1} ${field.label ?? ""}`} data-help-key="settings.about.removeField" onClick={() => removeAboutField(index)}>移除</button>
             </div>
           ))}
         </div>

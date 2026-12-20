@@ -5,6 +5,9 @@ import { FieldHelp } from "../common/FieldHelp";
 import { LocalizedValueSelect } from "../common/LocalizedValueSelect";
 import { RichSelect } from "../common/RichSelect";
 import { VisualTransitionControls } from "./VisualTransitionControls";
+import { PlaybackFields } from "./PlaybackFields";
+import { playbackDefaults } from "../../../../shared/cartridge/mediaPlayback";
+import { useProjectStore } from "../../store/projectStore";
 
 export function BackgroundCommandEditor({
   command,
@@ -19,10 +22,13 @@ export function BackgroundCommandEditor({
         label="背景素材"
         field="background_id"
         value={command.background_id}
-        allowedTypes={["background"]}
+        allowedTypes={["background", "video"]}
         helpKey="command.background.backgroundId"
-        onChange={(assetId) => onChange({ ...command, background_id: assetId })}
+        onChange={(assetId) => onChange({ ...command, background_id: assetId,
+          playback: useProjectStore.getState().assetManifest.some(a=>a.asset_id===assetId&&a.asset_type==="video")
+            ? playbackDefaults("background") : undefined })}
       />
+      {command.playback && <PlaybackFields use="background" value={command.playback} onChange={playback=>onChange({...command,playback})}/>}
       <label>
         背景显示模式 <FieldHelp field="background_fit" helpKey="command.background.backgroundFit" />
         <RichSelect

@@ -1,4 +1,8 @@
+import { languageCodes, type StoryLanguage } from '../../../shared/cartridge/storyTranslations';
+import { cleanRules, type TranslationRules } from '../utils/translationRules';
 ﻿import { create } from "zustand";
+import { readProjectAnimations, type ProjectAnimation } from "../animation/projectAnimations";
+import { validPlayback } from "../../../shared/cartridge/mediaPlayback";
 import type { AssetRef } from "../types/assets";
 import type { MemoryMode } from "../types/memory";
 import type {
@@ -17,7 +21,7 @@ import type { AboutPanelCopy, BackgroundFit, DialogVisualStyle } from "../../../
 import type { UISkinLayout } from "../../../shared/cartridge/uiSkin";
 import { resolveRuntimeUILayoutSettings, switchRuntimeUILayoutType, updateActiveRuntimeUILayout, type RuntimeLayoutType, type RuntimeUILayoutProfiles } from "../../../shared/cartridge/uiLayoutProfiles";
 import type { UILayoutScreenId } from "../../../shared/cartridge/uiSkin";
-import { DEFAULT_SPRITE_SCALE, sanitizeSpriteScale } from "../../../shared/cartridge/spriteScale";
+import { DEFAULT_SPRITE_SCALE, sanitizeSpritePlacementScale, sanitizeSpriteScale } from "../../../shared/cartridge/spriteScale";
 import { DEFAULT_SPEAKER_FOCUS, sanitizeSpeakerFocus } from "../../../shared/cartridge/speakerFocus";
 import { sanitizeSpriteOffsetX, sanitizeSpriteOffsetY } from "../../../shared/cartridge/spritePlacement";
 import { stableSerialize } from "../utils/stableSerialize";
@@ -67,9 +71,13 @@ interface ProjectActions {
   setAssetManifest: (assets: AssetRef[]) => void;
   setNovelPersistence: (persistence?: NovelPersistenceState) => void;
   setDefaultSpriteScale: (scale: number) => void;
+  setProjectAnimations: (entries: ProjectAnimation[] | undefined) => void;
   setSpriteAnimationDefaults: (defaults: SpriteAnimationDefaults) => void;
   setDefaultDialogPresentation: (mode: DialogPresentationMode) => void;
   setCharacterDialogPresentation: (characterId: string, mode?: DialogPresentationMode) => void;
+  setTranslationRules: (rules: TranslationRules) => void;
+  setReleaseStoryLanguages: (codes: StoryLanguage[]) => void;
+  setCharacterDisplayName: (characterId: string, name: string) => void;
   setSpeakerFocus: (speakerFocus: ProjectState["settings"]["speakerFocus"]) => void;
   setRollbackSettings: (rollback: ProjectState["settings"]["rollback"]) => void;
 }
@@ -200,9 +208,11 @@ function sanitizePackageAppearance(value: unknown, assets?: AssetRef[]): Package
   const source = isRecord(value) ? value : {};
   const assetIds = assets ? new Set(assets.map((asset) => asset.asset_id)) : undefined;
   return {
+    ...(source.allowGalleryUnlock === true ? { allowGalleryUnlock: true } : {}),
     coverAssetId: sanitizeAssetId(source.coverAssetId, assetIds),
     titleBackgroundAssetId: sanitizeAssetId(source.titleBackgroundAssetId, assetIds),
     titleBackgroundVideoAssetId: sanitizeAssetId(source.titleBackgroundVideoAssetId, assetIds),
+    titlePlayback: validPlayback(source.titlePlayback, "title") ? source.titlePlayback : undefined,
     titleBackgroundFit: sanitizeBackgroundFit(source.titleBackgroundFit),
     titleBackgroundDimming: sanitizeShellBackgroundDimming(source.titleBackgroundDimming, 0.18),
     iconAssetId: sanitizeAssetId(source.iconAssetId, assetIds),
@@ -328,7 +338,8 @@ function sanitizeCharacterSpriteLayouts(value: unknown): Record<string, Characte
         : null,
       offset_x: sanitizeSpriteOffsetX(rawLayout.offset_x),
       offset_y: sanitizeSpriteOffsetY(rawLayout.offset_y),
-      scale: sanitizeSpriteScale(rawLayout.scale, DEFAULT_SPRITE_SCALE),
+      ...(rawLayout.align_visible_height === true ? { align_visible_height: true } : {}),
+      scale: sanitizeSpritePlacementScale(rawLayout.scale, DEFAULT_SPRITE_SCALE),
     };
   }
   return layouts;
@@ -391,7 +402,7 @@ function sanitizeAssetLibrary(value: unknown, assets?: AssetRef[]): AssetLibrary
   return { folders: safeFolders, assetLocations };
 }
 
-function defaultSettings(): ProjectState["settings"] {
+function defaultSettings(newProject = false): ProjectState["settings"] {
   return {
     defaultMemoryMode: "hybrid",
     defaultSpriteScale: DEFAULT_SPRITE_SCALE,
@@ -406,7 +417,7 @@ function defaultSettings(): ProjectState["settings"] {
     },
     packageAppearance: sanitizePackageAppearance(undefined),
     editorAppearance: sanitizeEditorAppearance(undefined),
-    ...resolveRuntimeUILayoutSettings(),
+    ...(newProject ? switchRuntimeUILayoutType({}, "renpy") : resolveRuntimeUILayoutSettings()),
     characterDisplayNames: {},
     characterDialogStyles: {},
     characterSpriteLayouts: {},
@@ -420,6 +431,7 @@ function sanitizeSettings(settings?: Record<string, unknown>, assets?: AssetRef[
   return {
     defaultMemoryMode: next.defaultMemoryMode,
     defaultSpriteScale: sanitizeSpriteScale(next.defaultSpriteScale, DEFAULT_SPRITE_SCALE),
+    projectAnimations: readProjectAnimations(next.projectAnimations),
     spriteAnimationDefaults: validateSpriteAnimationDefaults(next.spriteAnimationDefaults),
     defaultDialogPresentation: isDialogPresentationMode(next.defaultDialogPresentation)
       ? next.defaultDialogPresentation : undefined,
@@ -439,6 +451,9 @@ function sanitizeSettings(settings?: Record<string, unknown>, assets?: AssetRef[
       runtimeUILayout: next.runtimeUILayout,
       runtimeUILayoutProfiles: (settings as Partial<ProjectState["settings"]> | undefined)?.runtimeUILayoutProfiles,
     }),
+    translationRules: cleanRules(next.translationRules),
+    releaseStoryLanguages: next.releaseStoryLanguages === undefined ? undefined
+      : languageCodes.filter(code => Array.isArray(next.releaseStoryLanguages) && next.releaseStoryLanguages.includes(code)),
     characterDisplayNames: sanitizeCharacterDisplayNames(next.characterDisplayNames),
     characterDialogStyles: sanitizeCharacterDialogStyles(next.characterDialogStyles, assets),
     characterSpriteLayouts: sanitizeCharacterSpriteLayouts(next.characterSpriteLayouts),
@@ -459,7 +474,7 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
       updatedAt: now,
       assetManifest: [],
       recentFiles: [],
-      settings: defaultSettings(),
+      settings: defaultSettings(true),
 
       setMetadata: (metadata) =>
         set({
@@ -479,7 +494,7 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
           updatedAt: timestamp,
           assetManifest: [],
           recentFiles: [],
-          settings: defaultSettings(),
+          settings: defaultSettings(true),
         });
       },
 
@@ -509,6 +524,9 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
           updatedAt: new Date().toISOString(),
         })),
 
+      setProjectAnimations: (projectAnimations) =>
+        set(state => ({ settings: { ...state.settings, projectAnimations }, updatedAt: new Date().toISOString() })),
+
       setSpriteAnimationDefaults: (defaults) => {
         const spriteAnimationDefaults = validateSpriteAnimationDefaults(defaults);
         set((state) => ({ settings: { ...state.settings, spriteAnimationDefaults }, updatedAt: new Date().toISOString() }));
@@ -522,6 +540,20 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         }));
       },
 
+      setReleaseStoryLanguages: codes => set(state => ({
+        settings: { ...state.settings, releaseStoryLanguages: languageCodes.filter(code => codes.includes(code)) },
+        updatedAt: new Date().toISOString(),
+      })),
+      setTranslationRules: rules => set(state => ({
+        settings: { ...state.settings, translationRules: cleanRules(rules) }, updatedAt: new Date().toISOString(),
+      })),
+      setCharacterDisplayName: (characterId, name) => {
+        const id = characterId.trim();
+        if (!id || !name.trim()) return;
+        set(state => ({ settings: { ...state.settings, characterDisplayNames: {
+          ...state.settings.characterDisplayNames, [id]: name.trim().slice(0, 80),
+        } }, updatedAt: new Date().toISOString() }));
+      },
       setCharacterDialogPresentation: (characterId, mode) => {
         const id = characterId.trim();
         if (!id || (mode !== undefined && !isDialogPresentationMode(mode))) return;
@@ -657,7 +689,8 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
               position: layout.position?.trim() || null,
               offset_x: sanitizeSpriteOffsetX(layout.offset_x),
               offset_y: sanitizeSpriteOffsetY(layout.offset_y),
-              scale: sanitizeSpriteScale(layout.scale, DEFAULT_SPRITE_SCALE),
+              ...(layout.align_visible_height === true ? { align_visible_height: true } : {}),
+              scale: sanitizeSpritePlacementScale(layout.scale, DEFAULT_SPRITE_SCALE),
             };
           } else {
             delete characterSpriteLayouts[id];

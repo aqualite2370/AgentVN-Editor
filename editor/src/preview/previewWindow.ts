@@ -107,7 +107,7 @@ function runtimePreviewUrl(): URL {
 }
 
 async function openBrowserPreview(request: GameCliPreviewRequest, statusMessage?: string): Promise<PreviewLaunchResult> {
-  request.onProgress?.({ phase: "browser", percent: 10, message: "Opening browser GameCLI preview window." });
+  request.onProgress?.({ phase: "browser", percent: 10, message: "正在打开预览窗口…" });
   const url = runtimePreviewUrl();
   const target = window.open(url.toString(), "agentvn-gamecli-preview");
   if (!target) {
@@ -115,7 +115,7 @@ async function openBrowserPreview(request: GameCliPreviewRequest, statusMessage?
   }
   browserPreviewWindow = target;
 
-  request.onProgress?.({ phase: "browser", percent: 48, message: "Sending temporary cartridge to browser preview window." });
+  request.onProgress?.({ phase: "browser", percent: 48, message: "正在连接播放器…" });
   const previewNonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const previewMessage = {
     type: "agentvn.runtime.preview",
@@ -125,14 +125,50 @@ async function openBrowserPreview(request: GameCliPreviewRequest, statusMessage?
     previewOptions: { unlockAllGallery: request.previewOptions?.unlockAllGallery === true },
   };
 
-  for (const delayMs of [250, 750, 1400, 2400, 4000, 6500, 9000]) {
-    window.setTimeout(() => target.postMessage(previewMessage, url.origin), delayMs);
-  }
-
-  request.onProgress?.({ phase: "browser", percent: 100, message: "Temporary cartridge sent to browser preview window." });
+  // Retry only the small readiness query. A large cartridge is sent once,
+  // after the named window has installed its message handler.
+  await new Promise<void>((resolve, reject) => {
+    let sent = false;
+    let finished = false;
+    let deadline = performance.now() + 10000;
+    function finish(error?: Error) {
+      if (finished) return;
+      finished = true;
+      window.clearInterval(timer);
+      window.removeEventListener("message", receive);
+      if (error) reject(error);
+      else resolve();
+    }
+    function receive(event: MessageEvent) {
+      if (event.source !== target || event.origin !== url.origin || event.data?.previewNonce !== previewNonce) return;
+      if (!sent && event.data.type === "agentvn.runtime.preview.ready") {
+        sent = true;
+        deadline = performance.now() + 60000;
+        try {
+          target?.postMessage(previewMessage, url.origin, [previewMessage.cartridgeBuffer]);
+          request.onProgress?.({ phase: "browser", percent: 75, message: "正在载入预览工程…" });
+        } catch (cause) {
+          finish(cause instanceof Error ? cause : new Error("预览工程发送失败，请重试。"));
+        }
+      } else if (sent && event.data.type === "agentvn.runtime.preview.result") {
+        finish(event.data.loaded === true ? undefined : new Error("预览工程加载失败，请查看播放器中的错误信息。"));
+      }
+    }
+    function poll() {
+      if (target?.closed || browserPreviewWindow !== target) return finish(new Error("预览窗口已关闭，请重新启动预览。"));
+      if (performance.now() >= deadline) {
+        return finish(new Error(sent ? "播放器未确认加载，请检查预览窗口。" : "未连接到播放器，请检查预览服务后重试。"));
+      }
+      if (!sent) target?.postMessage({ type: "agentvn.runtime.preview.query", previewNonce }, url.origin);
+    }
+    const timer = window.setInterval(poll, 250);
+    window.addEventListener("message", receive);
+    poll();
+  });
+  request.onProgress?.({ phase: "browser", percent: 100, message: "播放器已载入预览工程。" });
   return {
     mode: "browser",
-    message: statusMessage ?? "Opened the browser GameCLI preview window and sent the temporary cartridge.",
+    message: statusMessage ?? "播放器已载入预览工程。",
   };
 }
 

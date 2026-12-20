@@ -17,6 +17,7 @@ import "./styles/editor-disclosures.css";
 import "./styles/editor-number-input.css";
 import { App } from "./app/App";
 import "../../shared/ui/slowFocusGlow.css";
+import "./styles/scene-desk.css";
 import { installGlobalErrorLogging } from "../../shared/logging/frontendErrorLogger";
 import { installNativeInteractionGuards } from "../../shared/ui/nativeInteractionGuards";
 

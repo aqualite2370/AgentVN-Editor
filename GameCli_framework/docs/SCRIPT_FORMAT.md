@@ -269,7 +269,7 @@ Sprite commands control character standees:
 }
 ```
 
-`offset_x` and `offset_y` are optional signed percentages of the runtime stage. They preserve old projects when omitted, are applied outside the character animation transform, and are validated to `-40..40` for X and `-30..30` for Y.
+`offset_x` and `offset_y` are optional finite signed percentages of the runtime stage. They are applied outside the character animation transform. `scale` is an optional finite positive multiplier. The Editor's placement sliders cover `-40..40` for X, `-30..30` for Y and `0.5..2` for scale. Manually entered values can exceed the slider ranges.
 
 `layer` controls standee depth and accepts integers from `-1000` to `1000`; larger values render in front. Missing or `null` values inherit the same character's current layer, while a new character defaults to effective layer `0`. Equal layers retain appearance order, and changing a layer does not move the standee horizontally.
 

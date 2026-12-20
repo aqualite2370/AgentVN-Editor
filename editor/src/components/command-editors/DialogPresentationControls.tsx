@@ -10,7 +10,8 @@ const modes = [
   { value: "bubble", label: "气泡对白" },
 ];
 
-export function DialogPresentationControls({ command, onChange }: {
+export function DialogPresentationControls({ command, onChange, compact }: {
+  compact?: boolean;
   command: { type: "dialog" | "narration"; character_id?: string;
     presentation_mode?: DialogPresentationMode; clear_nvl_page_before?: boolean;
     bubble_position?: BubblePositionConfig };
@@ -41,19 +42,19 @@ export function DialogPresentationControls({ command, onChange }: {
         }} />
     </label>;
   };
-  return <>
+  const controls = <>
     <label>{command.type === "dialog" ? "对白呈现方式" : "旁白呈现方式"} <FieldHelp field="presentation_mode" />
       <RichSelect ariaLabel={command.type === "dialog" ? "对白呈现方式" : "旁白呈现方式"}
         value={command.presentation_mode ?? "inherit"} variant="compact"
         options={[{ value: "inherit", label: command.type === "dialog" ? "继承角色 / 工程默认" : "继承工程默认" }, ...modes]}
         onChange={value => onChange({ presentation_mode: value === "inherit" ? undefined : value as DialogPresentationMode })} />
     </label>
-    <output data-testid="dialog-presentation-source">{source} · {modes.find(mode => mode.value === effective)?.label}</output>
+    {!compact && <output data-testid="dialog-presentation-source">{source} · {modes.find(mode => mode.value === effective)?.label}</output>}
     {characterId && <label>角色默认呈现方式
       <RichSelect ariaLabel="角色默认呈现方式" variant="compact" value={characterMode ?? "inherit"}
         options={[{ value: "inherit", label: "继承工程默认" }, ...modes]}
         onChange={value => setCharacterMode(characterId, value === "inherit" ? undefined : value as DialogPresentationMode)} />
-      <small>只影响未显式指定呈现方式的“{characterId}”对白。</small>
+      <small>只影响该角色未单独设置呈现方式的对白。</small>
     </label>}
     {effective === "nvl" && <label className="nvl-clear-page-toggle">
       <input type="checkbox" checked={Boolean(command.clear_nvl_page_before)}
@@ -74,4 +75,9 @@ export function DialogPresentationControls({ command, onChange }: {
       <small>相对于游戏画面；自动避让安全边缘和快捷栏。角色不在场时显示于上部安全位置。</small>
     </fieldset>}
   </>;
+  if (!compact) return controls;
+  return <details className="desk-settings">
+    <summary data-testid="dialog-presentation-source">{modes.find(mode => mode.value === effective)?.label}　{source}</summary>
+    <div className="form-grid">{controls}</div>
+  </details>;
 }

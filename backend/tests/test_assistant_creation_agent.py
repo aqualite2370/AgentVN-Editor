@@ -95,6 +95,8 @@ def test_actual_provider_receives_full_parser_protocol_for_authorized_image_comp
         assert len(calls) == 3
         for call in calls:
             system = next(m["content"] for m in call["messages"] if m["role"] == "system")
+            assert 'data-quick-panel="背包"' in system and 'screen_id="player"' in system
+            assert 'data-quick-panel' in protocol["attributes"]
             assert json.loads(system.split("\nCOMPONENT_MARKUP_PROTOCOL=", 1)[1]) == protocol
             user = next(m["content"] for m in call["messages"] if m["role"] == "user")
             assert alias in user

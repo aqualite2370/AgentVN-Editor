@@ -224,12 +224,12 @@
 .ui-skin-scope[data-runtime-platform="android"] .main-menu,
 .ui-skin-scope[data-runtime-platform="android"] .screen-panel,
 .ui-skin-scope[data-runtime-platform="android"] .library-shell,
-.ui-skin-scope[data-runtime-platform="android"] .ui-layouted,
-.ui-skin-scope[data-runtime-platform="android"] .background-layer.is-transitioning .background-transition-frame {
+.ui-skin-scope[data-runtime-platform="android"] .ui-layouted {
   animation: none !important;
   transition: none !important;
 }
 
+/* Authored scene transitions are independent of tap feedback. */
 .ui-skin-scope[data-runtime-platform="android"] .background-transition-frame {
   will-change: auto;
 }

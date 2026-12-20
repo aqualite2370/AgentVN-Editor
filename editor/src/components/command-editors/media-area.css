@@ -1,0 +1,52 @@
+.media-area-control {display:grid;grid-column:1/-1;gap:8px;min-width:0;font-size:14px}
+.media-area-control small,.media-studio small {color:var(--muted);font-size:13px;font-weight:400}
+.media-area-control .author-switch button,.media-studio button {display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.media-studio {
+  width:min(90vw,1700px);padding:0;margin:auto;max-height:94vh;
+  color:var(--ink);background:var(--panel-bg-strong);border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 24px 90px #09081566;
+}
+.media-studio[open] {animation:media-studio-in 210ms cubic-bezier(.2,.8,.2,1)}
+.media-studio::backdrop {background:#13121e99;backdrop-filter:blur(6px)}
+@keyframes media-studio-in {from{opacity:0;transform:translateY(10px) scale(.99)}}
+.media-studio>header,.media-studio>footer,.media-canvas-bar,.media-canvas-bar span {display:flex;align-items:center;gap:12px}
+.media-studio>header,.media-studio>footer {padding:16px 24px}
+.media-studio>header {border-bottom:1px solid var(--divider)}
+.media-studio h2 {font-size:19px;margin:0;white-space:nowrap}
+.media-studio>header span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.media-studio>header button,.media-studio>footer button:nth-child(2) {margin-left:auto}
+.media-studio>footer {border-top:1px solid var(--divider)}
+.media-studio button {min-height:36px;border-radius:9px;font-size:14px;transition:background-color 160ms,border-color 160ms}
+.media-studio>footer button {min-width:92px}
+.media-studio>footer .media-apply {background:var(--ink-strong);color:var(--panel-bg-strong);padding:0 24px}
+.media-studio>footer .media-apply:hover {background:var(--accent-strong);color:white}
+.media-studio-body {display:grid;grid-template-columns:minmax(0,1fr) 338px}
+.media-studio-body>aside {display:flex;flex-direction:column;gap:12px;padding:24px}
+.media-studio-body>aside strong {display:flex;justify-content:space-between;align-items:center;font-size:15px}
+.media-studio-body>aside strong:not(:first-child) {margin-top:12px;padding-top:24px;border-top:1px solid var(--divider)}
+.media-presets,.media-measures {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.media-measures label {display:grid;min-width:0;gap:6px;font-size:14px;color:var(--muted)}
+.media-canvas {background:#191a22;padding:32px 32px 14px;display:grid;align-content:center;gap:22px}
+.media-canvas-bar {font-size:14px;color:#c6c8d3}
+.media-canvas-bar span {margin-right:auto}
+.media-canvas-bar button {background:#2d303e;color:#eef0fe;border:1px solid #474b60;box-shadow:none}
+.media-canvas-bar button:hover {background:#45495b}
+.media-stage {
+  width:min(100%,113vh);margin:auto;aspect-ratio:16/9;position:relative;
+  background:radial-gradient(#ffffff1c 1px,transparent 1px) 0 0 / 18px 18px,#232532;
+  box-shadow:0 0 0 1px #ffffff36;
+}
+.media-bounds {position:absolute;cursor:grab;touch-action:none;user-select:none;display:grid;place-items:center;outline:2px solid #ff899d}
+.media-bounds[data-moving=true]{cursor:grabbing}
+.media-stage[data-clean=true] .media-bounds {outline:0;cursor:default}
+.media-bounds>img,.media-bounds>video {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.media-stage-empty {font-size:15px;color:white;text-align:center;overflow:hidden;max-height:100%;pointer-events:none}
+.media-bounds i {position:absolute;width:20px;height:20px;transform:translate(-50%,-50%);left:50%;top:50%;display:grid;place-items:center}
+.media-bounds i::after {content:"";width:11px;height:11px;background:white;border:2px solid #d44968;border-radius:4px;box-shadow:0 2px 6px #08051555}
+.media-bounds [data-edge*=n]{top:0;cursor:ns-resize}
+.media-bounds [data-edge*=s]{top:100%;cursor:ns-resize}
+.media-bounds [data-edge*=w]{left:0;cursor:ew-resize}
+.media-bounds [data-edge*=e]{left:100%;cursor:ew-resize}
+.media-bounds :is([data-edge=nw],[data-edge=se]){cursor:nwse-resize}
+.media-bounds :is([data-edge=ne],[data-edge=sw]){cursor:nesw-resize}
+.media-guides {position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent calc(50% - .5px),#ffffff88 50%,transparent calc(50% + .5px)),linear-gradient(transparent calc(50% - .5px),#ffffff88 50%,transparent calc(50% + .5px))}

@@ -1,10 +1,12 @@
 import { Suspense, lazy, memo, startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import type { GeneratedAssetRecord } from "../../providers/types";
+import { buildProjectAssetPath } from "../../utils/projectAssets";
+import { uniqueLibraryAssetId } from "../../utils/assetLibraryInteractions";
 import { useProjectStore } from "../../store/projectStore";
 import type { AssetRef } from "../../types/assets";
 import { putImportedAssetsInFolder } from "../../utils/assetLibraryInteractions";
 import { generatedAssetToAssetRef } from "../../utils/projectAssets";
-import type { AdvancedToolsRequest, AdvancedToolsTab } from "./advancedToolsBridge";
+import { requestAdvancedTools, type AdvancedToolsRequest, type AdvancedToolsTab } from "./advancedToolsBridge";
 import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
 import { GlassSelectionGroup } from "../common/GlassSelectionGroup";
 import { readViewportMetrics, subscribeToViewportChanges } from "../../utils/viewportMetrics";
@@ -72,7 +74,7 @@ const tabLabels: Record<AdvancedToolsTab, string> = {
 };
 
 const visibleAdvancedTabs: AdvancedToolsTab[] = [
-  "settings", "layout", "theme", "assets", "library", "animation", "providers", "history",
+  "settings", "history", "providers", "layout", "theme", "animation", "library", "assets",
 ];
 
 type TabTransitionPhase = "idle" | "preparing" | "crossfading";
@@ -445,8 +447,20 @@ function useAdvancedTabTransition(
 
 export function AdvancedToolsPanel({ request, onLayoutModeChange, entrySettled = true }: { request?: AdvancedToolsRequest; onLayoutModeChange?: (isLayoutMode: boolean, options?: AdvancedLayoutModeOptions) => number; entrySettled?: boolean }) {
   const [notice, setNotice] = useState<AdvancedToolsRequest | undefined>();
+  const [speakerRequest, setSpeakerRequest] = useState<{projectId: string} | null>(null);
   const runtimeLayoutSessionRef = useRef<RuntimeLayoutDesignerSession>({});
   const projectId = useProjectStore((state) => state.projectId);
+  const presetDraft = useRef<{ projectId: typeof projectId; name: string }>({ projectId, name: "" });
+  if (presetDraft.current.projectId !== projectId) presetDraft.current = { projectId, name: "" };
+  const librarySession = useRef<{ projectId: typeof projectId; draft: import("./AssetLibraryPanel").AssetLibraryDraft }>({ projectId, draft: {} });
+  if (librarySession.current.projectId !== projectId) librarySession.current = { projectId, draft: {} };
+  const themeSession = useRef<{ projectId: typeof projectId; draft: import("./RuntimeThemeDesigner").ThemeSession }>({ projectId, draft: {} });
+  if (themeSession.current.projectId !== projectId) themeSession.current = { projectId, draft: {} };
+  const providerDrafts = useRef(new Map<string, string>());
+  useLayoutEffect(() => {
+    const drafts = providerDrafts.current;
+    return () => drafts.clear();
+  }, [projectId]);
   const assetManifest = useProjectStore((state) => state.assetManifest);
   const assetLibrary = useProjectStore((state) => state.settings.assetLibrary);
   const setAssetManifest = useProjectStore((state) => state.setAssetManifest);
@@ -472,6 +486,7 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange, entrySettled =
 
   useEffect(() => {
     if (!request) return;
+    setSpeakerRequest(null);
     setNotice(request.title || request.message ? request : undefined);
     requestTabSwitch(request.tab, { animateContainer: false });
   }, [request?.id]);
@@ -595,18 +610,37 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange, entrySettled =
     ]);
   }, [setAssetManifest]);
 
+  // A read may outlive the library tab, but never its owning options session.
+  const importSession = librarySession.current;
+  const activeImportSession = useRef<typeof importSession | null>(null);
+  useLayoutEffect(() => {
+    activeImportSession.current = importSession;
+    return () => { activeImportSession.current = null; };
+  }, [importSession]);
+
   const importAssetsToLibrary = useCallback((entries: Array<{ asset: AssetRef; folderId: string | null }>) => {
-    if (entries.length === 0) return;
-    const importedIds = new Set(entries.map((entry) => entry.asset.asset_id));
-    setAssetManifest([
-      ...entries.map((entry) => entry.asset),
-      ...assetManifest.filter((item) => !importedIds.has(item.asset_id)),
-    ]);
+    const current = useProjectStore.getState();
+    if (!entries.length || activeImportSession.current !== importSession || current.projectId !== importSession.projectId) return;
+
+    // Another batch can finish while these files are decoding. Allocate ids
+    // against the committed manifest without replacing intervening edits.
+    const used = new Set(current.assetManifest.map(asset => asset.asset_id));
+    const incoming = entries.map(({ asset, folderId }) => {
+      const id = used.has(asset.asset_id) ? uniqueLibraryAssetId(asset.asset_id, used) : asset.asset_id;
+      used.add(id);
+      if (id === asset.asset_id) return { asset, folderId };
+      const metadata = {
+        ...asset.metadata,
+        project_path: buildProjectAssetPath(asset.asset_type, id, asset.metadata.filename ?? id),
+      };
+      return { asset: { ...asset, asset_id: id, metadata }, folderId };
+    });
+    setAssetManifest([...incoming.map(entry => entry.asset), ...current.assetManifest]);
     setAssetLibrary(putImportedAssetsInFolder(
-      assetLibrary,
-      entries.map((entry) => ({ assetId: entry.asset.asset_id, folderId: entry.folderId })),
+      current.settings.assetLibrary,
+      incoming.map(({ asset, folderId }) => ({ assetId: asset.asset_id, folderId })),
     ));
-  }, [assetLibrary, assetManifest, setAssetLibrary, setAssetManifest]);
+  }, [importSession, setAssetLibrary, setAssetManifest]);
 
   const updateLibraryAssets = useCallback((updates: AssetRef[]) => {
     if (updates.length === 0) return;
@@ -644,13 +678,18 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange, entrySettled =
   }, [setAssetLibrary, setAssetManifest]);
 
   function renderTabContent(activeTab: AdvancedToolsTab, interactive: boolean) {
-    if (activeTab === "settings") return <ProjectSettingsPanel />;
+    if (activeTab === "settings") return <ProjectSettingsPanel onEditSpeaker={() => {
+      setSpeakerRequest({ projectId });
+      void requestTabSwitch("animation");
+    }} />;
     if (activeTab === "layout") return <RuntimeLayoutDesigner sessionRef={runtimeLayoutSessionRef}
       storySelection={request?.tab === "layout" && request.storyControlId ? request : undefined} />;
-    if (activeTab === "theme") return <RuntimeThemeDesigner />;
+    if (activeTab === "theme") return <RuntimeThemeDesigner key={projectId} session={themeSession.current.draft} />;
     if (activeTab === "assets") {
       return (
         <AssetGenerationPanel
+          key={projectId}
+          presetDraft={presetDraft.current}
           onSaveAsset={saveAsset}
           openContext={request?.tab === "assets" ? request.assetStudioContext : undefined}
         />
@@ -661,6 +700,7 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange, entrySettled =
       return (
         <AssetLibraryPanel
           key={projectId}
+          session={librarySession.current.draft}
           assets={assetManifest}
           assetLibrary={assetLibrary}
           onAssetLibraryChange={setAssetLibrary}
@@ -671,9 +711,21 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange, entrySettled =
         />
       );
     }
-    if (activeTab === "animation") return <AnimationEditorPanel active={interactive} />;
+    if (activeTab === "animation") return <AnimationEditorPanel active={interactive}
+      openSpeaker={speakerRequest?.projectId === projectId}
+      onSpeakerOpened={() => setSpeakerRequest(null)} />;
     if (activeTab === "preview") return <PreviewWindowControls />;
-    if (activeTab === "providers") return <ProviderSettingsPanel />;
+    if (activeTab === "providers") {
+      const point = request?.novelReturn;
+      return <>
+        {point && point.projectId === projectId && <div className="novel-provider-return">
+          <button type="button" aria-label="返回小说导入" onClick={() => requestAdvancedTools({
+            tab: "novel", workspaceNavigation: true, novelReturn: point,
+          })}><span aria-hidden="true">←</span> 返回小说导入</button>
+        </div>}
+        <ProviderSettingsPanel key={projectId} pendingTokens={providerDrafts.current} />
+      </>;
+    }
     return <ProjectTimelinePanel />;
   }
 
@@ -699,7 +751,19 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange, entrySettled =
             key={item}
             type="button"
             className={selectedTab === item ? "is-active" : ""}
+            data-tool-group={item === "settings" || item === "providers" || item === "history" ? "project" : item === "assets" || item === "library" ? "resources" : "studio"}
+            aria-pressed={selectedTab === item}
             data-glass-selected={selectedTab === item}
+            onKeyDown={event => {
+              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              const index = visibleTabs.indexOf(item);
+              const next = event.key === 'ArrowRight' ? (index + 1) % visibleTabs.length
+                : event.key === 'ArrowLeft' ? (index + visibleTabs.length - 1) % visibleTabs.length
+                : event.key === 'Home' ? 0 : event.key === 'End' ? visibleTabs.length - 1 : -1;
+              if (next < 0) return;
+              event.preventDefault(); event.stopPropagation();
+              event.currentTarget.closest('nav')?.querySelectorAll<HTMLButtonElement>('button[data-tool-group]')[next]?.focus();
+            }}
             data-help-key={`advanced.tab.${item}`}
             onPointerEnter={() => void preloadAdvancedTab(item).catch(() => {
               // error-log-ignore: preloadAdvancedTab 已在统一入口记录加载失败。
@@ -709,7 +773,7 @@ export function AdvancedToolsPanel({ request, onLayoutModeChange, entrySettled =
               // error-log-ignore: preloadAdvancedTab 已在统一入口记录加载失败。
               return undefined;
             })}
-            onClick={() => void requestTabSwitch(item)}
+            onClick={() => { setSpeakerRequest(null); void requestTabSwitch(item); }}
           >
             {tabLabels[item]}
           </button>

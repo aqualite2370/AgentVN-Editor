@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
-import { dialogPortraitStagePlacement, type DialogPortraitLayout } from "../../../../shared/cartridge/dialogPortraitLayout";
+import type { PortraitAdjustment } from "../../../../shared/cartridge/types";
+import { linePortraitAdjustment, portraitAnchor, dialogPortraitStagePlacement, type DialogPortraitLayout } from "../../../../shared/cartridge/dialogPortraitLayout";
 import { useRuntimeStore } from "../../store/runtimeStore";
+import type { CharacterSide } from "../../types/commands";
 
 const panelProperties = ["--dialog-portrait-left", "--dialog-portrait-top", "--dialog-portrait-size",
   "--dialog-portrait-width", "--dialog-portrait-height", "--dialog-portrait-z"];
@@ -15,7 +17,7 @@ function clampPortraitStart(start: number, extent: number, safeStart: number, sa
 
 /** Presentation geometry only. Author coordinates and saved dialogue stay intact. */
 export function useDialogPortrait({
-  source, assetId, panelRef, textRef, speakerRef, layoutKey, config,
+  source, assetId, panelRef, textRef, speakerRef, layoutKey, config, side: storedSide, adjustment,
 }: {
   source?: string;
   assetId?: string | null;
@@ -24,17 +26,25 @@ export function useDialogPortrait({
   speakerRef: RefObject<HTMLElement | null>;
   layoutKey: string;
   config?: DialogPortraitLayout;
+  side?: CharacterSide | null;
+  adjustment?: PortraitAdjustment | null;
 }) {
   const [loadedSource, setLoadedSource] = useState<string>();
   const [failedSource, setFailedSource] = useState<string>();
   const imageRef = useRef<HTMLImageElement>(null);
   const presentationReady = useRuntimeStore(state => state.launchTransition === "idle");
   const ready = Boolean(source && loadedSource === source && failedSource !== source);
-  const { offsetX = 0, offsetY = 0, size: authoredSize } = config ?? {};
-  // Preserve existing explicit nameplate coordinates. New automatic placement
-  // uses its own display area, never the nameplate's line height as a size cap.
-  const stagePlacement = dialogPortraitStagePlacement(config);
-  const width = config?.width ?? 208, height = config?.height ?? 240;
+  const side = portraitAnchor(storedSide);
+  const tweak = linePortraitAdjustment(adjustment);
+  const zoom = tweak.scale / 100;
+  // Older editors wrote "left" even when the author never chose an anchor.
+  // Use the same page geometry as the layout preview before applying line edits.
+  const offsetX = (config?.offsetX ?? 0) + tweak.x;
+  const offsetY = (config?.offsetY ?? 0) + tweak.y;
+  const authoredSize = config?.size;
+  const stagePlacement = side === "center" || dialogPortraitStagePlacement(config);
+  const width = config?.width ?? authoredSize ?? 208;
+  const height = config?.height ?? authoredSize ?? 240;
   const entrance = config?.entrance ?? "slide-left";
 
   useLayoutEffect(() => {
@@ -66,19 +76,29 @@ export function useDialogPortrait({
       const safeRight = Math.min(window.innerWidth, stageRect?.right ?? window.innerWidth) - 12;
       const safeTop = Math.max(0, stageRect?.top ?? 0) + 12;
       const safeBottom = Math.min(window.innerHeight, stageRect?.bottom ?? window.innerHeight) - 12;
-      const size = Math.max(0, Math.min(authoredSize !== undefined ? authoredSize * scale : 64 * scale,
-        authoredSize === undefined && speaker ? anchor.height / scaleY : Infinity,
+      const baseSize = authoredSize ?? (speaker ? Math.min(64, anchor.height / scaleY / scale) : 64);
+      const size = Math.max(0, Math.min(baseSize * zoom * scale,
         authoredSize === undefined && offsetX === 0 ? (anchor.left - safeLeft) / scaleX - gap : (safeRight - safeLeft) / scaleX,
         (safeBottom - safeTop) / scaleY));
       if (stagePlacement) {
         const availableWidth = (safeRight - safeLeft) / scaleX;
-        const displayWidth = Math.min(width * scale, availableWidth * .28);
-        const displayHeight = Math.min(height * scale, (safeBottom - safeTop) / scaleY * .55);
+        // Reserve up to half the stage for the portrait. The old 28% limit
+        // flattened the upper end of the scale slider even at the default size.
+        const factor = Math.max(0, Math.min(scale * zoom, availableWidth * .5 / width,
+          (safeBottom - safeTop) / scaleY / height));
+        const displayWidth = width * factor, displayHeight = height * factor;
         const renderedWidth = displayWidth * scaleX, renderedHeight = displayHeight * scaleY;
-        const left = clampPortraitStart(panelRect.left + offsetX * scale * scaleX,
+        const centered = side === "center";
+        const aligned = centered ? panelRect.left + (panelRect.width - renderedWidth) / 2
+          : panelRect.left;
+        const left = clampPortraitStart(aligned + offsetX * scale * scaleX,
           renderedWidth, safeLeft, safeRight, offsetX);
-        const top = clampPortraitStart(panelRect.bottom + offsetY * scale * scaleY - renderedHeight,
-          renderedHeight, safeTop, safeBottom, offsetY);
+        // Anchor at the bottom so changing scale doesn't move the contact edge.
+        const speakerOverlap = speaker && left < anchor.right && left + renderedWidth > anchor.left;
+        const ceiling = speakerOverlap ? Math.min(anchor.top, panelRect.top) : panelRect.top;
+        const bottom = centered ? Math.min(ceiling, ceiling + (offsetY - 16) * scale * scaleY)
+          : panelRect.bottom + offsetY * scale * scaleY;
+        const top = clampPortraitStart(bottom - renderedHeight, renderedHeight, safeTop, safeBottom, offsetY);
         panel.style.setProperty("--dialog-portrait-left", `${(left - panelRect.left) / scaleX - panel.clientLeft}px`);
         panel.style.setProperty("--dialog-portrait-top", `${(top - panelRect.top) / scaleY - panel.clientTop}px`);
         panel.style.setProperty("--dialog-portrait-width", `${displayWidth}px`);
@@ -158,7 +178,7 @@ export function useDialogPortrait({
         original.element.style.marginLeft = original.margin;
       }
     };
-  }, [ready, source, layoutKey, panelRef, textRef, speakerRef, offsetX, offsetY, authoredSize, stagePlacement, width, height]);
+  }, [ready, source, side, layoutKey, panelRef, textRef, speakerRef, offsetX, offsetY, authoredSize, stagePlacement, width, height, zoom]);
 
   useLayoutEffect(() => {
     const image = imageRef.current;
@@ -168,16 +188,17 @@ export function useDialogPortrait({
     const token = style.getPropertyValue(reduced ? "--motion-fast" : "--motion").trim();
     const duration = (parseFloat(token) || (reduced ? 140 : 240)) * (/^[\d.]+s$/.test(token) ? 1000 : 1);
     const animation = image.animate([
-      { opacity: 0, transform: `translateX(${reduced ? -6 : -32}px)` },
+      { opacity: 0, transform: side === "center" ? "translateY(10px)" : `translateX(${reduced ? -6 : -32}px)` },
       { opacity: 1, transform: "translateX(0px)" },
     ], { duration, easing: style.getPropertyValue("--ease-out").trim() || "cubic-bezier(0.23,1,0.32,1)", fill: "both" });
     void animation.finished.then(() => animation.cancel()).catch(() => {});
     return () => animation.cancel();
-  }, [ready, presentationReady, source, entrance]);
+  }, [ready, presentationReady, source, entrance, side]);
 
   return {
     ready: ready && presentationReady,
     imageRef,
+    side,
     stagePlacement,
     onLoad: () => { if (source) setLoadedSource(source); },
     onError: () => {

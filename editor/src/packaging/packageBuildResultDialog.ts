@@ -46,7 +46,9 @@ export function createPackageBuildResultDialogModel(input: {
       tone: "success",
       label: "构建完成",
       title: `${platform} 软件构建成功`,
-      message: result.message,
+      message: targetPlatform === "windows" && result.artifacts.some(item => item.kind === "windows_nsis_installer")
+        ? "安装版请发送 -setup.exe。免安装版请压缩整个 portable 文件夹，单独发送游戏 EXE 无法运行。"
+        : result.message,
       details,
       action: outputDir ? { kind: "output", label: "打开输出目录", path: outputDir } : undefined,
     };

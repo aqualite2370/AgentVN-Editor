@@ -82,7 +82,7 @@ export function AnimationTimeline({
           <div className="timeline-row-grid">
             <label>
               进度
-              <NumberInput
+              <NumberInput aria-label="进度"
                 type="number"
                 min="0"
                 max="1"
@@ -94,7 +94,7 @@ export function AnimationTimeline({
             </label>
             <label>
               透明度
-              <NumberInput emptyValue=""
+              <NumberInput aria-label="透明度" emptyValue=""
                 type="number"
                 min="0"
                 max="1"
@@ -110,7 +110,7 @@ export function AnimationTimeline({
             </label>
             <label>
               横向位移
-              <NumberInput emptyValue=""
+              <NumberInput aria-label="横向位移" emptyValue=""
                 type="number"
                 value={keyframe.x ?? ""}
                 placeholder="0"
@@ -123,7 +123,7 @@ export function AnimationTimeline({
             </label>
             <label>
               纵向位移
-              <NumberInput emptyValue=""
+              <NumberInput aria-label="纵向位移" emptyValue=""
                 type="number"
                 value={keyframe.y ?? ""}
                 placeholder="0"
@@ -136,7 +136,7 @@ export function AnimationTimeline({
             </label>
             <label>
               缩放
-              <NumberInput emptyValue=""
+              <NumberInput aria-label="缩放" emptyValue=""
                 type="number"
                 step="0.01"
                 value={keyframe.scale ?? ""}
@@ -150,7 +150,7 @@ export function AnimationTimeline({
             </label>
             <label>
               旋转
-              <NumberInput emptyValue=""
+              <NumberInput aria-label="旋转" emptyValue=""
                 type="number"
                 step="1"
                 value={keyframe.rotate ?? ""}
@@ -164,7 +164,7 @@ export function AnimationTimeline({
             </label>
             <label>
               模糊
-              <NumberInput emptyValue=""
+              <NumberInput aria-label="模糊" emptyValue=""
                 type="number"
                 step="0.5"
                 value={keyframe.blur ?? ""}
@@ -178,7 +178,7 @@ export function AnimationTimeline({
             </label>
             <label>
               亮度
-              <NumberInput emptyValue=""
+              <NumberInput aria-label="亮度" emptyValue=""
                 type="number"
                 step="0.05"
                 value={keyframe.brightness ?? ""}

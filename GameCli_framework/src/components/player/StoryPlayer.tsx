@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { usePresentedDialog } from '../../store/storyLanguage';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Check, RotateCw, TriangleAlert } from "lucide-react";
 import { useRuntimeStore } from "../../store/runtimeStore";
 import { BackgroundLayer } from "./BackgroundLayer";
@@ -18,7 +19,9 @@ import { RuntimeCustomComponentLayer } from "../../uiSkin/RuntimeCustomComponent
 import { RuntimeStoryControls } from "./RuntimeStoryControls";
 
 export function StoryPlayer() {
-  const state = useRuntimeStore((store) => store.engineState);
+  const rawState = useRuntimeStore((store) => store.engineState);
+  const dialog = usePresentedDialog();
+  const state = dialog === rawState.dialog ? rawState : { ...rawState, dialog };
   const currentGame = useRuntimeStore((store) => store.currentGame);
   const next = useRuntimeStore((store) => store.next);
   const engine = useRuntimeStore((store) => store.engine);
@@ -32,7 +35,7 @@ export function StoryPlayer() {
   const consumeSpritePresentationMode = useRuntimeStore((store) => store.consumeSpritePresentationMode);
   const [saveNoticeVisible, setSaveNoticeVisible] = useState(false);
   const [quickMenuExpanded, setQuickMenuExpanded] = useState(false);
-  const speakerFocus = sanitizeSpeakerFocus(currentGame?.script.speaker_focus);
+  const speakerFocus = useMemo(() => sanitizeSpeakerFocus(currentGame?.script.speaker_focus), [currentGame?.script.speaker_focus]);
   const speakingCharacterId = state.dialog && !state.dialog.isNarration ? state.dialog.character_id : undefined;
   const playerRef = useRef<HTMLElement | null>(null);
   const readerInput = useRef<() => void>(null);
@@ -246,6 +249,7 @@ export function StoryPlayer() {
         <BackgroundLayer
           background={state.background}
           backgroundFit={state.backgroundFit}
+          playback={state.backgroundPlayback}
           transition={state.backgroundTransition}
           transitionKey={state.backgroundTransitionKey}
           effects={state.animationEffects}
@@ -279,8 +283,8 @@ export function StoryPlayer() {
       {!state.activeVideo && <RuntimeCustomComponentLayer screen="player" />}
       {!state.activeVideo && <RuntimeStoryControls />}
       </div>
-      <FocusedImageOverlay />
-      <CutsceneVideoOverlay />
+      <FocusedImageOverlay key={`focus:${state.playthroughId}:${state.currentSceneId}:${state.currentCommandIndex}`} />
+      <CutsceneVideoOverlay key={`cutscene:${state.playthroughId}:${state.currentSceneId}:${state.currentCommandIndex}`} />
       {saveNotice && saveNoticeVisible && (saveNotice.kind !== "auto" || saveNotice.status === "error") && (
         <div className={`save-status-toast is-${saveNotice.status}`} role="status" aria-live="polite" data-no-advance="true">
           {saveNotice.status === "saving" && <RotateCw size={15} aria-hidden="true" />}

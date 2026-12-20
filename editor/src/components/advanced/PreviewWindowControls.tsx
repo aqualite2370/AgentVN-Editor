@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { backendClient } from "../../api/backendClient";
 import { hydrateEditorFromProject } from "../../app/projectHydration";
 import { exportEditorCartridge, exportEditorPreviewDirectory } from "../../cartridge/exportCartridge";
 import { closeGameCliPreview, getGameCliPreviewRunning, isMissingDirectoryPreviewSupport, isTauriRuntime, openGameCliPreview, openGameCliPreviewDirectory } from "../../preview/previewWindow";
 import { useEditorStore } from "../../store/editorStore";
 import { useProjectStore } from "../../store/projectStore";
-import { applyProjectRuntimeSettingsToScript, validateExportScript } from "../../utils/exportScript";
+import { applyProjectRuntimeSettingsToScript, entrySceneLabel, exportPreviewScript, validateExportScript } from "../../utils/exportScript";
 import { manifestAssetsFromProjectAssets } from "../../utils/projectAssets";
 import { parseProjectJson } from "../../utils/projectImport";
 import type { RuntimeScript } from "../../../../shared/cartridge/types";
@@ -14,6 +14,18 @@ import { CartridgeValidationError } from "../../../../shared/cartridge/validatio
 import { sha256String } from "../../../../shared/cartridge/checksum";
 
 type PreviewProgressTone = "idle" | "running" | "success" | "error";
+type PreviewOperation = "open" | "close" | "reload";
+
+function yieldForFeedback() {
+  return new Promise<void>((resolve) => {
+    // A hidden WebView can suspend frame callbacks.
+    const timeout = window.setTimeout(() => { cancelAnimationFrame(frame); resolve(); }, 100);
+    const frame = requestAnimationFrame(() => {
+      clearTimeout(timeout);
+      window.setTimeout(resolve, 0);
+    });
+  });
+}
 
 interface PreviewProgressState {
   percent: number;
@@ -68,13 +80,14 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
   onBusyChange?: (busy: boolean) => void;
   onBack?: () => void;
 } = {}) {
-  const exportScript = useEditorStore((state) => state.exportScript);
   const nodes = useEditorStore((state) => state.nodes);
   const edges = useEditorStore((state) => state.edges);
-  const selectedNode = useEditorStore((state) => state.nodes.find((node) => node.id === state.selectedNodeId));
+  const entryTitle = useMemo(() => entrySceneLabel(nodes, edges), [nodes, edges]);
   const setNotice = useEditorStore((state) => state.setNotice);
   const project = useProjectStore();
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<PreviewOperation | null>(null);
+  const busy = operation !== null;
+  const reloadRef = useRef<AbortController | null>(null);
   const [unlockAllGallery, setUnlockAllGallery] = useState(false);
   const [windowStatus, setWindowStatus] = useState<"checking" | "running" | "closed" | "unknown">("checking");
   const inFlightRef = useRef(false);
@@ -120,26 +133,19 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [busy]);
 
-  function beginOperation() {
+  function beginOperation(kind: PreviewOperation) {
     if (inFlightRef.current) return false;
     inFlightRef.current = true;
-    setBusy(true);
+    setOperation(kind);
     onBusyChange?.(true);
     return true;
   }
 
   function endOperation() {
     inFlightRef.current = false;
-    setBusy(false);
+    setOperation(null);
     onBusyChange?.(false);
   }
-
-  const script = {
-    ...applyProjectRuntimeSettingsToScript(exportScript() as RuntimeScript, project.settings),
-    game_id: project.projectId,
-    title: project.title,
-  };
-  const previewScript: RuntimeScript = script;
 
   function addLog(nextMessage: string, tone: PreviewLogEntry["tone"] = "info") {
     setLogs((current) => [
@@ -158,7 +164,9 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
   }
 
   async function reloadProjectFromBackend() {
-    if (!beginOperation()) return;
+    if (!beginOperation("reload")) return;
+    const controller = new AbortController();
+    reloadRef.current = controller;
     const projectId = useProjectStore.getState().projectId;
     const generation = useEditorStore.getState().projectLoadGeneration;
     const graphHistory = useEditorStore.getState().graphHistory;
@@ -176,14 +184,15 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
       updateProgress(0, "重载已忽略", "请在当前工程中重新发起重载。", "idle");
       setLogs([]);
     };
-    setMessage("正在从后端重新加载当前工程...");
+    setMessage(undefined);
     setDiagnostics([]);
     setLogs([]);
-    updateProgress(12, "重新加载工程", `正在读取工程 ${projectId} 的已保存详情。`);
+    updateProgress(12, "重新加载工程", "正在读取已保存的版本，取消会保留当前草稿。");
     addLog("开始从后端重新加载当前工程。");
     try {
       if (!projectId.trim()) throw new Error("PROJECT_RELOAD_ID_MISSING：当前工程没有有效编号。");
-      const response = await backendClient.loadProject(projectId);
+      const response = await backendClient.loadProject(projectId, false, controller.signal);
+      if (controller.signal.aborted) return;
       if (!isCurrentOwner()) {
         reportFrontendError("editor.preview", new Error("PROJECT_RELOAD_STALE：已忽略旧会话响应。"),
           { operation: "reload-project", projectId, generation, stale: true });
@@ -215,13 +224,14 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
         context: { projectId: draft.project_id, nodeCount: draft.nodes.length, edgeCount: draft.edges.length },
       });
     } catch (error) {
+      if (controller.signal.aborted) return;
       reportFrontendError("editor.preview", error, {
         operation: "reload-project", projectId, generation, stale: !isCurrentOwner(),
       });
       if (!isCurrentOwner()) { discardStale(); return; }
       const detail = errorText(error, "从后端重载工程失败。");
       setMessage(detail);
-      updateProgress(progress.percent, "重载失败", detail, "error");
+      updateProgress(0, "重载失败", detail, "error");
       addLog(detail, "error");
       setNotice({
         tone: "error",
@@ -234,19 +244,48 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
       });
     } finally {
       // An unmounted panel must not release a replacement panel's busy owner.
-      if (isMountedOwner()) endOperation();
+      if (isMountedOwner()) {
+        reloadRef.current = null;
+        if (controller.signal.aborted) {
+          setMessage(undefined);
+          updateProgress(0, "已取消重载", "当前草稿保持不变。", "idle");
+          addLog("已取消重载。");
+        }
+        endOperation();
+      }
     }
   }
 
   async function syncPreview() {
-    if (!beginOperation()) return;
+    if (!beginOperation("open")) return;
+    const lifetime = lifetimeRef.current;
+    const { nodes, edges, selectedNodeId, projectLoadGeneration } = useEditorStore.getState();
+    const project = useProjectStore.getState();
+    let previewScript: RuntimeScript | undefined;
     const previewOptions = { unlockAllGallery };
-    setMessage("正在生成临时预览卡带...");
+    const ownsPreview = () => lifetime !== null && lifetimeRef.current === lifetime
+      && useProjectStore.getState().projectId === project.projectId
+      && useEditorStore.getState().projectLoadGeneration === projectLoadGeneration;
+    const pause = async () => {
+      await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+      if (!ownsPreview()) throw new Error("预览所属工程已切换");
+    };
+    setMessage(undefined);
     setDiagnostics([]);
     setLogs([]);
     updateProgress(4, "准备预览", "正在读取当前编辑器内存状态。");
     addLog("开始生成 GameCLI 预览。");
     try {
+      await yieldForFeedback();
+      if (!ownsPreview()) throw new Error("预览所属工程已切换");
+      const snapshot = await exportPreviewScript(nodes, edges, pause);
+      const longScript = snapshot.scenes.reduce((count, scene) => count + scene.commands.length, 0) > 4000;
+      if (longScript) await pause();
+      previewScript = {
+        ...applyProjectRuntimeSettingsToScript(snapshot as RuntimeScript, project.settings),
+        game_id: project.projectId,
+        title: project.title,
+      };
       updateProgress(10, "校验剧本", "正在检查入口、场景连线和导出结构。");
       addLog("正在校验导出剧本。");
       const issues = validateExportScript(previewScript, { nodes, edges });
@@ -264,7 +303,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
           source: "GameCLI Preview",
           detail,
           action: "先修复导出校验错误，再重新启动 GameCLI 调试预览。",
-          context: { warnings, issueCount: issues.length, selectedNodeId: selectedNode?.id },
+          context: { warnings, issueCount: issues.length, selectedNodeId },
         });
         return;
       }
@@ -277,6 +316,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
 
       const exportInput = {
         script: previewScript,
+        pauseForPreview: longScript ? pause : undefined,
         // Do not let slug normalization collapse distinct project IDs into a
         // single external preview save identity.
         gameId: `editorpreview_${await sha256String(project.projectId)}`,
@@ -298,6 +338,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
       if (isTauriRuntime()) {
         try {
           const previewDirectory = await exportEditorPreviewDirectory(exportInput);
+          if (!ownsPreview()) throw new Error("预览所属工程已切换");
           const estimatedSize = previewDirectory.textFiles.reduce((total, file) => total + new TextEncoder().encode(file.contents).byteLength, 0)
             + previewDirectory.assets.reduce((total, asset) => total + (asset.expectedSize ?? asset.data?.byteLength ?? 0), 0);
           updateProgress(52, "同步素材", `正在同步 ${previewDirectory.assets.length} 个素材，预计 ${formatBytes(estimatedSize)}。`);
@@ -334,6 +375,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
 
       updateProgress(46, "导出卡带", `正在打包 ${manifestAssets.length} 个运行时素材。`);
       const cartridge = await exportEditorCartridge(exportInput);
+      if (!ownsPreview()) throw new Error("预览所属工程已切换");
       if (isTauriRuntime() && cartridge.blob.size > LEGACY_GAMECLI_PREVIEW_MAX_BYTES) {
         throw new Error("桌面宿主过旧，请更新后使用快速目录预览；当前大卡带不再通过旧版上传链路启动。");
       }
@@ -358,6 +400,14 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
       updateProgress(100, "预览已启动", result.message, "success");
       addLog(result.message, "success");
     } catch (error) {
+      if (!ownsPreview()) {
+        if (lifetime === lifetimeRef.current) {
+          updateProgress(0, "预览已取消", "工程已切换，请重新启动预览。", "idle");
+          setMessage(undefined);
+          setLogs([]);
+        }
+        return;
+      }
       reportFrontendError("editor.preview", error, { operation: "open" });
       const validationFailure = error instanceof CartridgeValidationError;
       const detail = validationFailure
@@ -365,7 +415,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
         : errorText(error, "GameCLI 预览启动失败。");
       if (validationFailure) setDiagnostics(error.issues);
       setMessage(detail);
-      updateProgress(progress.percent, "预览失败", detail, "error");
+      updateProgress(0, "预览失败", detail, "error");
       addLog(detail, "error");
       setNotice({
         tone: "error",
@@ -377,18 +427,19 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
           ? "按预览详情中的场景和事件序号修正素材，再重试。"
           : "确认正在使用 AgentVN 桌面版；检查 GameCLI 是否已构建，或设置 AGENTVN_GAMECLI_EXE 指向可执行文件。",
         context: {
-          selectedNodeId: selectedNode?.id,
-          entrySceneId: previewScript.entry_scene_id,
-          commandCount: previewScript.scenes.reduce((total, scene) => total + scene.commands.length, 0),
+          selectedNodeId,
+          entrySceneId: previewScript?.entry_scene_id,
+          commandCount: previewScript?.scenes.reduce((total, scene) => total + scene.commands.length, 0),
         },
       });
     } finally {
-      endOperation();
+      if (lifetime === lifetimeRef.current) endOperation();
     }
   }
 
   async function closePreview() {
-    if (!beginOperation()) return;
+    if (!beginOperation("close")) return;
+    updateProgress(0, "正在关闭游戏窗口", "等待窗口关闭确认。");
     try {
       await closeGameCliPreview();
       setMessage("已关闭 GameCLI 预览。");
@@ -398,7 +449,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
       reportFrontendError("editor.preview", error, { operation: "close" });
       const detail = errorText(error, "关闭预览失败。");
       setMessage(detail);
-      updateProgress(progress.percent, "关闭失败", detail, "error");
+      updateProgress(0, "关闭失败", detail, "error");
       addLog(detail, "error");
       setNotice({
         tone: "error",
@@ -407,7 +458,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
         detail,
         error,
         action: "如果当前不是桌面版，请手动关闭 GameCLI；如果是桌面版，检查预览进程是否已经退出。",
-        context: { selectedNodeId: selectedNode?.id },
+        context: { selectedNodeId: useEditorStore.getState().selectedNodeId },
       });
     } finally {
       endOperation();
@@ -417,16 +468,16 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
   return (
     <section className="advanced-card gamecli-preview-card preview-launch-panel" data-testid="preview-launch-panel" aria-busy={busy}>
       <header className="preview-launch-header">
-        <div><h3>独立游戏预览</h3><p>从工程入口试玩完整流程；检查单个场景请使用编辑区的实时预览。</p></div>
+        <div><h3>独立游戏预览</h3></div>
         {onBack && <button type="button" data-help-key="preview.back" disabled={busy} onClick={onBack}>返回编辑</button>}
       </header>
       <div className="preview-launch-body">
       <dl className="preview-launch-summary">
         <div><dt>工程</dt><dd>{project.title}</dd></div>
-        <div><dt>入口场景</dt><dd>{script.scenes.find((scene) => scene.scene_id === script.entry_scene_id)?.title ?? script.entry_scene_id ?? "未设置"}</dd></div>
+        <div><dt>入口场景</dt><dd>{entryTitle}</dd></div>
         <div><dt>素材</dt><dd>{project.assetManifest.length} 个</dd></div>
       </dl>
-      <p className="preview-launch-hint">使用当前编辑草稿生成临时预览，不修改已保存的工程；启动前会检查场景连线与素材。</p>
+      <p className="preview-launch-hint">预览使用当前草稿，不覆盖已保存工程。</p>
       <label className="preview-gallery-option" title="仅影响本次预览，不改变正式游戏的画廊进度。">
         <input data-help-key="preview.unlockGallery" type="checkbox" checked={unlockAllGallery} disabled={busy}
           onChange={(event) => setUnlockAllGallery(event.target.checked)} />
@@ -445,7 +496,7 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
         </div>
         <p>{progress.detail}</p>
       </section>
-      <section className="gamecli-preview-log" aria-label="GameCLI 预览日志">
+      {logs.length > 0 && <section className="gamecli-preview-log" aria-label="GameCLI 预览日志">
         <header>
           <strong>预览日志</strong>
           <button type="button" data-help-key="preview.clear-log" onClick={() => setLogs([])} disabled={busy || logs.length === 0}>
@@ -453,18 +504,14 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
           </button>
         </header>
         <ol>
-          {logs.length === 0 ? (
-            <li className="is-empty">确认启动后，这里会显示校验、素材同步与启动日志。</li>
-          ) : (
-            logs.map((item) => (
+          {logs.map((item) => (
               <li key={item.id} className={`is-${item.tone}`}>
                 <time>{item.time}</time>
                 <span>{item.message}</span>
               </li>
-            ))
-          )}
+          ))}
         </ol>
-      </section>
+      </section>}
       {message && (
         <section className="gamecli-preview-detail" aria-label="GameCLI 预览详情">
           <strong>预览详情</strong>
@@ -478,7 +525,13 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
           )}
         </section>
       )}
-      <details className="preview-launch-maintenance">
+      <details className="preview-launch-maintenance" onKeyDown={event => {
+        if (event.key !== "Escape" || busy || !event.currentTarget.open) return;
+        event.stopPropagation();
+        event.preventDefault();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus({ preventScroll: true });
+      }}>
         <summary data-help-key="preview.reloadOptions">工程重载</summary>
         <p>将以已保存的后端状态替换当前编辑草稿，请先保存改动。</p>
         <button type="button" data-help-key="preview.reload-project" onClick={() => void reloadProjectFromBackend()} disabled={busy}>
@@ -488,11 +541,14 @@ export function PreviewWindowControls({ sessionRef, onBusyChange, onBack }: {
       </div>
       <footer className="preview-launch-actions">
         <button className="preview-launch-primary" type="button" data-help-key="preview.open" onClick={() => void syncPreview()} disabled={busy}>
-          {busy ? "正在准备预览…" : progress.tone === "error" ? "重试 GameCLI 预览" : "启动 GameCLI 预览"}
+          {operation === "reload" ? "正在重载工程…" : operation === "close" ? "正在关闭窗口…" :
+            operation === "open" ? "正在准备预览…" : progress.label === "预览失败" ? "重试 GameCLI 预览" : "启动 GameCLI 预览"}
         </button>
+        {operation === "reload" ? <button type="button" onClick={() => reloadRef.current?.abort()}>取消重载</button> :
         <button type="button" data-help-key="preview.close" onClick={() => void closePreview()} disabled={busy || windowStatus === "closed" || windowStatus === "checking"}>
           关闭游戏窗口
-        </button>
+        </button>}
+        {busy && <span role="status">操作结束后可切换工作区</span>}
       </footer>
     </section>
   );

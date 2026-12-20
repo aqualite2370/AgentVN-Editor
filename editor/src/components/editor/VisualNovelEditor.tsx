@@ -1,6 +1,9 @@
-import { Background, BaseEdge, ConnectionLineType, Controls, ReactFlow, ReactFlowProvider, useNodesInitialized, type DefaultEdgeOptions, type EdgeProps } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Background, BaseEdge, ConnectionLineType, Controls, ReactFlowProvider, useNodesInitialized, type DefaultEdgeOptions, type EdgeProps } from "@xyflow/react";
+import { GraphSurface } from "./GraphSurface";
+import { NodeDeletion, useNodeDeletion } from "./NodeDeletion";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { backendClient } from "../../api/backendClient";
+import { ChapterNavigator } from "./ChapterNavigator";
 import { editorCanvasBackgroundSource } from "../../utils/editorCanvasBackground";
 import type { SharedEditorState } from "../../api/types";
 import { useEditorStore } from "../../store/editorStore";
@@ -25,7 +28,9 @@ import { StoryMiniMap } from "./StoryMiniMap";
 import { graphCards, graphEndpointPath, routeGraphEdges, type GraphPoint } from "../../utils/graphGeometry";
 import { InspectorPanel } from "./InspectorPanel";
 import { NodePalette } from "./NodePalette";
-import { PreviewPanel } from "./PreviewPanel";
+import { PreviewPanel, type LinePreview } from "./PreviewPanel";
+import { SceneDesk } from "./SceneDesk";
+import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
 import { EditorWorkspace } from "../workspace/EditorWorkspace";
 import { openWorkspaceSurface, requestBack, requestGeneration, type WorkspaceController, type SaveResult } from "../workspace/workspaceContracts";
@@ -40,6 +45,7 @@ const previewSplitMaximum = 0.65;
 const previewPaneTargetPx = 252;
 const inspectorPaneTargetPx = 152;
 const previewSplitterSizePx = 10;
+const graphDeleteKeys = ["Backspace", "Delete"];
 
 interface OrthogonalEdgeData extends Record<string, unknown> {
   route?: GraphPoint[];
@@ -246,9 +252,11 @@ function OrthogonalEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, sty
 
 export function VisualNovelEditor({
   onReturnHome,
+  startInScene = false,
   deferRuntimePreview = false,
 }: {
   onReturnHome: () => void;
+  startInScene?: boolean;
   deferRuntimePreview?: boolean;
 }) {
   const [isDeclutteringNodes, setIsDeclutteringNodes] = useState(false);
@@ -260,7 +268,9 @@ export function VisualNovelEditor({
     return Number.isFinite(saved) && saved >= 320 ? Math.min(1120, saved) : 440;
   });
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
+  const [graphInspector, setGraphInspector] = useState(false);
   const [workspaceActive, setWorkspaceActive] = useState(true);
+  const deletion = useNodeDeletion(workspaceActive);
   const [previewResizing, setPreviewResizing] = useState(false);
   const [previewSplitRatio, setPreviewSplitRatio] = useState(loadPreviewSplitRatio);
   const [previewStackHeight, setPreviewStackHeight] = useState(0);
@@ -269,6 +279,25 @@ export function VisualNovelEditor({
   const nodes = useEditorStore((state) => state.nodes);
   const edges = useEditorStore((state) => state.edges);
   const selectedNodeId = useEditorStore((state) => state.selectedNodeId);
+  const generation = useEditorStore((state) => state.projectLoadGeneration);
+  const [deskGeneration, setDeskGeneration] = useState<number | undefined>(() => startInScene ? generation : undefined);
+  const linePreview = useRef<LinePreview>(null);
+  const sceneNode = nodes.find(node => node.id === selectedNodeId && node.data.scene && node.data.nodeKind === "scene");
+  const inScene = deskGeneration === generation && !!sceneNode;
+  useEffect(() => {
+    if (!selectedNodeId || inScene) setGraphInspector(false);
+    else if (!sceneNode) setGraphInspector(true);
+  }, [selectedNodeId, inScene, !!sceneNode]);
+  const openScene = useCallback(() => {
+    setPreviewCollapsed(false);
+    setDeskGeneration(generation);
+  }, [generation]);
+  useEffect(() => {
+    if (!inScene) setDeskGeneration(undefined);
+  }, [inScene]);
+  function returnToGraph() {
+    setDeskGeneration(undefined);
+  }
   const viewport = useEditorStore((state) => state.viewport);
   const onNodesChange = useEditorStore((state) => state.onNodesChange);
   const onEdgesChange = useEditorStore((state) => state.onEdgesChange);
@@ -279,6 +308,19 @@ export function VisualNovelEditor({
   const recentNodeEffects = useEditorStore((state) => state.recentNodeEffects);
   const activeNotice = useEditorStore((state) => state.lastError);
   const setNotice = useEditorStore((state) => state.setNotice);
+  // The canvas remains mounted while the scene desk is open to preserve its
+  // viewport, but its full-graph projections must not follow every keystroke.
+  const graphSnapshot = useRef({ generation, nodes, edges, selectedNodeId, recentNodeEffects });
+  const held = inScene && graphSnapshot.current.generation === generation ? graphSnapshot.current : null;
+  useLayoutEffect(() => {
+    if (!inScene || graphSnapshot.current.generation !== generation) {
+      graphSnapshot.current = { generation, nodes, edges, selectedNodeId, recentNodeEffects };
+    }
+  }, [generation, inScene, nodes, edges, selectedNodeId, recentNodeEffects]);
+  const graphNodes = held ? held.nodes : nodes;
+  const graphEdges = held ? held.edges : edges;
+  const graphSelectedNodeId = held ? held.selectedNodeId : selectedNodeId;
+  const graphEffects = held ? held.recentNodeEffects : recentNodeEffects;
   const dismissNoticeToast = useCallback(() => setNotice(undefined), [setNotice]);
   const nodeTypes = useMemo(() => ({
     sceneNode: SceneNode,
@@ -297,14 +339,18 @@ export function VisualNovelEditor({
     type: "orthogonal",
     interactionWidth: 18,
   }), []);
-  const cards = useMemo(() => graphCards(nodes), [nodes]);
-  const edgeRoutes = useMemo(() => routeGraphEdges(cards, edges), [cards, edges]);
+  const cards = useMemo(() => graphCards(graphNodes), [graphNodes]);
+  const edgeRoutes = useMemo(() => routeGraphEdges(cards, graphEdges), [cards, graphEdges]);
+  // Preserve the identity of untouched views across selection and position edits.
+  // Compare against the last committed render only: a cancelled render must not
+  // publish stale routes, and a new source object must always replace its view.
+  const committedEdges = useRef(new Map<string, { source: (typeof graphEdges)[number]; view: (typeof graphEdges)[number] }>());
   const flowEdges = useMemo(
     () => {
-      const outgoingCounts = countVisibleEdgesBy(edges, "source");
-      const incomingCounts = countVisibleEdgesBy(edges, "target");
-      const nodesById = new Map(nodes.map((node) => [node.id, node]));
-      return edges.map((edge) => {
+      const outgoingCounts = countVisibleEdgesBy(graphEdges, "source");
+      const incomingCounts = countVisibleEdgesBy(graphEdges, "target");
+      const nodesById = new Map(graphNodes.map((node) => [node.id, node]));
+      return graphEdges.map((edge) => {
         const isJunctionEdge = (outgoingCounts.get(edge.source) ?? 0) > 1 || (incomingCounts.get(edge.target) ?? 0) > 1;
         const sourceNode = nodesById.get(edge.source);
         const targetNode = nodesById.get(edge.target);
@@ -313,11 +359,13 @@ export function VisualNovelEditor({
         const isBackEdge = Boolean(sourceNode && targetNode && targetY <= sourceY - 24);
         const isLoopEdge = sourceNode?.data.nodeKind === "loop" || targetNode?.data.nodeKind === "loop";
         const edgeSemantic = edgeColorForConnection(sourceNode?.data.nodeKind, targetNode?.data.nodeKind, edge.sourceHandle);
-        return {
+        const route = edgeRoutes.get(edge.id);
+        const view = {
           ...edge,
           type: "orthogonal",
           className: [
             edge.className,
+            graphSelectedNodeId && (edge.source === graphSelectedNodeId || edge.target === graphSelectedNodeId ? "is-neighbour" : "is-distant"),
             edgeSemantic.kind ? "edge-kind-" + edgeSourceClass(edgeSemantic.kind) : "",
             edgeSemantic.role ? "edge-role-" + edgeSourceClass(edgeSemantic.role) : "",
             isJunctionEdge ? "is-junction-edge" : "",
@@ -326,7 +374,7 @@ export function VisualNovelEditor({
           ].filter(Boolean).join(" ") || undefined,
           data: {
             ...(edge.data as Record<string, unknown> | undefined),
-            route: edgeRoutes.get(edge.id),
+            route,
             isJunctionEdge,
             isBackEdge,
             isLoopEdge,
@@ -339,20 +387,94 @@ export function VisualNovelEditor({
           } as CSSProperties,
           interactionWidth: edge.interactionWidth ?? 18,
         };
+        const previous = committedEdges.current.get(edge.id);
+        if (previous?.source === edge && previous.view.className === view.className) {
+          const data = previous.view.data as typeof view.data;
+          const old = data.route;
+          if (data.isJunctionEdge === isJunctionEdge && data.isBackEdge === isBackEdge &&
+              data.isLoopEdge === isLoopEdge && data.edgeKind === edgeSemantic.kind &&
+              data.edgeRole === edgeSemantic.role &&
+              (previous.view.style as CSSProperties & { "--edge-color"?: string })?.["--edge-color"] === edgeSemantic.color &&
+              (old === route || (old && route && old.length === route.length &&
+                old.every((p, i) => p.x === route[i].x && p.y === route[i].y)))) return previous.view;
+        }
+        return view;
       });
     },
-    [edges, nodes, edgeRoutes],
+    [graphEdges, graphNodes, edgeRoutes, graphSelectedNodeId],
   );
+  useLayoutEffect(() => {
+    committedEdges.current = new Map(flowEdges.map((view, i) => [view.id, { source: graphEdges[i], view }]));
+  }, [flowEdges, graphEdges]);
   const flowSurfaceRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const previewStackRef = useRef<HTMLElement>(null);
+  const previousDesk = useRef({ generation, id: inScene ? selectedNodeId : undefined });
+  useLayoutEffect(() => {
+    const previous = previousDesk.current;
+    const id = inScene ? selectedNodeId : undefined;
+    previousDesk.current = { generation, id };
+    const surface = flowSurfaceRef.current;
+    const pane = previewStackRef.current;
+    if (!pane || !surface || previous.generation !== generation || previous.id === id) return;
+    const timing = { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" };
+    const animations: Animation[] = [];
+    if (id) {
+      // The hidden graph retains its geometry. Only the incoming pane moves.
+      const source = previous.id ? null : surface.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`);
+      const from = source?.getBoundingClientRect();
+      const destination = pane.getBoundingClientRect();
+      if (from) {
+        const origin = `${from.left + from.width / 2 - destination.left}px ${from.top + from.height / 2 - destination.top}px`;
+        animations.push(pane.animate([
+          { transformOrigin: origin, transform: "scale(.93)", opacity: .32 },
+          { transformOrigin: origin, transform: "scale(1)", opacity: 1 },
+        ], timing));
+      }
+      const current = pane.querySelector<HTMLElement>(".rail-current");
+      if (current) {
+        const target = current.getBoundingClientRect();
+        const sourceCard = previous.id
+          ? pane.querySelector<HTMLElement>(`.rail-link[data-destination="${CSS.escape(previous.id)}"]`) : null;
+        const direction = sourceCard?.closest(".rail-out") ? -1 : 1;
+        const dx = from ? Math.min(220, Math.max(0, from.left - target.left)) : 0;
+        animations.push(current.animate([
+          { transform: `translate(${dx}px,${direction * 28}px) scale(.935)`, opacity: .25 },
+          { transform: "none", opacity: 1 },
+        ], timing));
+      }
+    } else if (previous.id) {
+      // React Flow applies the selected class after the desk has unmounted.
+      const destination = useEditorStore.getState().selectedNodeId ?? previous.id;
+      const frame = requestAnimationFrame(() => {
+        const node = surface.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(destination)}"]`);
+        if (!node || surface.inert || useEditorStore.getState().selectedNodeId !== destination) return;
+        node.focus({ preventScroll: true });
+        animations.push(node.animate([
+          { boxShadow: "0 0 0 2px var(--accent)" },
+          { boxShadow: "0 0 0 12px transparent" },
+        ], { ...timing, duration: 540 }));
+      });
+      return () => {
+        cancelAnimationFrame(frame);
+        animations.forEach(animation => animation.cancel());
+      };
+    }
+    return () => animations.forEach(animation => animation.cancel());
+  }, [generation, inScene, inScene ? selectedNodeId : undefined]);
   const previewKeyboardResizeTimerRef = useRef<number | undefined>(undefined);
   const previewDragCleanupRef = useRef<(() => void) | undefined>(undefined);
   const nodeDragRef = useRef({ dragging: false, endedAt: 0 });
+  const [group, setGroup] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    setGroup([]);
+  }, [generation, inScene]);
+  const committedNodes = useRef(new Map<string, { source: (typeof graphNodes)[number]; view: (typeof graphNodes)[number] }>());
   const flowNodes = useMemo(
-    () => nodes.map((node) => {
-      const selected = node.id === selectedNodeId;
-      const effect = recentNodeEffects[node.id];
+    () => graphNodes.map((node) => {
+      const selected = node.id === graphSelectedNodeId ||
+        (group.length > 1 && group[group.length - 1] === graphSelectedNodeId && group.includes(node.id));
+      const effect = graphEffects[node.id];
       const isNewAiNode = Boolean(effect && (effect.source === "ai" || node.data.editorMeta?.source === "ai_generated"));
       const isDeclutteredNode = effect?.source === "declutter";
       const classNames = [
@@ -361,11 +483,17 @@ export function VisualNovelEditor({
         isNewAiNode ? "is-new-ai-node" : "",
         isDeclutteredNode ? "is-decluttered-node" : "",
       ].filter(Boolean).join(" ");
-      if (node.selected === selected && node.className === classNames) return node;
+      const previous = committedNodes.current.get(node.id);
+      if (previous?.source === node && previous.view.selected === selected &&
+          previous.view.className === (classNames || undefined)) return previous.view;
+      if (node.selected === selected && node.className === (classNames || undefined)) return node;
       return { ...node, selected, className: classNames || undefined };
     }),
-    [nodes, recentNodeEffects, selectedNodeId]
+    [graphNodes, graphEffects, graphSelectedNodeId, group]
   );
+  useLayoutEffect(() => {
+    committedNodes.current = new Map(flowNodes.map((view, i) => [view.id, { source: graphNodes[i], view }]));
+  }, [flowNodes, graphNodes]);
   const project = useProjectStore();
   const saveRequestIdRef = useRef(0);
   const editorAppearance = project.settings.editorAppearance;
@@ -743,7 +871,7 @@ export function VisualNovelEditor({
     };
   }, [setFlowSurfaceSize, setViewport, viewportRevision]);
 
-  useEditorProjectAutosave();
+  useEditorProjectAutosave(nodeDragRef);
 
   useEffect(() => {
     const labels: Record<string, string> = {
@@ -814,6 +942,8 @@ export function VisualNovelEditor({
     <ReactFlowProvider>
       <EditorPrerenderReadiness />
       <GraphHistoryShortcuts active={workspaceActive}>
+      <NodeDeletion.Provider value={deletion.request}>
+      {deletion.dialog}
       <SceneGenerationConfirmation active={workspaceActive}>
       <AssistantProjectCreationLockGate
         projectId={project.projectId}
@@ -838,7 +968,7 @@ export function VisualNovelEditor({
             controller={workspaceController}
           >
             <main
-              className="editor-workspace"
+              className={`editor-workspace${inScene ? " is-scene-desk" : ""}${graphInspector ? "" : " is-wide-map"}`}
               style={{
                 "--inspector-width": `${inspectorWidth}px`,
                 "--preview-split-ratio": `${displayedPreviewRatio * 100}%`,
@@ -847,8 +977,16 @@ export function VisualNovelEditor({
           <NodePalette />
           <section
             className={`flow-surface${isDeclutteringNodes ? " is-decluttering-nodes" : ""}`}
+            inert={inScene}
             ref={flowSurfaceRef}
+            data-scale={viewport.zoom < .48 ? "far" : viewport.zoom < .9 ? "medium" : "near"}
           >
+            {!inScene && <ChapterNavigator nodes={nodes} />}
+            {!inScene && <button type="button" className="map-inspector" aria-expanded={graphInspector}
+              onClick={() => setGraphInspector(value => !value)}>
+              {graphInspector ? <PanelRightClose size={17}/> : <PanelRightOpen size={17}/>}
+              {graphInspector ? "收起侧栏" : "预览与属性"}
+            </button>}
             {flowBackgroundLayerStyle && (
               <div
                 className="editor-canvas-background-layer is-flow"
@@ -856,8 +994,10 @@ export function VisualNovelEditor({
                 style={flowBackgroundLayerStyle}
               />
             )}
-            {activeNotice && <ErrorToast notice={activeNotice} onDismiss={dismissNoticeToast} />}
-            <ReactFlow
+            {!inScene && activeNotice && <ErrorToast notice={activeNotice} onDismiss={dismissNoticeToast} />}
+            <GraphSurface
+              active={workspaceActive && !inScene}
+              deleteKeyCode={inScene || !workspaceActive ? null : graphDeleteKeys}
               nodes={flowNodes}
               edges={flowEdges}
               nodeTypes={nodeTypes}
@@ -865,10 +1005,36 @@ export function VisualNovelEditor({
               defaultEdgeOptions={treeEdgeDefaults}
               connectionLineType={ConnectionLineType.Step}
               defaultViewport={viewport}
-              onNodesChange={onNodesChange}
+              minZoom={0.2}
+              onMove={(_, view) => {
+                if (flowSurfaceRef.current) flowSurfaceRef.current.dataset.scale = view.zoom < .48 ? "far" : view.zoom < .9 ? "medium" : "near";
+              }}
+              onNodesChange={changes => {
+                // React Flow is controlled. Keep keyboard and group selection
+                // outside the persisted graph and give the inspector one owner.
+                if (!inScene && changes.some(c => c.type === "select")) {
+                  const selected = new Set(flowNodes.filter(n => n.selected).map(n => n.id));
+                  for (const change of changes) {
+                    if (change.type !== "select") continue;
+                    if (change.selected) selected.add(change.id);
+                    else selected.delete(change.id);
+                  }
+                  const ids = [...selected];
+                  setGroup(ids.length > 1 ? ids : []);
+                  const last = ids[ids.length - 1];
+                  if (last !== graphSelectedNodeId) selectNode(last);
+                }
+                const edits = changes.filter(change => change.type !== "select");
+                if (edits.length) onNodesChange(edits);
+              }}
               onEdgesChange={onEdgesChange}
               onBeforeDelete={async ({ nodes: removedNodes, edges: removedEdges }) => {
-                if (removedNodes.length || removedEdges.length) useEditorStore.getState().beginGraphHistoryBatch("graph-delete");
+                if (removedNodes.length) {
+                  deletion.request(removedNodes.map(node => node.id));
+                  return false;
+                }
+                if (document.querySelector('[role="dialog"][aria-modal="true"]')) return false;
+                if (removedEdges.length) useEditorStore.getState().beginGraphHistoryBatch("graph-delete");
                 return true;
               }}
               onDelete={() => useEditorStore.getState().endGraphHistoryBatch("graph-delete")}
@@ -876,18 +1042,19 @@ export function VisualNovelEditor({
               onMoveStart={() => { viewportMovingRef.current = true; }}
               onMoveEnd={(_, viewport) => { viewportMovingRef.current = false; setViewport(viewport); }}
               onNodeDragStart={() => {
-                useEditorStore.getState().beginGraphHistoryBatch("node-drag");
                 nodeDragRef.current = { dragging: true, endedAt: 0 };
               }}
+              onDragCancelled={() => { nodeDragRef.current = { dragging: false, endedAt: Date.now() }; }}
               onNodeDragStop={() => {
-                useEditorStore.getState().endGraphHistoryBatch("node-drag");
                 nodeDragRef.current = { dragging: false, endedAt: Date.now() };
               }}
-              onNodeClick={(_, node) => {
+              onNodeClick={(event, node) => {
+                if (event.ctrlKey || event.metaKey) return;
+                setGroup([]);
                 selectNode(node.id);
                 const drag = nodeDragRef.current;
                 if (drag.dragging || Date.now() - drag.endedAt < 220) return;
-                if (node.data.nodeKind === "scene") setPreviewCollapsed(false);
+                if (node.data.nodeKind === "scene" && node.data.scene) openScene();
                 window.dispatchEvent(new CustomEvent("agentvn:node-card-click", { detail: { nodeId: node.id } }));
               }}
               onPaneClick={() => {
@@ -912,10 +1079,10 @@ export function VisualNovelEditor({
             >
               <Background color="var(--canvas-grid)" gap={24} />
               {miniMapReady && (
-                <StoryMiniMap cards={cards} routes={edgeRoutes} selectedNodeId={selectedNodeId} />
+                <StoryMiniMap cards={cards} routes={edgeRoutes} selectedNodeId={graphSelectedNodeId} />
               )}
               <Controls />
-            </ReactFlow>
+            </GraphSurface>
           </section>
           <div
             className="panel-resizer"
@@ -931,6 +1098,7 @@ export function VisualNovelEditor({
             className={`scene-editor-pane${previewCollapsed ? " is-preview-collapsed" : ""}`}
           >
             <PreviewPanel
+              linePreview={inScene ? linePreview : undefined}
               collapsed={previewCollapsed}
               workspaceActive={workspaceActive}
               resizing={previewResizing}
@@ -951,13 +1119,25 @@ export function VisualNovelEditor({
               onPointerDown={resizePreview}
               onKeyDown={resizePreviewWithKeyboard}
             />
-            <InspectorPanel />
+            {inScene && sceneNode?.data.scene ? (
+              <SceneDesk
+                key={`${generation}:${sceneNode.id}`}
+                nodeId={sceneNode.id}
+                scene={sceneNode.data.scene}
+                onBack={returnToGraph}
+                onPreview={(index, anchor) => linePreview.current?.play(index, anchor)}
+              />
+            ) : (
+              <InspectorPanel onEditScene={openScene} collapsed={!graphInspector} />
+            )}
+            {inScene && activeNotice && <ErrorToast notice={activeNotice} onDismiss={dismissNoticeToast} />}
           </section>
             </main>
           </EditorWorkspace>
         </div>
       </AssistantProjectCreationLockGate>
       </SceneGenerationConfirmation>
+      </NodeDeletion.Provider>
       </GraphHistoryShortcuts>
     </ReactFlowProvider>
   );

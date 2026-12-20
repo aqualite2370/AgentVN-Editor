@@ -2,7 +2,7 @@ import type { CharacterSide } from "./commands";
 import type { BackgroundFit } from "./manifest";
 import type { CharacterSpriteAnimationConfig } from "../../../shared/animation/characterAnimation";
 import type { NormalizedVisualTransitionConfig } from "../../../shared/animation/visualTransition";
-import type { BubblePositionConfig, DialogPresentationMode, DialogVisualStyle } from "../../../shared/cartridge/types";
+import type { BubblePositionConfig, DialogPresentationMode, DialogVisualStyle, PortraitAdjustment } from "../../../shared/cartridge/types";
 import type { PlayerGameAspectRatio } from "../../../shared/cartridge/gameViewport";
 
 export interface RuntimeSettings {
@@ -40,6 +40,7 @@ export interface RuntimeSettings {
 }
 
 export interface DialogState {
+  translations?: import("../../../shared/cartridge/storyTranslations").StoryTranslations;
   presentation_mode?: DialogPresentationMode;
   bubble_position?: BubblePositionConfig;
   character_id?: string;
@@ -48,6 +49,8 @@ export interface DialogState {
   text_key?: string;
   emotion?: string | null;
   portrait?: string | null;
+  portrait_adjustment?: PortraitAdjustment | null;
+  side?: CharacterSide | null;
   voice?: string | null;
   font_asset_id?: string | null;
   dialog_style?: DialogVisualStyle | null;
@@ -62,6 +65,7 @@ export interface SpriteReplacementState {
   previous_offset_x?: number | null;
   previous_offset_y?: number | null;
   previous_scale?: number | null;
+  previous_align_visible_height?: boolean | null;
   transition: NormalizedVisualTransitionConfig;
   key: number;
 }
@@ -72,6 +76,7 @@ export interface SpriteState {
   position?: CharacterSide | string | null;
   offset_x?: number | null;
   offset_y?: number | null;
+  align_visible_height?: boolean | null;
   layer?: number | null;
   animation?: string | null;
   animation_config?: CharacterSpriteAnimationConfig | null;
@@ -81,7 +86,9 @@ export interface SpriteState {
 }
 
 export interface FocusedImageState {
+  display_area?: import("../../../shared/cartridge/mediaArea").MediaArea;
   image_id: string;
+  playback?: import("../../../shared/cartridge/mediaPlayback").MediaPlayback;
   image_fit: BackgroundFit;
   image_display_name?: string | null;
   caption?: string | null;
@@ -92,6 +99,7 @@ export interface FocusedImageState {
 
 export interface ActiveVideoState {
   video_id: string;
+  playback?: import("../../../shared/cartridge/mediaPlayback").MediaPlayback;
   video_fit: BackgroundFit;
   fade_in_ms: number;
   fade_out_ms: number;
@@ -113,6 +121,7 @@ export interface SfxEvent {
 }
 
 export interface RuntimeAnimationEffect {
+  speakerCue?: boolean;
   effect_id: string;
   playback_id?: string;
   animation_id: string;

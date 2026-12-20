@@ -1,3 +1,5 @@
+import { AssetRows } from "./AssetRows";
+import { AssetInspection, signalAsset } from "./AssetInspection";
 import { FolderOpen, ImageIcon, Music, RefreshCw, Search, Sparkles, Type, Video, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -255,7 +257,24 @@ export function AssetPicker({
     };
   }, [popoverOpen, updatePopoverPosition, usePopover]);
 
+  const requested = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!popoverOpen) { setQuery(""); return; }
+    popoverRef.current?.querySelector<HTMLInputElement>(".asset-picker-search input")?.focus({ preventScroll: true });
+  }, [popoverOpen]);
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    if (requested.current === (value ?? "") && trigger) {
+      signalAsset(trigger);
+      if (document.activeElement === document.body || trigger.closest(".asset-picker-field")?.contains(document.activeElement)) {
+        trigger.focus({ preventScroll: true });
+      }
+    }
+    requested.current = null;
+  }, [value]);
+
   function handleSelect(asset: AssetRef) {
+    requested.current = asset.asset_id;
     onChange(asset.asset_id, asset);
     setQuery("");
     if (usePopover) {
@@ -311,12 +330,12 @@ export function AssetPicker({
       ? `找不到素材：${value}`
       : selectedAsset && selectedTypeAllowed
         ? assetSourceLabel(selectedAsset)
-        : assetCategoryHint(activeType);
+        : selectedAsset ? assetCategoryHint(activeType) : undefined;
     const content = (
       <>
         <span className="asset-picker-selected-copy">
           <strong title={selectedAsset ? selectedAsset.asset_id : value || "尚未选择素材"}>{summaryLabel}</strong>
-          <span title={summaryDetail}>{summaryDetail}</span>
+          {summaryDetail && <span title={summaryDetail}>{summaryDetail}</span>}
         </span>
         {asButton && <span className="asset-picker-open-label"><Search size={14} /> {selectedAsset ? "更换素材" : "选择素材"}</span>}
       </>
@@ -402,7 +421,7 @@ export function AssetPicker({
   function renderAssetList() {
     return (
       <div className="asset-picker-list selection-scroll-region" role="list">
-        {filteredAssets.map((asset) => {
+        <AssetRows items={filteredAssets} host="picker" resetKey={JSON.stringify([activeType, normalizedQuery])} render={asset => {
           const source = mediaSource(asset);
           const selected = asset.asset_id === value;
           const filename = safeAssetFilename(asset);
@@ -426,6 +445,9 @@ export function AssetPicker({
                   {licenseNote && <small title={licenseNote}>{licenseNote}</small>}
                 </span>
               </button>
+              {source && (isImageAsset(asset) || isVideoAsset(asset)) && <AssetInspection
+                source={source} name={assetDisplayName(asset)} video={isVideoAsset(asset)} disabled={disabled}
+                onApply={() => handleSelect(asset)} />}
               {source && isAudioAsset(asset) && (
                 <audio className="asset-picker-audio" src={source} controls preload="none">
                   当前浏览器不支持音频试听。
@@ -433,11 +455,11 @@ export function AssetPicker({
               )}
             </article>
           );
-        })}
+        }} />
         {filteredAssets.length === 0 && (
           <div className="asset-picker-empty">
-            <strong>{emptyLabel ?? `暂无可选${activeLabel}`}</strong>
-            <span>{assetCategoryHint(activeType)} 可以先到素材库导入或修改素材类型，再回到这里选择。</span>
+            <strong>{normalizedQuery ? "没有匹配的素材" : emptyLabel ?? `暂无可选${activeLabel}`}</strong>
+            {normalizedQuery && <button type="button" onClick={() => setQuery("")}>清除搜索</button>}
             <button type="button" disabled={disabled} data-help-key="assetPicker.openLibrary" onClick={() => openLibrary("打开素材库", "导入对应类型素材后，再回到当前编辑器选择。")}>
               <FolderOpen size={14} /> 去素材库
             </button>
@@ -478,7 +500,7 @@ export function AssetPicker({
           <strong>{label}</strong>
           <span>{assetCategoryHint(activeType)}</span>
         </div>
-        <button type="button" aria-label="关闭素材选择" title="关闭素材选择" data-help-key="assetPicker.close" onClick={() => setPopoverOpen(false)}>
+        <button type="button" aria-label="关闭素材选择" title="关闭素材选择" data-help-key="assetPicker.close" onClick={() => { setPopoverOpen(false); triggerRef.current?.focus({ preventScroll: true }); }}>
           <X size={14} />
         </button>
       </header>
@@ -524,7 +546,7 @@ export function AssetPicker({
           data-help-key="assetPicker.clear"
           aria-label={`清空${label}`}
           title="清空当前素材"
-          onClick={() => onChange("")}
+          onClick={() => { requested.current = ""; onChange(""); }}
         >
           <X size={14} /> 清空
         </button>

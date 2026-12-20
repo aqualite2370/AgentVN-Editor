@@ -12,6 +12,7 @@ async function normalizeData(data: Blob | ArrayBuffer | Uint8Array | string): Pr
 }
 
 export async function createCartridgePackage(input: {
+  pauseForPreview?: () => Promise<void>;
   manifest: GameManifest;
   script: RuntimeScript;
   gallery?: GalleryManifest;
@@ -31,7 +32,8 @@ export async function createCartridgePackage(input: {
   };
 
   await add("manifest.json", JSON.stringify(input.manifest, null, 2));
-  await add("script.json", JSON.stringify(input.script, null, 2));
+  await add("script.json", JSON.stringify(input.script, null, input.pauseForPreview ? 0 : 2));
+  if (input.pauseForPreview) await input.pauseForPreview();
   if (input.exportOptions?.includeGallery !== false) await add("gallery.json", JSON.stringify(gallery, null, 2));
   if (input.exportOptions?.includeMetadata !== false && input.metadata) {
     if (input.metadata.credits) await add("metadata/credits.json", JSON.stringify(input.metadata.credits, null, 2));

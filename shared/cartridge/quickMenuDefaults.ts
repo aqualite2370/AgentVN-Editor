@@ -216,3 +216,13 @@ export const QUICK_MENU_KNOWN_DEFAULT_FINGERPRINTS = [
     actionLocked: false,
   },
 ] as const;
+
+/** Keep explicit materials (including legacy authored surfaces) intact. A layout
+ * with no material uses the same clear bar as a newly created project. */
+export function quickMenuIsTransparent(style?: import("./uiSkin").UILayoutComponentStyle): boolean {
+  if (style?.quickMenuTransparent !== undefined) return style.quickMenuTransparent;
+  if (!style) return true;
+  return !style.backgroundColor && !style.backgroundImage && !style.borderColor
+    && style.backgroundOpacity === undefined && style.opacity === undefined
+    && style.backdropBlur === undefined && style.borderWidth === undefined && style.shadow === undefined;
+}

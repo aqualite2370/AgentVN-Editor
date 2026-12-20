@@ -119,7 +119,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs = ASSET_LOAD_TIMEOUT_MS):
   });
 }
 
-function prepareImage(url: string): Promise<void> {
+export function prepareImage(url: string): Promise<void> {
   return withTimeout(new Promise<void>((resolve, reject) => {
     const image = new Image();
     image.decoding = "async";

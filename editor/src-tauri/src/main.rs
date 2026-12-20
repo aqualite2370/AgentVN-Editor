@@ -5297,6 +5297,14 @@ fn copy_new_windows_artifact(source: &Path, destination: &Path) -> Result<(), St
     })
 }
 
+fn windows_standalone_staged_resources(run_root: &Path) -> PathBuf {
+    run_root
+        .join("GameCli_framework")
+        .join("src-tauri")
+        .join("resources")
+        .join("embedded-cartridge")
+}
+
 fn collect_windows_standalone_artifacts(
     run_root: &Path,
     output_root: &Path,
@@ -5309,18 +5317,31 @@ fn collect_windows_standalone_artifacts(
         .join("target")
         .join("release");
     let runtime_exe = release_dir.join("agentvn-player.exe");
-    let resource_source = release_dir.join("embedded-cartridge");
+    // Cargo can place Tauri's resource copy in a separate build directory.
+    // The runner optimizes this run's staged tree in place and bundles it in NSIS.
+    let resource_source = windows_standalone_staged_resources(run_root);
     if !runtime_exe.is_file() {
         return Err(format!(
             "Portable runtime executable was not found: {}",
             runtime_exe.display()
         ));
     }
-    if !resource_source.is_dir() {
+    if !fs::symlink_metadata(&resource_source)
+        .is_ok_and(|metadata| metadata.is_dir())
+    {
         return Err(format!(
-            "Portable runtime resource directory was not found: {}",
+            "Staged portable runtime resource directory is missing or is not a directory: {}",
             resource_source.display()
         ));
+    }
+    for required in ["manifest.json", "script.json", "checksum.json"] {
+        let path = resource_source.join(required);
+        if !fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+            return Err(format!(
+                "Staged portable runtime resource file is missing or is not a file: {}",
+                path.display()
+            ));
+        }
     }
     assert_windows_gui_subsystem(&runtime_exe)?;
 
@@ -6109,11 +6130,7 @@ fn build_standalone_package_blocking_inner(
     }
 
     let prepared_cartridge_dir = if platform == "windows" {
-        let prepared = run_root
-            .join("GameCli_framework")
-            .join("src-tauri")
-            .join("resources")
-            .join("embedded-cartridge");
+        let prepared = windows_standalone_staged_resources(&run_root);
         let safety_report = diagnostics_dir.join("standalone-cartridge-safety.json");
         if let Err(error) =
             prepare_standalone_cartridge_safely(&cartridge_path, &prepared, &safety_report)
@@ -9966,12 +9983,12 @@ mod project_export_directory_tests {
             error_report_timestamp()
         ));
         fs::create_dir(&dir).expect("create isolated directory");
-        let first = dir.join("隐忍的成长.vnproj");
+        let first = dir.join("演示工程.vnproj");
         fs::write(&first, b"old project").expect("create original project");
         let temporary = dir.join("owned.tmp");
         fs::write(&temporary, b"new project").expect("create new package");
-        let output = project_bundle_output::commit_temporary(&dir, "隐忍的成长.vnproj", |path| fs::hard_link(&temporary, path)).expect("next path");
-        assert_eq!(output, dir.join("隐忍的成长-1.vnproj"));
+        let output = project_bundle_output::commit_temporary(&dir, "演示工程.vnproj", |path| fs::hard_link(&temporary, path)).expect("next path");
+        assert_eq!(output, dir.join("演示工程-1.vnproj"));
         assert_eq!(fs::read(&first).expect("read original"), b"old project");
         fs::remove_dir_all(&dir).expect("cleanup isolated directory");
     }
@@ -10005,7 +10022,7 @@ mod project_backup_format_tests {
             backup_format: Some("json-timeline".to_string()),
             trigger: "manual".to_string(),
             project_id: Some("project".to_string()),
-            title: Some("隐忍的成长".to_string()),
+            title: Some("演示工程".to_string()),
             created_at: None,
             updated_at: None,
             timestamp_ms: None,
@@ -10482,8 +10499,8 @@ mod standalone_package_upload_tests {
             "androidApplicationId": "com.agentvn.qa.runid"
         });
         let cartridge = Path::new(r"C:\中文 工程\fixture.vncart");
-        let output = Path::new(r"F:\AgentVN\QA\输出 目录");
-        let diagnostics = Path::new(r"F:\AgentVN\QA\诊断 目录");
+        let output = Path::new(r"C:\Sample\输出 目录");
+        let diagnostics = Path::new(r"C:\Sample\诊断 目录");
         let icon = Path::new(r"C:\中文 工程\图标.png");
         for use_node in [false, true] {
             let script = if use_node { Path::new("build.cjs") } else { Path::new("build.ps1") };
@@ -10999,7 +11016,7 @@ mod standalone_package_upload_tests {
         write_json_atomic(
             &path,
             &serde_json::json!({
-                "title": "隐忍的成长",
+                "title": "演示工程",
                 "message": "构建失败：需要符号链接权限"
             }),
         )
@@ -11008,7 +11025,7 @@ mod standalone_package_upload_tests {
         assert!(!bytes.starts_with(&[0xff, 0xfe]));
         assert!(!bytes.starts_with(&[0xef, 0xbb, 0xbf]));
         let text = String::from_utf8(bytes).expect("strict UTF-8");
-        assert!(text.contains("隐忍的成长"));
+        assert!(text.contains("演示工程"));
         fs::remove_dir_all(root).expect("remove UTF-8 JSON fixture");
     }
 
@@ -11329,7 +11346,7 @@ mod standalone_package_upload_tests {
         for (name, contents) in [
             (
                 "manifest.json",
-                r#"{"title":"隐忍的成长","game_id":"unicode"}"#,
+                r#"{"title":"演示工程","game_id":"unicode"}"#,
             ),
             ("script.json", r#"{"scenes":[]}"#),
             ("checksum.json", r#"{"algorithm":"sha256","files":[]}"#),
@@ -11399,7 +11416,7 @@ mod standalone_package_upload_tests {
             .join("src-tauri")
             .join("target")
             .join("release");
-        let resource_source = release.join("embedded-cartridge");
+        let resource_source = windows_standalone_staged_resources(&run_root);
         let nsis = release.join("bundle").join("nsis");
         fs::create_dir_all(&resource_source).expect("create resource source");
         fs::create_dir_all(&nsis).expect("create nsis directory");
@@ -11411,6 +11428,9 @@ mod standalone_package_upload_tests {
         pe[0x80..0x84].copy_from_slice(b"PE\0\0");
         pe[0x80 + 24 + 68..0x80 + 24 + 70].copy_from_slice(&(2u16).to_le_bytes());
         fs::write(&exe, pe).expect("write fake PE");
+        for required in ["manifest.json", "script.json", "checksum.json"] {
+            fs::write(resource_source.join(required), b"{}").expect("write staged metadata");
+        }
         fs::write(resource_source.join("中文资源.txt"), "资源").expect("write unicode resource");
         fs::write(nsis.join("AgentVN-setup.exe"), b"installer").expect("write fake installer");
 
@@ -11422,6 +11442,7 @@ mod standalone_package_upload_tests {
         let output = root.join("输出目录");
         fs::create_dir_all(&output).expect("create unicode output");
 
+        assert!(!release.join("embedded-cartridge").exists());
         let artifacts =
             collect_windows_standalone_artifacts(&run_root, &output, &verify, &optimization)
                 .expect("collect unicode artifacts");
@@ -11455,6 +11476,18 @@ mod standalone_package_upload_tests {
         );
         assert_eq!(fs::read(&existing_installer).unwrap(), b"previous build");
         assert!(!conflicted_output.join("portable").exists());
+
+        let incomplete_output = root.join("不完整输出");
+        fs::create_dir(&incomplete_output).unwrap();
+        // A previous Cargo copy must never satisfy collection for the current run.
+        let stale = release.join("embedded-cartridge");
+        fs::create_dir(&stale).unwrap();
+        fs::rename(resource_source.join("script.json"), stale.join("script.json")).unwrap();
+        let error =
+            collect_windows_standalone_artifacts(&run_root, &incomplete_output, &verify, &optimization)
+                .expect_err("cannot collect an incomplete staged cartridge");
+        assert!(error.contains(&resource_source.join("script.json").display().to_string()));
+        assert_eq!(fs::read_dir(&incomplete_output).unwrap().count(), 0);
         fs::remove_dir_all(root).expect("remove artifact collection fixture");
     }
 

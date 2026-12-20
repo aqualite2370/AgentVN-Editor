@@ -1,0 +1,24 @@
+.asset-picker-card:has(> .asset-inspect) { position:relative; padding-inline-end:42px }
+:is(.asset-picker-card,.asset-card-preview) > button.asset-inspect {
+  display:grid; place-items:center; position:absolute; z-index:2; right:6px; top:50%; transform:translateY(-50%);
+  width:32px; height:32px; min-height:32px; min-width:32px; padding:0; box-shadow:none;
+  color:var(--ink-strong); background:var(--panel-bg-strong); border:1px solid var(--line);border-radius:9px;
+}
+.asset-library-card .asset-card-preview > button.asset-inspect {top:auto;bottom:7px;transform:none;opacity:.85}
+:is(.asset-picker-card,.asset-card-preview) > button.asset-inspect:is(:hover,:focus-visible) {color:var(--accent);opacity:1}
+.asset-inspection[open] {display:block;position:fixed;inset:0;margin:auto;padding:0;width:min(82vw,1100px);height:auto;max-height:90vh;background:var(--panel-bg-strong);color:var(--ink-strong);border:1px solid var(--line);border-radius:16px;box-shadow:0 22px 70px #10091944;animation:asset-inspect-in var(--motion-normal) var(--ease-editor-container)}
+.asset-inspection::backdrop {background:#140f1d80}
+.asset-inspection > section {display:grid;gap:0;overflow:hidden}
+.asset-inspection > section > :is(header,footer) {display:flex;position:static;align-items:center;justify-content:flex-end;gap:12px;padding:10px 14px}
+.asset-inspection header strong {margin-right:auto;overflow-wrap:anywhere}
+.asset-inspection > section > :is(img,video) {display:block;position:static;width:100%;height:min(64vh,660px);max-height:none;object-fit:contain;background:#17151c;pointer-events:auto}
+.asset-inspection > section > footer button {background:var(--ink-strong);color:var(--bg);padding-inline:20px}
+.asset-inspection [role=alert] {padding:20px}
+@keyframes asset-inspect-in {from {opacity:.25;transform:translateY(8px) scale(.975)}to{opacity:1;transform:none}}
+.asset-library-panel .asset-library-card,.asset-picker-field .asset-picker-trigger {outline:2px solid transparent}
+.asset-library-panel .asset-library-card:focus-visible,.asset-picker-field .asset-picker-trigger:focus-visible {outline-color:var(--accent)}
+.asset-library-panel .asset-folder-tree-row {transition:background-color var(--motion-normal) var(--ease-editor-container),color var(--motion-fast) ease-out}
+.asset-library-panel .asset-folder-tree-row.is-current .asset-folder-tree-main {color:var(--accent);font-weight:650}
+.asset-library-panel .asset-library-header button[data-help-key="asset.importImage"] {background:var(--ink-strong);color:var(--bg);box-shadow:none}
+:is(.asset-library-panel,.asset-picker-field,.asset-picker-popover) button:not(:disabled):active {scale:.97}
+:is(.asset-library-panel,.asset-picker-field,.asset-picker-popover) button:not(:disabled) {transition-property:scale,background-color,color,border-color,opacity,box-shadow;transition-duration:var(--motion-fast)}

@@ -282,9 +282,7 @@ export function AssistantChatPanel({
         </div>
       )}
       <div className="assistant-input-field">
-        {mode === "creation" && (
-          <small>仅发送本创造会话中的需求、隔离草稿及本次明确授权控件的最小描述；不附带工程图、工程文件或未授权素材。所有提案需通过本地结构与基线校验。</small>
-        )}
+
         <textarea
           ref={inputRef}
           value={input}
@@ -966,7 +964,7 @@ export function AssistantChatPanel({
             id: `${process.id}:${index + 1}`,
             draft,
             screenId,
-            rect: assistantCreationDefaultRect(index, nextDrafts.length, screenId),
+            rect: assistantCreationDefaultRect(index, nextDrafts.length, screenId, draft.definition.quickPanelLabel),
             included: true,
           };
         })
@@ -979,7 +977,7 @@ export function AssistantChatPanel({
       ].filter(Boolean);
       const nextMessages = replaceLastAssistantMessage(
         outgoingMessages,
-        `${summaryParts.join("；")}。${describeFinalCreationChecks(finalChecks)}请在审核区逐项检查；工程尚未修改。`,
+        `${summaryParts.join("；")}。${describeFinalCreationChecks(finalChecks)}请检查后再应用。`,
       );
       if (await persist(nextMessages, nextDraft, nextReviewItems,
         nextElementEditItems.length ? nextElementEditItems : undefined) && isCurrentConversation()) {
@@ -1678,9 +1676,9 @@ export function AssistantChatPanel({
           <span>会参考 AgentVN 文档与当前编辑上下文，结果请甄别。</span>
           {budgetReport?.compression_triggered && <span className="assistant-budget-pill">{contextBudgetHint(budgetReport)}</span>}
         </> : <>
-          <span data-testid="assistant-creation-capabilities">AI 只提交隔离的组件或已授权控件提案；个人组件和工程图片仅在你勾选后进入本会话。</span>
+          <span data-testid="assistant-creation-capabilities">只使用你授权的组件和素材，应用前不会改动工程。</span>
           <details className="assistant-context-details">
-            <summary>本次授权 <ChevronDown size={13} /></summary>
+            <summary>权限说明 <ChevronDown size={13} /></summary>
             <div className="assistant-creation-capability-list" data-testid="assistant-creation-capability-list">
               {assistantCreationCapabilities.map((capability) => (
                 <p key={capability.id}><strong>{capability.label}</strong> · {capability.description}</p>

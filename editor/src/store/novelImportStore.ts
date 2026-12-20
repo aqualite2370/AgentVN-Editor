@@ -1,5 +1,6 @@
 import { create, type StoreApi } from "zustand";
 import { nanoid } from "nanoid";
+import { type ChapterEdition, ChapterEditionChanged, completedChapters, sameChapterEdition } from "../novel-import/chapterEdition";
 import { backendClient, type NovelProcessChunkPayload, type NovelProcessJobApiResponse, type NovelProcessJobCreatePayload } from "../api/backendClient";
 import { getProviderSelectionPayload } from "../providers/providerRegistry";
 import type { ProviderSelectionPayload } from "../providers/types";
@@ -188,6 +189,7 @@ interface NovelImportStore {
   splitChapters: () => Promise<void>;
   prepareChapterSelection: () => void;
   toggleProcessingChapter: (chapterId: string) => void;
+  setProcessingChapterGroup: (chapterIds: string[], checked: boolean) => void;
   selectAllProcessingChapters: () => void;
   invertProcessingChapterSelection: () => void;
   selectProcessingVolume: (volumeLabel: string) => void;
@@ -204,7 +206,7 @@ interface NovelImportStore {
   retryFailedNovelAgentTasks: () => void;
   markNovelAgentTaskFailed: (agentTaskId: string, errorMessage: string) => void;
   setNovelChunkResult: (chunkId: string, result: string, tokenUsage?: { inputTokens?: number; outputTokens?: number }) => void;
-  importNovelProcessJobResults: (jobId: string) => Promise<NovelGraphImportResult | undefined>;
+  importNovelProcessJobResults: (jobId: string, reviewed?: ChapterEdition) => Promise<NovelGraphImportResult | undefined>;
   connectImportedLineToEntry: () => void;
   updateChapter: (chapter: ChapterCandidate) => void;
   updateOutlineChapter: (chapter: ChapterCandidate) => void;
@@ -533,6 +535,7 @@ function syncNovelProcessingFromPanelJob(processing: NovelProcessingState, panel
     const next = {
       ...job,
       status: localStatus,
+      backendStatus: panelJob.status,
       totalChunks: panelJob.totalChunks,
       completedChunks: panelJob.completedChunks,
       failedChunks: panelJob.failedChunks,
@@ -754,6 +757,7 @@ function classifyNovelImportError(error: unknown, detail: string, phase: string)
   if (/\bapi[_-]?key\b|\bauthorization\b|\bauthentication\b|\bunauthorized\b|\bforbidden\b|bearer|invalid api key|incorrect api key|鉴权|访问密钥|密钥/.test(haystack)) return "模型鉴权失败";
   if (/rate limit|too many requests|限流|请求过于频繁/.test(haystack)) return "模型服务限流";
   if (/safety|content policy|blocked|安全策略|策略阻止/.test(haystack)) return "模型安全策略阻止";
+  if (haystack.includes("小说文件读取") || haystack.includes("JSON 格式有误".toLowerCase())) return "小说文件读取";
   if (/json|schema|structured|final structured payload|结构化|解析|校验/.test(haystack)) return "模型结构化输出解析失败";
   if (/stream|sse|readable stream|流式/.test(haystack)) return "模型流式响应失败";
   if (/route|backend|后端/.test(haystack)) return "后端请求失败";
@@ -1533,6 +1537,58 @@ function importedNovelLineEdges(
     .filter((edge): edge is EditorEdge => Boolean(edge));
 }
 
+// Only split edges still owned by this import. An author may have changed the
+// route while missing chapters were being retried; keep those edits verbatim.
+function rejoinProcessChapters(
+  layout: NovelImportLayout, previous: EditorNode[], incoming: EditorNode[], mode: GraphImportMode,
+  current: { nodes: EditorNode[]; edges: EditorEdge[] },
+) {
+  const chapter = (node: EditorNode) => node.data.editorMeta!.sourceProcessChapterIndex!;
+  const ordered = [...previous, ...incoming].sort((a, b) => chapter(a) - chapter(b));
+  const ranks = new Map(ordered.map((node, rank) => [node.id, rank]));
+  const normalized = (node: EditorNode): EditorNode => {
+    const rank = ranks.get(node.id);
+    if (rank === undefined || node.data.editorMeta?.importIndex === rank) return node;
+    return { ...node, data: { ...node.data, editorMeta: { ...node.data.editorMeta, importIndex: rank } } };
+  };
+  const base = previous.length ? current : graphBaseForImportMode(mode, current.nodes, current.edges);
+  const nodes = [...base.nodes.map(normalized), ...incoming.map(normalized)];
+  if (!previous.length) {
+    return { nodes, edges: [...base.edges, ...importedNovelLineEdges(layout, ordered, mode)], manual: false };
+  }
+
+  const fresh = new Set(incoming.map(node => node.id));
+  const removed = new Set<string>();
+  const added: EditorEdge[] = [];
+  const taken = new Set(base.edges.map(edge => edge.id));
+  let serial = ordered.length;
+  let manual = false;
+  const connect = (source: string, target: string) => {
+    let edge = importedNovelEdge(layout.importLineId, source, target, serial++);
+    while (taken.has(edge.id)) edge = importedNovelEdge(layout.importLineId, source, target, serial++);
+    added.push(edge);
+  };
+  for (let i = 0; i < ordered.length;) {
+    if (!fresh.has(ordered[i].id)) { i++; continue; }
+    const first = i;
+    while (i < ordered.length && fresh.has(ordered[i].id)) i++;
+    const left = ordered[first - 1]?.id ?? (mode === "blank_autoconnect" ? "start" : undefined);
+    const right = ordered[i]?.id;
+    const outgoing = left ? base.edges.filter(edge => edge.source === left) : [];
+    const gap = outgoing.find(edge => edge.target === right && edge.sourceHandle === "default"
+      && edge.id.startsWith("novel_edge_" + layout.importLineId + "_")
+      && !edge.targetHandle && !edge.data && !edge.label);
+    const safe = left && right ? gap && outgoing.length === 1
+      : left ? !outgoing.length : !base.edges.some(edge => edge.target === right);
+    if (safe && gap) removed.add(gap.id);
+    if (safe && left) connect(left, ordered[first].id);
+    for (let j = first + 1; j < i; j++) connect(ordered[j - 1].id, ordered[j].id);
+    if (safe && right) connect(ordered[i - 1].id, right);
+    if (!safe) manual = true;
+  }
+  return { nodes, edges: [...base.edges.filter(edge => !removed.has(edge.id)), ...added], manual };
+}
+
 function findExistingProcessJobImport(jobId: string): NovelGraphImportResult | undefined {
   const importedNodes = useEditorStore.getState().nodes
     .filter((node) => node.data.editorMeta?.sourceProcessJobId === jobId)
@@ -2118,7 +2174,7 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
   connectImportedLineToEntry: () => {
     const current = get();
     if (current.isProcessing) throw new Error("请先等待生成结束，再接入游戏入口。");
-    const lineId = current.importJob?.importLineId;
+    const lineId = novelReportLineId(current, useEditorStore.getState().nodes);
     if (!lineId) throw new Error("当前任务没有可接入的生成结果。");
     const editor = useEditorStore.getState();
     const connected = connectNovelEntry(editor.nodes, editor.edges, lineId);
@@ -2663,6 +2719,16 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
     persistNovelProcessingState(processing);
     return { processing, jobCreation: { status: "idle" } };
   }),
+  setProcessingChapterGroup: (ids, checked) => set((state) => {
+    const chapters = state.session.chapters.length ? state.session.chapters : state.processing.chapterSnapshots;
+    const group = new Set(ids);
+    const selected = new Set(state.processing.selectedChapterIds);
+    const selectedChapterIds = chapters.map(chapter => chapter.chapter_id)
+      .filter(id => group.has(id) ? checked : selected.has(id));
+    const processing = { ...state.processing, selectedChapterIds, updatedAt: new Date().toISOString() };
+    persistNovelProcessingState(processing);
+    return { processing, jobCreation: { status: "idle" } };
+  }),
   selectAllProcessingChapters: () => set((state) => {
     const chapters = state.session.chapters.length > 0 ? state.session.chapters : state.processing.chapterSnapshots;
     const processing = { ...state.processing, selectedChapterIds: chapters.map((chapter) => chapter.chapter_id), updatedAt: new Date().toISOString() };
@@ -2846,7 +2912,6 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
         nextContextHint: chunk.overlapAfter.slice(0, 800),
       };
     });
-    set({ warnings: [...state.warnings, `正在创建后端 subagent job：${rawChunks.length} 个 chunk，最大并发 ${config.maxConcurrency}。`] });
     try {
       set({
         jobCreation: {
@@ -2964,8 +3029,10 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
     persistNovelProcessingState(processing);
     return { processing };
   }),
-  importNovelProcessJobResults: async (jobId) => {
+  importNovelProcessJobResults: async (jobId, reviewed) => {
     const ownership = captureNovelTaskOwnership(jobId);
+    const activeAtStart = get().processing.activeJobId;
+    const ownsImport = () => isNovelTaskOwnershipCurrent(ownership) && get().processing.activeJobId === activeAtStart;
     const requestKey = JSON.stringify(ownership);
     const existingRequest = novelResultImports.get(requestKey);
     if (existingRequest) return existingRequest;
@@ -2973,19 +3040,20 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
     const providerSelection = getNovelProviderSelectionPayload();
     try {
       const results = await backendClient.getNovelProcessJobResults(jobId);
-      if (!isNovelTaskOwnershipCurrent(ownership)) return undefined;
+      if (results.jobId !== jobId) throw new Error("返回的章节不属于当前任务，请重新读取。");
+      if (!ownsImport()) return undefined;
+      if (reviewed && !sameChapterEdition(reviewed, results)) throw new ChapterEditionChanged();
       if (hasLegacyProcessJobImport(jobId)) {
         return findExistingProcessJobImport(jobId);
       }
       const importedChapterIndexes = importedProcessChapterIndexes(jobId);
-      const chapterEntries = (results.completedChapterResults ?? [])
-        .filter((result): result is typeof result & { scene: SceneBeat } => Boolean(result.scene))
+      const chapterEntries = completedChapters(results)
         .filter((result) => !importedChapterIndexes.has(result.chapterIndex));
       const scenes = chapterEntries.map((entry) => entry.scene);
       if (scenes.length === 0) {
         const existingImport = findExistingProcessJobImport(jobId);
         if (existingImport) return existingImport;
-        set((current) => ({ errors: [...current.errors, "subagent job 暂无完整章节场景可写入；失败章节需先重试对应切片。"] }));
+        set((current) => ({ errors: [...current.errors, "暂无可导入的完整章节，请先重试失败部分。"] }));
         return undefined;
       }
       const usedSceneIds = collectUsedSceneIds(get().session.adapted_scenes);
@@ -3005,7 +3073,7 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
         return unique.scene;
       });
       const polished = await polishProcessScenes(uniqueScenes, providerSelection);
-      if (!isNovelTaskOwnershipCurrent(ownership)) return undefined;
+      if (!ownsImport()) return undefined;
       const processCharacterCandidates = results.completedResults.flatMap((result) => result.characterCandidates ?? []);
       const mergedProcessCharacters = mergeCharacterCandidateList([
         ...get().session.characters,
@@ -3019,7 +3087,8 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
       const adaptedScenes = polished.scenes.map((scene, index) => {
         const chapterResult = chapterEntries[Math.min(index, chapterEntries.length - 1)];
         const sourceResult = results.completedResults.find((result) => chapterResult.sourceChunkIds.includes(result.chunkId));
-        return adaptedFromProcessScene(scene, {
+        // Keep zero-based job identity for retries, but number scenes from the original chapter order.
+        return adaptedFromProcessScene({ ...scene, chapter: chapterResult.chapterIndex + 1 }, {
           chunkId: `chapter_${chapterResult.chapterIndex}`,
           resultText: chapterResult.summary,
           summary: chapterResult.summary,
@@ -3028,7 +3097,7 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
         });
       });
       const currentState = get();
-      if (!isNovelTaskOwnershipCurrent(ownership)) return undefined;
+      if (!ownsImport()) return undefined;
       const existingImport = findExistingProcessJobImport(jobId);
       const graphImportMode = existingImport?.mode ?? resolveNovelGraphImportMode();
       const layout = buildLayout(currentState.session.session_id);
@@ -3045,22 +3114,9 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
       const existingImportedNodes = useEditorStore.getState().nodes
         .filter((node) => node.data.editorMeta?.sourceProcessJobId === jobId)
         .sort((a, b) => (a.data.editorMeta?.sourceProcessChapterIndex ?? 0) - (b.data.editorMeta?.sourceProcessChapterIndex ?? 0));
-      const edges = importedNovelLineEdges(
-        layout,
-        nodes,
-        graphImportMode,
-        existingImportedNodes[existingImportedNodes.length - 1]?.id,
-        existingImportedNodes.length,
-      );
+      const graph = rejoinProcessChapters(layout, existingImportedNodes, nodes, graphImportMode, editor);
       editor.recordGraphHistory();
-      useEditorStore.setState((current) => {
-        const base = graphBaseForImportMode(graphImportMode, current.nodes, current.edges);
-        return {
-          nodes: [...base.nodes, ...nodes],
-          edges: [...base.edges, ...edges],
-          dirty: true,
-        };
-      });
+      useEditorStore.setState({ nodes: graph.nodes, edges: graph.edges, dirty: true });
       for (const node of nodes) {
         editor.registerNewNodeEffect(node.id, "imported");
       }
@@ -3070,7 +3126,9 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
         lastInsertedNodeId,
         mode: graphImportMode,
         reusedExistingImport: false,
-        notice: existingImportedNodes.length > 0
+        notice: graph.manual
+          ? "已补入章节，保留了手动调整的连线。请在蓝图中连接新增场景。"
+          : existingImportedNodes.length > 0
           ? `已补写 ${adaptedScenes.length} 个恢复完成的章节场景，已有章节未重复导入。`
           : novelGraphImportNotice(graphImportMode, adaptedScenes.length),
         importedNodeIds: nodes.map((node) => node.id),
@@ -3093,10 +3151,11 @@ export const useNovelImportStore = create<NovelImportStore>((set, get) => ({
       }));
       return importResult;
     } catch (error) {
+      if (error instanceof ChapterEditionChanged) throw error;
       reportFrontendError("editor.novel-import", error, { operation: "import-processing-results", ...ownership });
-      if (!isNovelTaskOwnershipCurrent(ownership)) return undefined;
+      if (!ownsImport()) return undefined;
       const detail = error instanceof Error ? error.message : String(error);
-      set((current) => ({ errors: [...current.errors, `写入 subagent job 结果失败：${detail}`] }));
+      set((current) => ({ errors: [...current.errors, `导入章节失败：${detail}`] }));
       return undefined;
     }
     })();
@@ -4294,6 +4353,17 @@ export interface NovelTaskOwnership {
   sessionId: string;
   jobId: string;
   generation: number;
+}
+
+export function novelReportLineId(current: Pick<NovelImportStore, "processing" | "session" | "importJob">,
+  nodes: ReturnType<typeof useEditorStore.getState>["nodes"]) {
+  const jobId = current.processing.activeJobId;
+  if (jobId && current.session.status === "imported_to_graph") {
+    const node = nodes.find(item => item.data.editorMeta?.sourceProcessJobId === jobId
+      && item.data.editorMeta?.importSessionId === current.session.session_id);
+    if (node) return node.data.editorMeta?.importLineId;
+  }
+  return current.importJob?.importLineId;
 }
 
 export function captureNovelTaskOwnership(jobId: string): NovelTaskOwnership {

@@ -1,6 +1,7 @@
 import type { DialogState } from "../../types/settings";
 
 type ReadingLayout = {
+  text: string;
   pageStarts: number[];
   fontScale: number;
   lineSpacing: number;
@@ -18,9 +19,10 @@ export function pageAfterReadingPreferenceChange(
   currentPage: number,
   fontScale: number,
   lineSpacing: number,
+  displayedText = dialog.text,
 ): number {
   const fallback = Math.min(currentPage, Math.max(0, pages.length - 1));
-  if (pages.join("") !== dialog.text) {
+  if (pages.join("") !== displayedText) {
     readingLayouts.delete(dialog);
     return fallback;
   }
@@ -30,7 +32,8 @@ export function pageAfterReadingPreferenceChange(
     offset += page.length;
     return start;
   });
-  const previous = readingLayouts.get(dialog);
+  const last = readingLayouts.get(dialog);
+  const previous = last?.text === displayedText ? last : undefined;
   const preferenceChanged = previous?.fontScale !== fontScale || previous?.lineSpacing !== lineSpacing;
   const anchor = preferenceChanged
     ? previous?.pageStarts[currentPage]
@@ -40,6 +43,6 @@ export function pageAfterReadingPreferenceChange(
     selectedPage = 0;
     while (selectedPage + 1 < pageStarts.length && pageStarts[selectedPage + 1] <= anchor) selectedPage++;
   }
-  readingLayouts.set(dialog, { pageStarts, fontScale, lineSpacing, selectedPage, anchor });
+  readingLayouts.set(dialog, { text: displayedText, pageStarts, fontScale, lineSpacing, selectedPage, anchor });
   return selectedPage;
 }

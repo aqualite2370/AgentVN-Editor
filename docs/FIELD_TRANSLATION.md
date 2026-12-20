@@ -68,7 +68,8 @@ This document explains player-facing cartridge and editor-adjacent fields that t
 - `dialog.emotion`: optional emotion/expression label.
 - `dialog.portrait`: portrait asset ID.
 - `dialog.voice`: voice asset ID.
-- `dialog.side`: speaker side, such as `left`, `right`, or `center`.
+- `dialog.side`: portrait anchor, `left` or `center`. Legacy `right` follows the page layout.
+- `dialog.portrait_adjustment`: per-line reference offsets `x`, `y` and `scale` in percent.
 - `dialog.dialog_style`: optional per-line `DialogVisualStyle`.
 - `dialog.dialog_style_mode`: `inherit` or `manual`; manual overrides are not batch-overwritten by character defaults.
 - `background.background_id`: background asset ID.

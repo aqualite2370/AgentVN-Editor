@@ -372,6 +372,7 @@ export function RuntimeScreenNavigator({ loadScreen, renderScreen, fallback }: {
         event.preventDefault();
         event.stopPropagation();
       }}
+      data-runtime-input-blocked={blocksInput ? "true" : undefined}
       data-runtime-screen-transition={active ? "active" : "idle"}
       data-runtime-transition-style={motion?.style ?? "none"}
       data-runtime-transition-phase={phase}

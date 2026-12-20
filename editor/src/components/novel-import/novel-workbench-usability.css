@@ -1,4 +1,71 @@
 /* Scoped information layout; shared workspace tracks and motion tokens stay intact. */
+.novel-chapter-selection-tools { position: relative; flex: 0 0 auto; }
+.novel-chapter-selection-tools > summary {
+  display: flex; min-height: 38px; align-items: center; padding: 7px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  color: var(--ink); cursor: pointer; font-size: 13px; font-weight: 650; list-style: none;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+.novel-chapter-selection-tools > summary::-webkit-details-marker { display: none; }
+.novel-chapter-selection-tools > summary::after { content: "⌄"; margin-left: 9px; color: var(--muted); transition: transform 140ms var(--ease-out); }
+.novel-chapter-selection-tools[open] > summary { border-color: color-mix(in srgb,var(--accent) 52%,var(--line)); }
+.novel-chapter-selection-tools[open] > summary::after { transform: rotate(180deg); }
+.novel-chapter-selection-tools > summary:hover { background: var(--surface-2); border-color: var(--line-strong); }
+.novel-chapter-selection-tools > summary:focus-visible { outline: 2px solid color-mix(in srgb,var(--accent) 56%,transparent); outline-offset: 3px; }
+.novel-chapter-selection-tools > .row-actions {
+  position: absolute; z-index: 3; top: calc(100% + 7px); right: 0; min-width: 270px;
+  max-width: min(620px, 80vw); padding: 10px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--surface); box-shadow: 0 12px 32px #0002;
+}
+.novel-chapter-selection-tools > .row-actions > * { flex: 1 1 auto; }
+.novel-chapter-selection-tools > .row-actions > button,
+.novel-chapter-selection-tools > .row-actions > .rich-select { min-height: 36px; }
+.novel-processing-selection-toolbar { align-items: center; justify-content: flex-start; }
+.novel-processing-selection-toolbar .novel-chapter-selection-tools { margin-left: auto; }
+.novel-chapter-bulk-select { flex: 0 0 auto; }
+.novel-split-anomalies > span { display: grid; grid-template-columns: minmax(90px,auto) minmax(0,1fr); gap: 8px; }
+.novel-split-anomalies > span > strong { color: var(--ink-strong); }
+.novel-chapter-table .novel-chapter-anomaly { color: var(--warning); font-weight: 650; }
+.novel-import-workbench-dialog .novel-ai-import:has(.novel-ai-launchpad) { gap: 10px; align-content: start; }
+.novel-ai-import .novel-ai-layout .novel-ai-launchpad {
+  display: grid; align-items: start; align-content: start; border: 0; background: none; box-shadow: none;
+  padding: 0; gap: 14px 22px;
+}
+.novel-ai-import .novel-ai-layout .novel-ai-launchpad:not(.has-preflight) {
+  min-height: 420px; justify-items: center; align-content: center;
+}
+.novel-ai-import .novel-ai-launchpad:not(.has-preflight) .novel-ai-launchbar,
+.novel-ai-import .novel-ai-launchpad:not(.has-preflight) .novel-ai-copy {
+  display: grid; grid-template-columns: 1fr; justify-items: center; color: var(--muted); gap: 18px;
+}
+.novel-ai-import .novel-ai-launchpad:not(.has-preflight) .file-button {
+  background: var(--ink-strong); color: var(--panel-bg); min-width: 184px; min-height: 46px;
+}
+.novel-ai-import .novel-ai-launchpad.has-preflight:has(.novel-reading,.novel-direct-options) {
+  grid-template-columns: minmax(0,1.15fr) minmax(630px,1fr);
+}
+.novel-ai-import .novel-ai-launchpad.has-preflight:has(.novel-reading,.novel-direct-options) > :is(.novel-ai-launchbar,.inline-warning,.novel-file-preflight) { grid-column: 2; }
+.novel-ai-import .novel-ai-launchpad.has-preflight .novel-ai-copy { display: none; }
+.novel-ai-import .novel-ai-launchpad.has-preflight .novel-ai-launchbar { display: flex; justify-content: flex-end; }
+.novel-ai-import .novel-ai-launchpad .novel-direct-options { display: contents; }
+.novel-ai-import .novel-ai-launchpad .novel-direct-options > :not(.novel-text-check) { grid-column: 2; }
+.novel-ai-import .novel-ai-launchpad :is(.novel-reading,.novel-text-check) { grid-column: 1; grid-row: 1 / span 8; min-width: 0; }
+.novel-reading { border-right: 1px solid var(--line); padding-right: 22px; }
+.novel-reading header { display: flex; align-items: center; gap: 10px; padding: 9px 2px 15px; border-bottom: 1px solid var(--line); }
+.novel-reading header span { margin-left: auto; color: var(--muted); }
+.novel-reading strong { overflow-wrap: anywhere; }
+.novel-reading pre,.novel-ai-import .novel-text-check textarea[data-help-key] {
+  margin: 0; padding: 24px 28px; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto;
+  height: clamp(340px,51vh,670px); max-height: none; font: 17px/2 "Microsoft YaHei", sans-serif; color: var(--ink-strong);
+  background: var(--panel-bg); border-radius: 6px;
+}
+.novel-ai-import .novel-ai-launchpad .novel-file-preflight { background: none; box-shadow: none; padding: 16px; gap: 18px; }
+.novel-ai-import .novel-ai-launchpad .novel-file-preflight dl > div { border: none; background: none; padding: 0; }
+.novel-ai-import .novel-ai-launchpad .novel-file-preflight dd { white-space: normal; overflow-wrap: anywhere; }
+.novel-ai-import .novel-ai-launchpad .novel-file-details dl { grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 12px; }
+.novel-file-details summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.novel-ai-import .novel-ai-launchpad .novel-preflight-actions .primary-action { background: var(--ink-strong); color: var(--panel-bg); border-color: transparent; }
+.novel-ai-import .novel-ai-launchpad .novel-preflight-actions { justify-content: flex-end; }
 .novel-ai-import.advanced-tools-panel {
   display: flex;
   flex-direction: column;
@@ -176,3 +243,121 @@
 .novel-resource-issues small, .novel-resource-issues p { color: var(--muted); font-size: 12px; margin: 0; }
 .novel-resource-kind { color: var(--warning); font-size: 12px; }
 .novel-resource-issues .asset-audit-locate { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Put the author's next action above optional diagnostics. */
+.novel-ai-import .novel-current-stage { min-width:0; animation: novel-stage-arrive 210ms cubic-bezier(.2,.75,.24,1); }
+@keyframes novel-stage-arrive { from { opacity:.25; transform:translateY(6px); } to { opacity:1; transform:none; } }
+.novel-ai-import .novel-current-stage :is(button,summary):not(:disabled) { transition:background-color 150ms var(--ease-out),border-color 150ms var(--ease-out),box-shadow 150ms var(--ease-out),scale 110ms var(--ease-out); }
+.novel-ai-import .novel-current-stage button:active:not(:disabled) { scale:.975; }
+.novel-ai-import .novel-current-stage :is(button,summary):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.novel-ai-import .novel-route-summary { align-self:center; color:var(--muted); font-size:13px; padding:2px 10px; }
+.novel-ai-import .novel-model-link,.novel-ai-import .novel-split-entry-title { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+.novel-ai-import .novel-split-entry-title h3 { margin:0; overflow-wrap:anywhere; }
+.novel-ai-import .novel-current-stage .novel-chapter-selection-page { gap:10px; }
+.novel-ai-import .novel-current-stage .novel-split-review { padding:0; }
+.novel-ai-import .novel-file-details > summary { cursor:pointer; padding:8px 10px; color:var(--muted); border-radius:8px; }
+.novel-ai-import .novel-file-details > summary:hover { color:var(--ink); background:color-mix(in srgb,var(--accent) 7%,var(--line)); }
+.novel-ai-import .novel-file-details[open] > :not(summary){ animation:novel-stage-arrive 180ms var(--ease-out); }
+.novel-ai-import .novel-restart { color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;width:min(420px,80vw);margin:auto; }
+.novel-ai-import .novel-restart[open] { animation:novel-stage-arrive 180ms var(--ease-out); }
+.novel-ai-import .novel-restart::backdrop { background:rgb(18 13 16 / 36%); }
+.novel-ai-import .novel-restart .row-actions { justify-content:flex-end; }
+.novel-ai-import .novel-restart p { margin:12px 0 20px;line-height:1.6; }
+.novel-ai-import .novel-ai-main-actions input[hidden]{display:none}
+.novel-ai-import .novel-ai-launchpad:not(.has-preflight) .novel-ai-launchbar { padding:clamp(34px,8vh,94px) 18px; border:1px dashed color-mix(in srgb,var(--accent) 36%,var(--line)); border-radius:18px; background:color-mix(in srgb,var(--accent) 3%,var(--surface)); }
+.novel-ai-import .novel-chapter-selection-page .novel-processing-controls { gap:8px; }
+
+.novel-ai-import .novel-index,.novel-ai-import .novel-index-editor { display:grid; gap:10px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.novel-ai-import .novel-index-list { display:grid; gap:3px; max-height:clamp(108px,17vh,204px); overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+.novel-ai-import .novel-index-list button { display:block; text-align:left; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; min-width:0; background:transparent; box-shadow:none; border:1px solid transparent; padding:7px 10px; }
+.novel-ai-import .novel-index-list button:hover { background:color-mix(in srgb,var(--accent) 5%,transparent); }
+.novel-ai-import .novel-index-list button[aria-current=true] { color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,var(--surface)); border-color:color-mix(in srgb,var(--accent) 32%,var(--line)); font-weight:650; }
+.novel-ai-import .novel-index-editor { border-top:1px solid var(--line); padding-top:10px; animation:novel-stage-arrive 165ms var(--ease-out); }
+.novel-ai-import .novel-index-nav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; font-size:12px; color:var(--muted); }
+.novel-ai-import .novel-index :is(input,textarea){ width:100%; min-width:0; box-sizing:border-box; }
+.novel-ai-import .novel-index textarea { min-height:72px; resize:vertical; }
+
+.novel-ai-import .novel-job-review {
+  min-width:0; display:grid; gap:10px; padding:14px 16px;
+  background:color-mix(in srgb,var(--accent) 4%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--accent) 23%,var(--line)); border-radius:14px;
+  animation:novel-stage-arrive 190ms var(--ease-out); overflow-wrap:anywhere;
+}
+.novel-ai-import .novel-job-review header { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.novel-ai-import .novel-job-pages { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-width:0; }
+.novel-ai-import .novel-reader-updates { display:flex; gap:8px; align-items:center; flex-wrap:wrap; color:var(--accent); font-size:13px; }
+.novel-ai-import .novel-reader-updates button { min-height:32px; padding:3px 10px; border-radius:16px; box-shadow:none; transition:background-color 140ms var(--ease-out), color 140ms var(--ease-out); }
+.novel-ai-import .novel-reader-updates button[aria-pressed="true"] { color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,var(--surface)); border-color:currentColor; }
+.novel-ai-import .novel-chapter-updated { margin-inline-end:8px; font-size:12px; color:var(--accent); }
+.novel-ai-import .novel-job-pages nav { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.novel-ai-import .novel-job-pages nav input { width:auto; min-width:120px; flex:1 1 158px; min-height:34px; }
+.novel-ai-import .novel-job-pages nav span { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.novel-ai-import .novel-job-pages nav button { display:inline-flex; align-items:center; justify-content:center; min-width:34px; min-height:34px; padding:4px 8px; box-shadow:none; }
+.novel-ai-import .novel-job-pages nav button[aria-label] { background:transparent; border-color:transparent; }
+.novel-ai-import .novel-job-pages nav button[aria-label]:enabled:hover { color:var(--accent); background:color-mix(in srgb,var(--accent) 9%,transparent); }
+.novel-ai-import .novel-reader-body { max-height:clamp(144px,25vh,330px); overflow:auto; scrollbar-gutter:stable; padding:4px 8px; border-inline-start:2px solid var(--line); animation:novel-stage-arrive 160ms var(--ease-out); }
+.novel-ai-import .novel-reader-body:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.novel-ai-import .novel-job-pages pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.8; padding:0 4px; margin:0; }
+.novel-ai-import .novel-job-review [role=alert] { color:var(--danger,var(--accent)); }
+
+/* The manuscript and the order stay visible together while selecting long books. */
+.novel-ai-import .novel-chapter-desk {
+  display:grid; grid-template-columns:minmax(0,1fr) clamp(268px,23vw,360px); gap:18px; align-items:start;
+}
+.novel-ai-import .novel-manuscript-list { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; min-width:0; }
+.novel-ai-import .novel-chapter-desk .novel-processing-selection-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
+.novel-ai-import .novel-chapter-desk .novel-processing-selection-toolbar input[type=search] { width:auto; flex:1 1 190px; min-width:120px; min-height:36px; }
+.novel-ai-import .novel-chapter-desk .novel-chapter-selection-count { display:none; }
+.novel-ai-import .novel-chapter-desk .novel-chapter-bulk-select { min-height:36px; padding:6px 10px; background:transparent; border-color:transparent; }
+.novel-ai-import .novel-chapter-desk :is(button[aria-pressed=true],.novel-chapter-selection-tools[open]>summary) { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 48%,var(--line)); background:color-mix(in srgb,var(--accent) 8%,var(--surface)); }
+.novel-ai-import .novel-chapter-desk .novel-processing-controls { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; min-width:0; border:1px solid var(--line); border-radius:14px; padding:14px; background:var(--surface); }
+.novel-ai-import .novel-order-summary { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:6px; padding:3px 2px 10px; font-variant-numeric:tabular-nums; }
+.novel-ai-import .novel-order-summary span { color:var(--muted); font-size:13px; }
+.novel-ai-import .novel-chapter-desk .novel-processing-advanced { min-width:0; padding:0; border:0; background:none; box-shadow:none; }
+.novel-ai-import .novel-chapter-desk .novel-processing-advanced > summary { font-size:14px; background:var(--surface-2); border-color:var(--line); cursor:pointer; }
+.novel-ai-import .novel-chapter-desk .novel-processing-advanced[open] > :not(summary),
+.novel-ai-import .novel-chapter-desk .novel-chapter-selection-tools[open] > .row-actions { animation:novel-stage-arrive 165ms var(--ease-out); }
+.novel-ai-import .novel-chapter-desk :is(.novel-processing-config-grid,.novel-processing-draft-grid,.novel-processing-user-instruction) { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:8px 0; min-width:0; }
+.novel-ai-import .novel-chapter-desk .novel-processing-controls :is(label,textarea,input) { min-width:0; max-width:100%; box-sizing:border-box; }
+.novel-ai-import .novel-order-submit > button { width:100%; justify-content:center; min-height:40px; }
+.novel-ai-import .novel-chapter-desk .novel-chapter-table-wrap { max-height:clamp(270px,48vh,620px); overflow:auto; }
+.novel-ai-import .novel-chapter-desk .novel-chapter-table { min-width:0; width:100%; }
+.novel-ai-import .novel-chapter-desk .novel-chapter-table :is(th,td) { padding:7px 8px; vertical-align:middle; overflow-wrap:anywhere; }
+.novel-ai-import .novel-chapter-desk .novel-chapter-table th { position:sticky; top:0; z-index:1; background:var(--surface); }
+.novel-ai-import .novel-chapter-desk .novel-chapter-table td:nth-child(2) { width:34%; }
+.novel-ai-import .novel-chapter-desk .novel-chapter-table tbody tr { transition:background-color 140ms var(--ease-out); }
+.novel-ai-import .novel-chapter-desk .novel-chapter-table tbody tr:focus-within { outline:2px solid var(--accent); outline-offset:-2px; }
+.novel-ai-import .novel-chapter-desk .novel-chapter-table input { scroll-margin-top:44px; }
+.novel-ai-import .novel-chapter-desk .novel-job-review { background:var(--surface); }
+@media(max-width:1450px) { .novel-ai-import .novel-chapter-desk .novel-estimate { display:none; } }
+
+.novel-provider-return { display:flex; align-items:center; padding:4px 0 8px; animation:novel-stage-arrive 170ms var(--ease-out); }
+.novel-provider-return button { display:inline-flex; align-items:center; gap:6px; color:var(--accent); background:transparent; box-shadow:none; border:1px solid transparent; border-radius:8px; padding:6px 10px; transition:background-color 150ms var(--ease-out); }
+.novel-provider-return button span { transition:transform 160ms var(--ease-out); }
+.novel-provider-return button:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--accent) 8%,var(--surface)); }
+.novel-provider-return button:is(:hover,:focus-visible) span { transform:translateX(-3px); }
+
+.novel-ai-import .novel-order-outside { color:var(--accent); animation:novel-stage-arrive 150ms var(--ease-out); }
+.novel-ai-import .novel-chapter-desk .novel-chapter-bulk-select { transition:background-color 150ms var(--ease-out), color 150ms var(--ease-out); }
+.novel-ai-import .novel-chapter-desk .novel-chapter-bulk-select:is(:hover,:focus-within) { background:color-mix(in srgb,var(--accent) 8%,var(--surface)); color:var(--accent); }
+
+/* Keep the next action beside the actual state of the game entry. */
+.novel-import-report-panel .novel-report-handoff {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 10px 18px; padding: 14px 16px; border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+  animation: novel-handoff-enter 210ms var(--ease-out) both;
+}
+.novel-report-handoff > [role="status"] { flex: 1 1 260px; min-width: 0; }
+.novel-import-report-panel .novel-report-handoff h3 { margin: 0; color: var(--ink); }
+.novel-import-report-panel .novel-report-handoff p {
+  margin: 4px 0 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere;
+  animation: novel-handoff-enter 160ms var(--ease-out) both;
+}
+.novel-report-handoff[data-state="connected"] p:not([role="alert"]) { color: var(--muted); }
+.novel-report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.novel-report-actions button { min-height: 36px; transition: transform 140ms var(--ease-out), background-color 160ms var(--ease-out); }
+.novel-report-actions button:active:not(:disabled) { transform: scale(.975); }
+.novel-report-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes novel-handoff-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }

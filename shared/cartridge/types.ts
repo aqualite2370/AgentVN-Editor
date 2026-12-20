@@ -3,6 +3,9 @@ import type { VisualTransitionConfig } from "../animation/visualTransition";
 import type { CameraCommand } from "../camera/cameraMotion";
 import type { UILayoutComponentStyle } from "./uiSkin";
 
+/** Reference pixels relative to the line's anchor, and uniform percent. */
+export interface PortraitAdjustment { x: number; y: number; scale: number }
+
 export type AssetType = "background" | "sprite" | "portrait" | "bgm" | "sfx" | "voice" | "video" | "animation" | "ui" | "font" | "other";
 export type BackgroundFit = "stretch" | "contain" | "cover";
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -56,8 +59,10 @@ export interface GameManifest {
   tags: string[];
   cover?: string;
   shell?: {
+    allow_gallery_unlock?: boolean;
     background?: string;
     background_video?: string;
+    background_playback?: import("./mediaPlayback").MediaPlayback;
     background_fit?: BackgroundFit;
     title_background_dimming?: number;
     icon?: string;
@@ -127,13 +132,13 @@ export type BubblePositionConfig =
 
 export type GameCommand =
   | import("./storyControls").StoryControlCommand
-  | { type: "dialog"; presentation_mode?: DialogPresentationMode; bubble_position?: BubblePositionConfig; clear_nvl_page_before?: boolean; character_id: string; text: string; emotion?: string | null; portrait?: string | null; voice?: string | null; side?: "left" | "right" | "center" | null; font_asset_id?: string | null; dialog_style?: DialogVisualStyle | null; dialog_style_mode?: "inherit" | "manual" }
+  | { type: "dialog"; speaker_mode?: "hidden" | "alias"; speaker_alias?: string; presentation_mode?: DialogPresentationMode; bubble_position?: BubblePositionConfig; clear_nvl_page_before?: boolean; character_id: string; text: string; emotion?: string | null; portrait?: string | null; portrait_adjustment?: PortraitAdjustment | null; voice?: string | null; side?: "left" | "right" | "center" | null; font_asset_id?: string | null; dialog_style?: DialogVisualStyle | null; dialog_style_mode?: "inherit" | "manual" }
   | { type: "narration"; presentation_mode?: DialogPresentationMode; bubble_position?: BubblePositionConfig; clear_nvl_page_before?: boolean; text: string; font_asset_id?: string | null; dialog_style?: DialogVisualStyle | null; dialog_style_mode?: "inherit" | "manual"; narration_style?: "dialog" | "centered" }
   | { type: "hide_dialog" }
-  | { type: "background"; background_id: string; transition?: string | null; transition_config?: VisualTransitionConfig | null; background_fit?: BackgroundFit }
-  | { type: "show_image"; image_id: string; image_fit?: BackgroundFit; image_display_name?: string | null; caption?: string | null; alt?: string | null; backdrop_opacity?: number | null; backdrop_blur_px?: number | null }
-  | { type: "video"; video_id: string; video_fit?: BackgroundFit; fade_in_ms?: number; fade_out_ms?: number }
-  | { type: "sprite"; character_id: string; sprite_id: string; position?: string | null; offset_x?: number | null; offset_y?: number | null; layer?: number | null; animation?: string | null; animation_config?: CharacterSpriteAnimationConfig | null; switch_transition?: VisualTransitionConfig | null; scale?: number | null; visible: boolean }
+  | { type: "background"; playback?: import("./mediaPlayback").MediaPlayback; background_id: string; transition?: string | null; transition_config?: VisualTransitionConfig | null; background_fit?: BackgroundFit }
+  | { type: "show_image"; display_area?: import("./mediaArea").MediaArea; playback?: import("./mediaPlayback").MediaPlayback; image_id: string; image_fit?: BackgroundFit; image_display_name?: string | null; caption?: string | null; alt?: string | null; backdrop_opacity?: number | null; backdrop_blur_px?: number | null }
+  | { type: "video"; playback?: import("./mediaPlayback").MediaPlayback; video_id: string; video_fit?: BackgroundFit; fade_in_ms?: number; fade_out_ms?: number }
+  | { type: "sprite"; character_id: string; sprite_id: string; position?: string | null; offset_x?: number | null; offset_y?: number | null; align_visible_height?: boolean | null; layer?: number | null; animation?: string | null; animation_config?: CharacterSpriteAnimationConfig | null; switch_transition?: VisualTransitionConfig | null; scale?: number | null; visible: boolean }
   | { type: "choice"; choices: Choice[]; button_style?: UILayoutComponentStyle }
   | { type: "state_update"; key: string; operation: "set" | "set_if_unset" | "add" | "subtract" | "toggle" | "append" | "remove"; value: JsonValue; value_type?: StateValueType }
   | { type: "conditional_jump"; condition: string | Condition; target_scene_id: string; else_target_scene_id?: string | null }
@@ -187,6 +192,20 @@ export interface SpeakerFocusConfig {
   enabled: boolean;
   scale: number;
   duration_ms: number;
+  animation?: SpeakerAnimation;
+}
+
+/** A snapshot, not an asset reference. The target is always the current speaker. */
+export interface SpeakerAnimation {
+  template: string;
+  intensity: number;
+  name: string;
+  preset_id: string;
+  duration_ms: number;
+  easing: string;
+  direction: "normal" | "reverse" | "alternate" | "alternate-reverse";
+  loop: boolean;
+  keyframes: Array<{ offset: number; opacity?: number; x?: number; y?: number; scale?: number; rotate?: number; blur?: number; brightness?: number }>;
 }
 
 export interface RuntimeScript {

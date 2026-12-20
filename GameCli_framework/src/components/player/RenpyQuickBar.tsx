@@ -1,26 +1,36 @@
-import type { CSSProperties } from "react";
+import { useGameText } from '../shell/gameText';
+import { quickMenuIsTransparent } from "../../../../shared/cartridge/quickMenuDefaults";
+import { RuntimeCustomComponentLayer } from "../../uiSkin/RuntimeCustomComponentLayer";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useRuntimeStore } from "../../store/runtimeStore";
 import { useRenpyButtonRoleStyle, useRenpyButtonStateStyle, useRuntimeUILayout, useUILayoutFrameSize, useUILayoutSafeBounds, useUILayoutStyle } from "../../uiSkin/uiSkinRuntime";
 import { PresentedControl } from "../../uiSkin/PresentedControl";
-import { resolveRenpyQuickBar } from "../../../../shared/cartridge/renpyQuickBar";
+import { quickPanelSlots, quickPanels, resolveRenpyQuickBar } from "../../../../shared/cartridge/renpyQuickBar";
 import { authoredQuickMenuLabel } from "../../../../shared/cartridge/quickMenuDefaults";
 import "./renpy-quick-bar.css";
 
 export function RenpyQuickBar() {
+  const ui = useGameText();
   const skin = useRuntimeUILayout();
   const frame = useUILayoutFrameSize();
   const safe = useUILayoutSafeBounds();
   const dialog = useUILayoutStyle("player", "dialog_panel");
   const menu = useUILayoutStyle("player", "quick_menu");
   const components = skin.screens.find(screen => screen.screen_id === "player")?.components ?? [];
+  const panels = quickPanels(components);
+  const [panelId, setPanelId] = useState<string>();
+  const activePanel = panels.find(item => item.component_id === panelId);
   const roleStyle = useRenpyButtonRoleStyle("quick_bar", "player", "var(--renpy-quick-scale)");
   const geometry = resolveRenpyQuickBar(frame, safe, roleStyle.enabled
     ? roleStyle.geometry
     : { width: 62, height: 32 },
-    menu.component?.style?.quickMenuPlacement === "custom" ? menu.component.rect : undefined);
+    menu.component?.style?.quickMenuPlacement === "custom" ? menu.component.rect : undefined, panels.reduce((count, item) => count + quickPanelSlots(item), 0));
   const buttonStyle = useRenpyButtonStateStyle(undefined, undefined, geometry.scale);
   const runtime = useRuntimeStore();
   const disabled = runtime.launchTransition !== "idle";
+  useLayoutEffect(() => {
+    if (panelId && (!activePanel || disabled || runtime.screen !== "playing")) setPanelId(undefined);
+  }, [panelId, activePanel, disabled, runtime.screen]);
   const actions = [
     { id: "rollback", label: "回退", run: runtime.rollback, disabled: disabled || !runtime.engineState.canRollback },
     { id: "history", label: "历史", run: runtime.openHistory },
@@ -35,11 +45,12 @@ export function RenpyQuickBar() {
     { id: "hide", label: "隐藏", run: () => runtime.setUiHidden(true) },
   ];
   return (
+    <>
     <PresentedControl layout={skin} component={skin.screens.find(screen => screen.screen_id === "player")?.components.find(component => component.component_type === "quick_menu")}
       assetUrls={runtime.currentGame?.assetUrls} scale={geometry.scale} applyBaseStyle={false}>
     <nav className="playback-controls renpy-quick-bar" data-testid="renpy-quick-bar"
-      aria-label="进阶快捷栏" data-no-advance="true" data-save-preview-exclude="true"
-      data-quick-menu-transparent={menu.component?.style?.quickMenuTransparent ? "true" : undefined}
+      aria-label={ui("播放快捷菜单")} data-no-advance="true" data-save-preview-exclude="true"
+      data-quick-menu-transparent={quickMenuIsTransparent(menu.component?.style) ? "true" : undefined}
       data-quick-menu-placement={menu.component?.style?.quickMenuPlacement ?? "bottom"}
       data-uniform-scale={geometry.scale}
       style={{
@@ -49,7 +60,7 @@ export function RenpyQuickBar() {
         borderWidth: menu.style.borderWidth, borderRadius: menu.style.borderRadius,
         borderStyle: menu.style.borderWidth ? "solid" : undefined,
         boxShadow: menu.style.boxShadow, backdropFilter: menu.style.backdropFilter,
-        ...(menu.component?.style?.quickMenuTransparent ? {
+        ...(quickMenuIsTransparent(menu.component?.style) ? {
           backgroundColor: "transparent", backgroundImage: "none", borderColor: "transparent",
           borderWidth: 0, boxShadow: "none", backdropFilter: "none",
         } : {}),
@@ -65,7 +76,8 @@ export function RenpyQuickBar() {
           save: "quick_save_button", load: "quick_load_button", settings: "quick_settings_button",
           hide: "quick_hide_ui_button",
         }[action.id]));
-        const label = component && authoredQuickMenuLabel(component.component_id, component.label) || action.label;
+        const customLabel = component && authoredQuickMenuLabel(component.component_id, component.label);
+        const label = customLabel && customLabel !== action.label ? customLabel : ui(action.label);
         // A base text color belongs to normal appearance, not every native
         // state. Keep CSS hover/selected/disabled feedback and explicit local
         // state/code overrides while preserving the author's normal color.
@@ -91,7 +103,43 @@ export function RenpyQuickBar() {
         </button>
         </PresentedControl>
       ); })}
+      {panels.map(panel => (
+        <button type="button" key={panel.component_id} data-component-id={panel.component_id}
+          data-quick-panel-trigger="true" aria-haspopup="dialog" aria-expanded={activePanel === panel}
+          className={roleStyle.enabled ? "renpy-quick-action renpy-role-custom-control" : "renpy-quick-action"}
+          style={{ ...buttonStyle, ...(roleStyle.enabled ? roleStyle.style : {}),
+            flexBasis: (geometry.buttonWidth + geometry.gap) * quickPanelSlots(panel) - geometry.gap }}
+          title={panel.customComponent!.quickPanelLabel} disabled={disabled}
+          onClick={event => {
+            event.stopPropagation();
+            if (runtime.engineState.isAutoMode) runtime.toggleAuto();
+            if (runtime.engineState.isSkipMode) runtime.toggleSkip();
+            setPanelId(panel.component_id);
+          }}>{panel.customComponent!.quickPanelLabel}</button>
+      ))}
     </nav>
     </PresentedControl>
+    {activePanel && <QuickPanel id={activePanel.component_id} label={activePanel.customComponent!.quickPanelLabel!}
+      closeLabel={ui("关闭")} onClose={() => setPanelId(undefined)} />}
+    </>
   );
+}
+
+function QuickPanel({ id, label, closeLabel, onClose }: {
+  id: string; label: string; closeLabel: string; onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const panel = ref.current!;
+    panel.showModal();
+    return () => panel.close();
+  }, []);
+  return <dialog ref={ref} aria-label={label} className="renpy-quick-panel" data-runtime-modal="true"
+    data-no-advance="true" data-save-preview-exclude="true" data-quick-panel={id}
+    onCancel={event => { event.preventDefault(); onClose(); }}
+    onKeyDown={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}
+    onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}>
+    <button type="button" aria-label={closeLabel} data-quick-panel-close="true" onClick={onClose}>×</button>
+    <RuntimeCustomComponentLayer screen="player" panelId={id} onClose={onClose} />
+  </dialog>;
 }

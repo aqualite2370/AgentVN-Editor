@@ -1,3 +1,7 @@
+import { manualGalleryKeys, readManualGallery } from "../../utils/manualGallery";
+import { useEffect } from 'react';
+import { Modal } from '../common/Modal';
+import { useGameText } from './gameText';
 import { Lock } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -76,6 +80,7 @@ function GalleryItemView({ item, imageUrl, component, onView }: {
 }
 
 export function GalleryScreen() {
+  const ui = useGameText();
   const game = useRuntimeStore((state) => state.currentGame);
   const screen = useRuntimeStore(state => state.screen);
   const marker = useRef<HTMLSpanElement>(null);
@@ -96,8 +101,36 @@ export function GalleryScreen() {
     script: game?.script, ownerId, page: game ? galleryPages.get(game.script)?.get(ownerId) ?? 0 : 0,
   }));
   const entryError = useRuntimeStore((state) => state.entryError);
+  const mode = useRuntimeStore(state => state.runtimeMode);
+  const allowed = game?.manifest.shell?.allow_gallery_unlock === true && (mode === 'fixed' || mode === 'library');
+  const [key, alternateKey] = allowed && game
+    ? manualGalleryKeys(mode, game.game_id, game.install_id) : ['', ''];
+  const [manual, setManual] = useState<{ key: string; ids: Set<string> }>();
+  const [asking, setAsking] = useState<typeof game>();
+  const [saveError, setSaveError] = useState(false);
+  useEffect(() => {
+    setAsking(undefined); setSaveError(false);
+    if (!key) { setManual(undefined); return; }
+    try {
+      const { ids, unreadable } = readManualGallery(localStorage, key, alternateKey);
+      setManual({ key, ids });
+      setSaveError(unreadable);
+    }
+    catch { setManual(undefined); setSaveError(true); }
+  }, [key, alternateKey, screen]);
+  function confirmUnlock() {
+    const live = useRuntimeStore.getState();
+    if (!game || !key || asking !== game || live.currentGame !== game || live.screen !== 'gallery' || live.runtimeMode !== mode) return;
+    try {
+      const { ids, unreadable } = readManualGallery(localStorage, key, alternateKey);
+      if (unreadable) { setSaveError(true); return; }
+      for (const item of game.gallery) ids.add(item.anchor_id || item.item_id);
+      localStorage.setItem(key, JSON.stringify([...ids]));
+      setManual({ key, ids }); setSaveError(false); setAsking(undefined);
+    } catch { setSaveError(true); }
+  }
   const items: GalleryItem[] = game?.gallery.length
-    ? game.gallery
+    ? game.gallery.map(item => key && manual?.key === key && manual.ids.has(item.anchor_id || item.item_id) ? { ...item, unlocked: true } : item)
     : Array.from({ length: 8 }, (_, index) => ({ item_id: `placeholder_${index}`, title: "未解锁", unlocked: false, asset_id: "" }));
   const columns = Math.max(1, Math.min(8, Math.round(gridLayout.component?.style?.columns ?? 4)));
   const rows = Math.max(1, Math.min(8, Math.round(gridLayout.component?.style?.rows ?? 2)));
@@ -137,7 +170,7 @@ export function GalleryScreen() {
       data-renpy-role-bordered={categoryRole.bordered ? "true" : undefined}
       data-renpy-role-opacity={categoryRole.opacityConfigured ? "true" : undefined}
       style={categoryRole.style}
-      onClick={() => changePage(page + (previous ? -1 : 1))}>{previous ? "上一页" : "下一页"}</Button>
+      onClick={() => changePage(page + (previous ? -1 : 1))}>{ui(previous ? "上一页" : "下一页")}</Button>
   </PresentedControl>;
 
   const host = marker.current?.closest(".runtime-layout-frame");
@@ -168,9 +201,19 @@ export function GalleryScreen() {
           {paginationButton(true)}
           <span role="status" aria-live="polite" data-testid="gallery-page-status">{page + 1} / {pageCount}</span>
           {paginationButton(false)}
+          {key && game?.gallery.length && items.some(item => !item.unlocked) ?
+            <Button onClick={() => setAsking(game)}>{ui('解锁全部 CG')}</Button> : null}
         </nav>
       </UILayoutOpacitySurface>
     </RenpyMenuFrame>
+    {key && game && asking === game && screen === 'gallery' && <Modal title={ui('解锁全部 CG')} onClose={() => setAsking(undefined)}>
+      <p>{ui('解锁本作当前全部 CG？剧情进度不变。')}</p>
+      {saveError && <p role="alert">{ui('无法保存解锁记录，请重试。')}</p>}
+      <div className="modal-actions">
+        <Button onClick={() => setAsking(undefined)}>{ui('取消')}</Button>
+        <Button variant="primary" data-testid="gallery-confirm-all" onClick={confirmUnlock}>{ui('解锁全部 CG')}</Button>
+      </div>
+    </Modal>}
     {host && screen === "gallery" && game && image?.script === game.script && image.ownerId === ownerId
       && createPortal(<GalleryImageViewer items={items.filter(item => item.unlocked)}
         origin={image.origin}

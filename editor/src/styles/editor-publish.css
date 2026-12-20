@@ -85,3 +85,6 @@
 
 .package-preflight-detail-content dt { color: var(--muted); font-size: 12px; }
 .package-preflight-detail-content dd { margin: 0; color: var(--ink-strong); }
+.asset-preflight-pages { display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-block:8px; }
+.asset-preflight-pages button { min-height:34px; padding-inline:12px; }
+.asset-preflight-pages span { font-variant-numeric:tabular-nums; }

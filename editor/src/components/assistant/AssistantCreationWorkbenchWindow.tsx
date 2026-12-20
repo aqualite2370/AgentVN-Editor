@@ -30,8 +30,8 @@ const minimumHeight = 520;
 const edgeGap = 12;
 
 function defaultGeometry(viewportWidth: number, viewportHeight: number): WorkbenchGeometry {
-  const width = Math.min(1160, Math.max(720, viewportWidth - 64));
-  const height = Math.min(760, Math.max(520, viewportHeight - 64));
+  const width = Math.min(1520, Math.max(720, viewportWidth - 64));
+  const height = Math.min(950, Math.max(520, viewportHeight - 64));
   return clampGeometry({
     left: Math.max(edgeGap, (viewportWidth - width) / 2),
     top: Math.max(edgeGap, (viewportHeight - height) / 2),

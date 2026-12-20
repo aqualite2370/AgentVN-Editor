@@ -21,6 +21,7 @@ from app.api.routes_novel_processing import router as novel_processing_router
 from app.api.routes_novel_ws import router as novel_ws_router
 from app.api.routes_providers import router as provider_router
 from app.api.routes_project import router as project_router
+from app.api.routes_translation import router as translation_router
 from app.core.errors import AIProviderError, AgentVNError
 from app.core.error_logging import configure_error_logging, log_exception, sanitize_log_text
 
@@ -182,6 +183,7 @@ def create_app() -> FastAPI:
     app.include_router(novel_processing_router, prefix="/api", tags=["novel-processing"])
     app.include_router(provider_router, prefix="/api", tags=["providers"])
     app.include_router(project_router, prefix="/api", tags=["project"])
+    app.include_router(translation_router, prefix="/api", tags=["translation"])
     return app
 
 

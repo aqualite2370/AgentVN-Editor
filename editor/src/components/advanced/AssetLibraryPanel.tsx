@@ -1,3 +1,5 @@
+import { AssetRows } from "../common/AssetRows";
+import { AssetInspection, signalAsset } from "../common/AssetInspection";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -407,7 +409,27 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest("button,input,select,textarea,label,[role='menu']"));
 }
 
+type SingleReadResult =
+  | { ok: true; file: PendingImport; type: AssetType }
+  | { ok: false; message: string; font: boolean };
+
+// One option session, owned by the current project. Do not put file data in
+// settings or retain the whole library and its event listeners between tabs.
+export interface AssetLibraryDraft {
+  request?: symbol;
+  result?: SingleReadResult;
+  receive?: (result: SingleReadResult) => void;
+  file?: PendingImport | null;
+  type?: AssetType;
+  license?: string;
+  folder?: string | null;
+  all?: boolean;
+  search?: string;
+  newFolder?: string | null;
+}
+
 export function AssetLibraryPanel({
+  session,
   assets,
   assetLibrary,
   onImportMany,
@@ -418,12 +440,30 @@ export function AssetLibraryPanel({
 }: {
   assets: AssetRef[];
   assetLibrary: AssetLibrarySettings;
+  session?: AssetLibraryDraft;
   onImportMany: (entries: Array<{ asset: AssetRef; folderId: string | null }>) => void;
   onUpdateMany: (assets: AssetRef[]) => void;
   onRename: (assetId: string, name: string) => boolean;
   onAssetLibraryChange: (assetLibrary: AssetLibrarySettings) => void;
   onDeleteMany: (assetIds: string[]) => void;
 }) {
+  const panel = useRef<HTMLElement>(null);
+  const receipt = useRef<string[]>([]);
+  useEffect(() => {
+    if (!receipt.current.length || !panel.current) return;
+    const ids = new Set(receipt.current);
+    receipt.current = [];
+    const cards = Array.from(panel.current.querySelectorAll<HTMLElement>(".asset-library-card[data-asset-id]"))
+      .filter(card => ids.has(card.dataset.assetId!));
+    const first = cards[0];
+    if (!first || first.closest("[inert]")) return;
+    if (!panel.current.contains(document.activeElement) || document.activeElement?.closest(".asset-library-header,.asset-import-card")) {
+      first.focus({ preventScroll: true });
+      first.scrollIntoView({ block: "nearest" });
+    }
+    cards.slice(0, 8).forEach(signalAsset);
+  }, [assets]);
+  const libraryFileAccept = "image/*,audio/*,video/*,font/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg,.wav,.mp3,.ogg,.m4a,.flac,.mp4,.webm,.mov,.json,.ttf,.otf,.woff,.woff2";
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fontInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
@@ -433,17 +473,29 @@ export function AssetLibraryPanel({
   const hoverExpandTimerRef = useRef<number | undefined>(undefined);
   const hoverExpandFolderRef = useRef<string | undefined>(undefined);
   const nativePathsRef = useRef<string[]>([]);
-  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+  const [pendingImport, setPendingImport] = useState<PendingImport | null>(session?.file ?? null);
   const [replacementTargetId, setReplacementTargetId] = useState<string | null>(null);
   const [pendingReplacement, setPendingReplacement] = useState<PendingImport | null>(null);
-  const [assetType, setAssetType] = useState<AssetType>("background");
-  const [licenseNote, setLicenseNote] = useState("");
-  const [error, setError] = useState<string>();
+  const [assetType, setAssetType] = useState<AssetType>(session?.type ?? "background");
+  const [licenseNote, setLicenseNote] = useState(session?.license ?? "");
+  const [failure, setFailure] = useState<{
+    message: string;
+    retry?: { action: "import"; folderId: string | null } | { action: "replace"; assetId: string }
+      | { action: "single"; font: boolean };
+  }>();
+  const setError = useCallback((message?: string) => setFailure(message ? { message } : undefined), []);
+  const retryInput = useRef<HTMLInputElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (failure?.retry && (!document.activeElement || document.activeElement === document.body)) {
+      retryButton.current?.focus();
+    }
+  }, [failure]);
   const [feedback, setFeedback] = useState<FeedbackState>();
-  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
-  const [showAllAssets, setShowAllAssets] = useState(false);
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(session?.folder ?? null);
+  const [showAllAssets, setShowAllAssets] = useState(session?.all ?? false);
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(() => new Set());
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(session?.search ?? "");
   const searchInputRef = useRef<HTMLInputElement>(null);
   const renameOriginRef = useRef<HTMLButtonElement | null>(null);
   const [renameTarget, setRenameTarget] = useState<LibraryAssetRecord | null>(null);
@@ -514,7 +566,17 @@ export function AssetLibraryPanel({
     };
   }, [sortMode, searchQuery, typeFilter, sourceFilter, currentFolderId, showAllAssets]);
   const [batchAssetType, setBatchAssetType] = useState<AssetType>("background");
-  const [folderDraftName, setFolderDraftName] = useState("");
+  const [folderDraftName, setFolderDraftName] = useState<string | null>(session?.newFolder ?? null);
+  useLayoutEffect(() => {
+    if (!session) return;
+    session.file = pendingImport;
+    session.type = pendingImport ? assetType : undefined;
+    session.license = pendingImport ? licenseNote : undefined;
+    session.folder = currentFolderId;
+    session.all = showAllAssets;
+    session.search = searchQuery;
+    session.newFolder = folderDraftName;
+  }, [session, pendingImport, assetType, licenseNote, currentFolderId, showAllAssets, searchQuery, folderDraftName]);
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [editingFolderName, setEditingFolderName] = useState("");
   const [batchTargetFolderId, setBatchTargetFolderId] = useState<string | null>(null);
@@ -544,6 +606,11 @@ export function AssetLibraryPanel({
       : libraryAssets.filter((asset) => assetIsVisibleInFolder(assetLibrary, asset.asset_id, currentFolderId)),
     [assetLibrary, currentFolderId, libraryAssets, showAllAssets],
   );
+  // Sorting must not depend on when a legacy record was converted for display.
+  const addedTimes = useMemo(() => new Map(assets.map(asset => {
+    const timestamp = Date.parse(asset.metadata.created_at ?? "");
+    return [asset.asset_id, Number.isFinite(timestamp) ? timestamp : -Infinity] as const;
+  })), [assets]);
   const visibleAssets = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase("zh-CN");
     const filtered = folderAssets.filter((asset) => {
@@ -567,10 +634,10 @@ export function AssetLibraryPanel({
         const typeOrder = assetTypeDisplayLabel(left.asset_type).localeCompare(assetTypeDisplayLabel(right.asset_type), "zh-CN");
         return typeOrder || assetDisplayName(left).localeCompare(assetDisplayName(right), "zh-CN", { numeric: true });
       }
-      return Date.parse(right.created_at) - Date.parse(left.created_at)
+      return (addedTimes.get(right.asset_id) ?? -Infinity) - (addedTimes.get(left.asset_id) ?? -Infinity)
         || assetDisplayName(left).localeCompare(assetDisplayName(right), "zh-CN", { numeric: true });
     });
-  }, [folderAssets, searchQuery, sortMode, sourceFilter, typeFilter]);
+  }, [addedTimes, folderAssets, searchQuery, sortMode, sourceFilter, typeFilter]);
   const selectedCount = selectedAssetIds.size;
   const allVisibleSelected = visibleAssets.length > 0
     && visibleAssets.every((asset) => selectedAssetIds.has(asset.asset_id));
@@ -647,7 +714,9 @@ export function AssetLibraryPanel({
 
     prepared.forEach((result, index) => {
       if (result.status === "rejected") {
-        failures.push(result.reason instanceof Error ? result.reason.message : `${files[index].name}：读取失败`);
+        const name = files[index].name;
+        const message = result.reason instanceof Error ? result.reason.message : "读取失败";
+        failures.push(message.startsWith(name + "：") ? message : name + "：" + message);
         return;
       }
       const nextAssetType = defaultAssetTypeForFile(files[index]);
@@ -658,10 +727,16 @@ export function AssetLibraryPanel({
       });
     });
 
-    if (entries.length > 0) onImportMany(entries);
+    if (entries.length > 0) {
+      receipt.current = entries.map(entry => entry.asset.asset_id);
+      onImportMany(entries);
+    }
     setIsImporting(false);
     if (failures.length > 0) {
-      setError(failures.slice(0, 3).join("；") + (failures.length > 3 ? `；另有 ${failures.length - 3} 个文件` : ""));
+      setFailure({
+        message: failures.slice(0, 3).join("；") + (failures.length > 3 ? `；另有 ${failures.length - 3} 个文件` : ""),
+        retry: { action: "import", folderId: targetFolderId },
+      });
     }
     setFeedback({
       tone: failures.length > 0 ? "warning" : "success",
@@ -686,7 +761,7 @@ export function AssetLibraryPanel({
     });
     await importFiles(files, targetFolderId);
     if (unreadable.length > 0) {
-      setError(unreadable.slice(0, 3).join("；"));
+      setFailure({ message: unreadable.slice(0, 3).join("；"), retry: { action: "import", folderId: targetFolderId } });
       setFeedback((current) => ({
         tone: "warning",
         text: `${current?.text ?? ""} 跳过 ${unreadable.length} 个无法读取的项目。`.trim(),
@@ -756,20 +831,78 @@ export function AssetLibraryPanel({
     };
   }, [importNativePaths, resolveNativeDropTarget]);
 
+  // Keep the read, not the old panel, alive when switching option tabs.
+  const localReads = useRef<AssetLibraryDraft>({});
+  const reads = session ?? localReads.current;
+  useLayoutEffect(() => {
+    function receive(result: SingleReadResult) {
+      if (result.ok) {
+        setPendingImport(result.file);
+        setAssetType(result.type);
+        setLicenseNote("");
+        setError(undefined);
+      } else {
+        setFailure({ message: result.message, retry: { action: "single", font: result.font } });
+      }
+      reads.result = undefined;
+    }
+    reads.receive = receive;
+    if (reads.result) receive(reads.result);
+    return () => { if (reads.receive === receive) reads.receive = undefined; };
+  }, [reads, setError]);
+
   async function prepareImport(file: File, forcedType?: AssetType) {
+    const request = Symbol();
+    reads.request = request;
+    let result: SingleReadResult;
     try {
-      const nextPending = await prepareAutomaticImport(file);
-      setPendingImport(nextPending);
-      setAssetType(forcedType ?? defaultAssetTypeForFile(file));
-      setLicenseNote("");
-      setError(undefined);
+      const pending = await prepareAutomaticImport(file);
+      result = { ok: true, file: pending, type: forcedType ?? defaultAssetTypeForFile(file) };
     } catch (readError) {
+      if (reads.request !== request) return;
       reportFrontendError("editor.asset-library", readError, {
         operation: "read-import-file",
         fileName: file.name,
       });
-      setError(readError instanceof Error ? readError.message : "读取素材失败");
+      const reason = readError instanceof Error ? readError.message : "读取素材失败";
+      result = {
+        ok: false,
+        message: reason.startsWith(file.name + "：") ? reason : file.name + "：" + reason,
+        font: forcedType === "font",
+      };
     }
+    if (reads.request !== request) return;
+    reads.request = undefined;
+    if (reads.receive) reads.receive(result);
+    else reads.result = result;
+  }
+
+  function retryFileSelection() {
+    const retry = failure?.retry;
+    if (!retry) return;
+    if (retry.action === "single") {
+      (retry.font ? fontInputRef : fileInputRef).current?.click();
+    } else if (retry.action === "replace") {
+      if (retry.assetId !== replacementTargetId || !assetsById.has(retry.assetId)) {
+        setError("原素材已不存在，请重新选择。");
+        return;
+      }
+      replaceInputRef.current?.click();
+    } else {
+      retryInput.current?.click();
+    }
+  }
+
+  function retryImport(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    const retry = failure?.retry;
+    if (!files.length || retry?.action !== "import") return;
+    if (retry.folderId !== null && !folders.some(folder => folder.folder_id === retry.folderId)) {
+      setError("原文件夹已删除，请选择新的导入位置。");
+      return;
+    }
+    void importFiles(files, retry.folderId);
   }
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -801,6 +934,10 @@ export function AssetLibraryPanel({
       setError("原素材已不存在，请重新选择。");
       return;
     }
+    const rejectReplacement = (message: string) => setFailure({
+      message: (message.startsWith(file.name + "：") ? message : file.name + "：" + message) + " 原素材未改变。",
+      retry: { action: "replace", assetId: original.asset_id },
+    });
     replacementReadTypeRef.current = original.asset_type;
     const mime = inferImportMimeType(file);
     const category = mime.startsWith("image/") ? "image"
@@ -812,7 +949,7 @@ export function AssetLibraryPanel({
       : ["bgm", "sfx", "voice"].includes(original.asset_type) ? "audio"
       : original.asset_type === "other" ? category : original.asset_type;
     if (category === "unsupported" || category !== expected) {
-      setError(`文件格式与${assetTypeDisplayLabel(original.asset_type)}不兼容，原素材未改变。`);
+      rejectReplacement(`文件格式与${assetTypeDisplayLabel(original.asset_type)}不兼容。`);
       return;
     }
     try {
@@ -829,7 +966,7 @@ export function AssetLibraryPanel({
         reportFrontendError("editor.asset-library", reason, { operation: "stale-replacement-read", fileName: file.name });
         return;
       }
-      setError(`${reason instanceof Error ? reason.message : "无法读取替换文件。"} 原素材未改变。`);
+      rejectReplacement(reason instanceof Error ? reason.message : "无法读取替换文件。");
     }
   }
 
@@ -845,6 +982,7 @@ export function AssetLibraryPanel({
       return;
     }
     ++replacementReadGenerationRef.current;
+    receipt.current = [original.asset_id];
     const replacement = pendingImportToAsset(pendingReplacement, original.asset_type, original.asset_id);
     onUpdateMany([{
       ...original,
@@ -877,10 +1015,12 @@ export function AssetLibraryPanel({
   function confirmImport() {
     if (!pendingImport) return;
     const assetId = uniqueLibraryAssetId(fileStem(pendingImport.fileName), new Set(assets.map((asset) => asset.asset_id)));
+    receipt.current = [assetId];
     onImportMany([{
       asset: pendingImportToAsset(pendingImport, assetType, assetId, licenseNote),
       folderId: activeFolderId,
     }]);
+    reads.request = undefined;
     setPendingImport(null);
     setAssetType("background");
     setLicenseNote("");
@@ -889,6 +1029,7 @@ export function AssetLibraryPanel({
   }
 
   function cancelImport() {
+    reads.request = undefined;
     setPendingImport(null);
     setAssetType("background");
     setLicenseNote("");
@@ -896,7 +1037,7 @@ export function AssetLibraryPanel({
   }
 
   function createFolder() {
-    const name = folderDraftName.trim();
+    const name = folderDraftName?.trim();
     if (!name) {
       setError("请先填写文件夹名称。");
       return;
@@ -919,7 +1060,7 @@ export function AssetLibraryPanel({
     if (activeFolderId) {
       setExpandedFolderIds((current) => new Set(current).add(activeFolderId));
     }
-    setFolderDraftName("");
+    setFolderDraftName(null);
     setError(undefined);
     setFeedback({ tone: "success", text: `已创建文件夹“${name}”。` });
   }
@@ -1259,22 +1400,22 @@ export function AssetLibraryPanel({
   }
 
   return (
-    <section className="advanced-card asset-library-panel">
+    <section ref={panel} className="advanced-card asset-library-panel">
       <div className="asset-library-header">
         <div>
           <h3>素材库</h3>
-          <p>用文件夹整理项目素材。拖动卡片可移动，按住 Ctrl 拖动可复制分类，也可以从电脑直接拖入文件。</p>
+          <p>可从电脑直接拖入文件。</p>
         </div>
         <div className="row-actions">
-          <button type="button" data-help-key="asset.folder.create" onClick={() => setFolderDraftName((current) => current || "新建文件夹")}>
+          <button type="button" data-help-key="asset.folder.create" onClick={() => setFolderDraftName((current) => current ?? "新建文件夹")}>
             <FolderPlus size={15} /> 新建文件夹
           </button>
           <input ref={fontInputRef} type="file" accept=".ttf,.otf,.woff,.woff2,font/*" hidden onChange={handleFontFileChange} />
           <button type="button" data-help-key="asset.importFont" onClick={() => fontInputRef.current?.click()}>
             <Type size={15} /> 导入字体
           </button>
-          <input ref={fileInputRef} type="file" multiple accept="image/*,audio/*,video/*,font/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg,.wav,.mp3,.ogg,.m4a,.flac,.mp4,.webm,.mov,.json,.ttf,.otf,.woff,.woff2" hidden onChange={handleFileChange} />
-          <input data-help-key="asset.replace.file" ref={replaceInputRef} type="file" accept="image/*,audio/*,video/*,font/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg,.wav,.mp3,.ogg,.m4a,.flac,.mp4,.webm,.mov,.json,.ttf,.otf,.woff,.woff2" hidden onChange={(event) => void handleReplacementFileChange(event)} />
+          <input ref={fileInputRef} type="file" multiple accept={libraryFileAccept} hidden onChange={handleFileChange} />
+          <input data-help-key="asset.replace.file" ref={replaceInputRef} type="file" accept={libraryFileAccept} hidden onChange={(event) => void handleReplacementFileChange(event)} />
           <button type="button" data-help-key="asset.importImage" onClick={() => fileInputRef.current?.click()}>
             <UploadCloud size={15} /> 导入素材
           </button>
@@ -1331,7 +1472,7 @@ export function AssetLibraryPanel({
             <p>将以“{pendingReplacement.fileName}”替换当前内容，保留素材 ID、类型、展示名、文件夹及工程引用。原文件授权和生成来源说明不会沿用，请重新核对。</p>
             <div className="row-actions">
               <button data-help-key="asset.replace" type="button" onClick={confirmReplacement}>确认替换</button>
-              <button type="button" onClick={() => { ++replacementReadGenerationRef.current; setPendingReplacement(null); setReplacementTargetId(null); }}>取消</button>
+              <button type="button" onClick={() => { ++replacementReadGenerationRef.current; panel.current?.querySelector<HTMLElement>(`.asset-library-card[data-asset-id="${CSS.escape(replacementTargetId)}"] .asset-card-menu > button`)?.focus(); setPendingReplacement(null); setReplacementTargetId(null); }}>取消</button>
             </div>
           </div>
         </section>
@@ -1451,7 +1592,7 @@ export function AssetLibraryPanel({
             </span>
           </div>
 
-          {folderDraftName && (
+          {folderDraftName !== null && (
             <section className="asset-folder-editor">
               <label>
                 文件夹名称
@@ -1461,14 +1602,18 @@ export function AssetLibraryPanel({
                   autoFocus
                   onChange={(event) => setFolderDraftName(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") createFolder();
-                    if (event.key === "Escape") setFolderDraftName("");
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === "Enter" && folderDraftName.trim()) createFolder();
+                    if (event.key === "Escape") {
+                      event.stopPropagation();
+                      setFolderDraftName(null);
+                    }
                   }}
                 />
               </label>
               <div className="row-actions">
-                <button type="button" data-help-key="asset.folder.save" onClick={createFolder}>保存</button>
-                <button type="button" data-help-key="asset.folder.cancel" onClick={() => setFolderDraftName("")}>取消</button>
+                <button type="button" data-help-key="asset.folder.save" disabled={!folderDraftName.trim()} onClick={createFolder}>保存</button>
+                <button type="button" data-help-key="asset.folder.cancel" onClick={() => setFolderDraftName(null)}>取消</button>
               </div>
             </section>
           )}
@@ -1543,7 +1688,7 @@ export function AssetLibraryPanel({
                 ? `已选 ${selectedCount} 个；当前显示 ${visibleAssets.length} 个`
                 : showAllAssets
                   ? "正在浏览整个素材库"
-                  : "点击卡片选择，也可拖到左侧文件夹"}
+                  : "点击卡片选择素材"}
             </span>
           </div>
 
@@ -1586,7 +1731,14 @@ export function AssetLibraryPanel({
             </div>
           )}
 
-          {error && <p className="provider-status error-text" role="alert">{error}</p>}
+          {failure && <div className="asset-library-failure">
+            <span className="error-text" role="alert">{failure.message}</span>
+            {failure.retry && <button type="button" ref={retryButton} disabled={isImporting} onClick={retryFileSelection}>
+              {failure.retry.action === "replace" ? "重新选择替换文件" : "重新选择文件"}
+            </button>}
+            {failure.retry?.action === "import" && <input type="file" multiple hidden ref={retryInput}
+              accept={libraryFileAccept} onChange={retryImport} />}
+          </div>}
           {feedback && (
             <p className={`asset-library-feedback is-${feedback.tone}`} role="status" aria-live="polite">
               {feedback.tone === "success" ? <CheckCircle2 size={15} /> : feedback.tone === "warning" ? <AlertCircle size={15} /> : <UploadCloud size={15} />}
@@ -1616,7 +1768,7 @@ export function AssetLibraryPanel({
                 </span>
               </div>
             )}
-            {visibleAssets.map((asset) => (
+            <AssetRows items={visibleAssets} host="library" resetKey={JSON.stringify([currentFolderId, showAllAssets, searchQuery, typeFilter, sourceFilter, sortMode])} render={asset => (
               <AssetLibraryCard
                 key={`${currentFolderId ?? "root"}:${asset.asset_id}`}
                 asset={asset}
@@ -1651,7 +1803,7 @@ export function AssetLibraryPanel({
                   setFeedback({ tone: "success", text: `已删除素材“${assetDisplayName(asset)}”。` });
                 }}
               />
-            ))}
+            )} />
           </div>
 
           {(dropTarget || isImporting) && (
@@ -1896,6 +2048,8 @@ function AssetLibraryCard({
         ) : (
           <div className="asset-placeholder" title={typeLabel}><ImageIcon size={28} /><span>{typeLabel}</span></div>
         )}
+        {asset.preview_url && (asset.asset_type === "video" || isImagePreviewSource(asset.preview_url, { mimeType: asset.mime_type, filename, assetType: asset.asset_type })) &&
+          <AssetInspection name={displayName} source={asset.preview_url} video={asset.asset_type === "video"} />}
         <label className="asset-card-select" title={`选择 ${displayName}`}>
           <input type="checkbox" data-help-key="asset.select" checked={selected} aria-label={`选择 ${displayName}`} onChange={onToggleSelected} />
           <span aria-hidden="true"><Check size={13} /></span>

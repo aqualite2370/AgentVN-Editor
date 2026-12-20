@@ -136,9 +136,11 @@ function localCandidate(
 }
 
 export function AssetGenerationPanel({
+  presetDraft,
   onSaveAsset,
   openContext,
 }: {
+  presetDraft?: { name: string };
   onSaveAsset: (asset: GeneratedAssetRecord) => void;
   openContext?: AssetStudioOpenContext & { onApplyAsset?: (asset: GeneratedAssetRecord) => void };
 }) {
@@ -546,6 +548,7 @@ export function AssetGenerationPanel({
 
       <div className={`asset-studio-workspace pane-${preferences.mobilePane}${preferences.rightOpen ? " is-rail-open" : ""}`}>
         <AssetStudioComposer
+          presetDraft={presetDraft}
           recipe={recipe}
           providers={providers}
           issues={issues}

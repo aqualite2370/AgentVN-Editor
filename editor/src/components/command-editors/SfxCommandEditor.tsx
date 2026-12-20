@@ -24,14 +24,14 @@ export function SfxCommandEditor({ command, onChange }: { command: SfxCommand; o
         helpKey="command.sfx.sfxId"
         onChange={(assetId) => onChange({ ...command, sfx_id: assetId })}
       />
-      {!stopping && <label>音量 <FieldHelp field="volume" helpKey="command.sfx.volume" /><NumberInput type="number" min="0" max="1" step="0.1" value={command.volume ?? 1} data-help-key="command.sfx.volume" onChange={(e) => onChange({ ...command, volume: Number(e.target.value) })} /></label>}
+      {!stopping && <label>音量 <FieldHelp field="volume" helpKey="command.sfx.volume" /><NumberInput aria-label="音效音量" type="number" min="0" max="1" step="0.1" value={command.volume ?? 1} data-help-key="command.sfx.volume" onChange={(e) => onChange({ ...command, volume: Number(e.target.value) })} /></label>}
       {stopping && <label>停止效果
         <RichSelect helpKey="command.sfx.stopMode" ariaLabel="音效停止效果" value={fading ? "fade" : "instant"}
           options={[{ value: "instant", label: "立即停止" }, { value: "fade", label: "淡出" }]}
           onChange={(effect) => onChange({ ...command, fade_ms: effect === "fade" ? (command.fade_ms || 500) : 0 })} />
       </label>}
       {stopping && fading && <label>淡出时长（毫秒）
-        <NumberInput data-help-key="command.sfx.fadeOut" type="number" min="0" max="60000" step="100" value={command.fade_ms ?? 500}
+        <NumberInput aria-label="音效淡出时长（毫秒）" data-help-key="command.sfx.fadeOut" type="number" min="0" max="60000" step="100" value={command.fade_ms ?? 500}
           onChange={(e) => onChange({ ...command, fade_ms: Math.round(Math.max(0, Math.min(60000, Number(e.target.value)))) })} />
       </label>}
     </div>

@@ -16,8 +16,8 @@ function dialogStyleAssetReference(style: DialogVisualStyle | null | undefined, 
 export function collectAssetReferencesFromCommand(command: GameCommand, source = "command"): AssetReference[] {
   if (command.type === "story_control" && command.action === "show")
     return storyControlAssetIds(command.content).map(asset_id => ({ asset_id, asset_type: "ui", source }));
-  if (command.type === "background") return !command.background_id?.trim() ? [] : [{ asset_id: command.background_id, asset_type: "background", source }];
-  if (command.type === "show_image") return [{ asset_id: command.image_id, asset_type: "ui", source }];
+  if (command.type === "background") return !command.background_id?.trim() ? [] : [{ asset_id: command.background_id, asset_type: command.playback ? "video" : "background", source }];
+  if (command.type === "show_image") return [{ asset_id: command.image_id, asset_type: command.playback ? "video" : "ui", source }];
   if (command.type === "video") return [{ asset_id: command.video_id, asset_type: "video", source }];
   if (command.type === "sprite") return command.visible === false || !command.sprite_id ? [] : [{ asset_id: command.sprite_id, asset_type: "sprite", source }];
   if (command.type === "dialog") {
@@ -101,6 +101,7 @@ export function inferMimeTypeFromFilename(filename: string): string {
   if (lower.endsWith(".flac")) return "audio/flac";
   if (lower.endsWith(".m4a")) return "audio/mp4";
   if (lower.endsWith(".mp4")) return "video/mp4";
+  if (lower.endsWith(".webm")) return "video/webm";
   if (lower.endsWith(".json")) return "application/json";
   if (lower.endsWith(".woff2")) return "font/woff2";
   if (lower.endsWith(".woff")) return "font/woff";
@@ -110,6 +111,7 @@ export function inferMimeTypeFromFilename(filename: string): string {
 }
 
 export function inferAssetTypeFromCommand(command: GameCommand): AssetType {
+  if ((command.type === "background" || command.type === "show_image") && command.playback) return "video";
   if (command.type === "background") return "background";
   if (command.type === "show_image") return "ui";
   if (command.type === "video") return "video";

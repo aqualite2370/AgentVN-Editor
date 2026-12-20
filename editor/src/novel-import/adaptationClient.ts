@@ -718,7 +718,7 @@ export async function adaptSceneMock(request: AdaptSceneRequest, document: Sourc
     const dialogue = line.match(/[“「『"'](.+?)[”」』"']/);
     if (dialogue) {
       const speaker = candidate.characters[0] ?? "unknown_speaker";
-      return { type: "dialog" as const, character_id: speaker, text: dialogue[1], emotion: "neutral", portrait: null, voice: null, side: "left" as const };
+      return { type: "dialog" as const, character_id: speaker, text: dialogue[1], emotion: "neutral", portrait: null, voice: null };
     }
     return { type: "narration" as const, text: line.slice(0, 180) };
   });

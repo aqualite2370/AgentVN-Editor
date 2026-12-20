@@ -27,6 +27,8 @@ actually shipped.
   binaries are ever redistributed.
 - `caniuse-lite` data is CC-BY-4.0 and requires its applicable attribution
   when redistributed.
+- The editor’s Lazer sidebar samples the osu-framework `OutQuint` easing
+  curve. Its notice is in `editor/src/styles/OSU-FRAMEWORK-LICENCE.txt`.
 
 ## Excluded local assets
 

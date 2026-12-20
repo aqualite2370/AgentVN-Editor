@@ -32,6 +32,7 @@ import { RichSelect } from "../../common/RichSelect";
 import { RangeControl } from "../../common/RangeControl";
 
 interface AssetStudioComposerProps {
+  presetDraft?: { name: string };
   recipe: ImageGenerationRecipeV1;
   providers: ProviderConfig[];
   issues: AssetStudioValidationIssue[];
@@ -68,6 +69,7 @@ function objectUrlReference(file: File, role: ReferenceImage["role"] = "composit
 }
 
 export function AssetStudioComposer({
+  presetDraft,
   recipe,
   providers,
   issues,
@@ -90,7 +92,11 @@ export function AssetStudioComposer({
   const features = recipe.provider?.features;
   const referenceRoles = referenceRoleOptions.filter((option) => features?.supports_reference_roles.includes(option.value));
   const canUseReferences = referenceRoles.length > 0;
-  const [customPresetName, setCustomPresetName] = useState("");
+  const [customPresetName, setName] = useState(presetDraft?.name ?? "");
+  function setCustomPresetName(name: string) {
+    if (presetDraft) presetDraft.name = name;
+    setName(name);
+  }
   const [selectedCustomPresetId, setSelectedCustomPresetId] = useState("");
 
   function setAssetType(assetType: AssetStudioAssetType) {

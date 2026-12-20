@@ -1,6 +1,9 @@
+import { useGameText } from "../shell/gameText";
 import { useEffect, useRef, useState, type AnimationEvent, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { assetResolver } from "../../engine/assetResolver";
 import { useRuntimeStore } from "../../store/runtimeStore";
+import { SceneVideo } from "./SceneVideo";
+import { mediaAreaStyle } from "../../../../shared/cartridge/mediaArea";
 
 type FocusedImageStyle = CSSProperties & {
   "--focused-image-backdrop-opacity": number;
@@ -21,7 +24,9 @@ function runtimeMotionScale(element: HTMLElement): number {
 }
 
 export function FocusedImageOverlay() {
+  const ui = useGameText();
   const focusedImage = useRuntimeStore((store) => store.engineState.focusedImage);
+  const paused = useRuntimeStore(store=>store.engineState.isPaused || store.screen!=="playing");
   const dismissFocusedImage = useRuntimeStore((store) => store.dismissFocusedImage);
   const [phase, setPhase] = useState<"visible" | "exiting">("visible");
   const [imageFailed, setImageFailed] = useState(false);
@@ -43,6 +48,7 @@ export function FocusedImageOverlay() {
   if (!focusedImage) return null;
 
   const imageUrl = assetResolver.resolveAsset(focusedImage.image_id);
+  const area = mediaAreaStyle(focusedImage.display_area);
   const displayName = focusedImage.image_display_name?.trim() || focusedImage.image_id;
   const style: FocusedImageStyle = {
     "--focused-image-backdrop-opacity": focusedImage.backdrop_opacity,
@@ -95,7 +101,7 @@ export function FocusedImageOverlay() {
       style={style}
       role="button"
       tabIndex={0}
-      aria-label={`关闭图片展示：${displayName}`}
+      aria-label={ui(focusedImage.playback ? "关闭视频展示：{name}" : "关闭图片展示：{name}").replace("{name}", () => displayName)}
       data-testid="focused-image-overlay"
       data-phase={phase}
       data-image-id={focusedImage.image_id}
@@ -104,9 +110,14 @@ export function FocusedImageOverlay() {
       onAnimationEnd={handleAnimationEnd}
     >
       <div className="focused-image-backdrop" aria-hidden="true" data-testid="focused-image-backdrop" />
-      <figure className="focused-image-figure">
+      <figure className={`focused-image-figure${area ? " is-positioned" : ""}`} style={area}>
         <div className="focused-image-media">
-          {imageUrl && !imageFailed ? (
+          {imageUrl && !imageFailed && focusedImage.playback ? (
+            <SceneVideo src={imageUrl} use="focus" playback={focusedImage.playback} label={focusedImage.alt || displayName}
+              paused={paused || phase==="exiting"} onFailure={()=>setImageFailed(true)}
+              onFinish={focusedImage.playback.end==="close"?dismiss:undefined}
+              style={{objectFit:focusedImage.image_fit==="stretch"?"fill":focusedImage.image_fit}}/>
+          ) : imageUrl && !imageFailed ? (
             <img
               src={imageUrl}
               alt={focusedImage.alt?.trim() || displayName}
@@ -115,15 +126,16 @@ export function FocusedImageOverlay() {
               onError={() => setImageFailed(true)}
             />
           ) : (
-            <div className="focused-image-missing" role="img" aria-label={`图片素材缺失：${displayName}`}>
-              <strong>图片素材无法显示</strong>
+            <div className="focused-image-missing" role="img" aria-label={ui("展示素材缺失：{name}").replace("{name}", () => displayName)}>
+              <strong>{ui(focusedImage.playback ? "视频无法播放" : "图片素材无法显示")}</strong>
               <span>{displayName}</span>
-              <small>点击任意位置可继续剧情</small>
+              <small>{ui("点击任意位置可继续剧情")}</small>
             </div>
           )}
         </div>
-        {focusedImage.caption?.trim() && <figcaption>{focusedImage.caption.trim()}</figcaption>}
+        {!area && focusedImage.caption?.trim() && <figcaption>{focusedImage.caption.trim()}</figcaption>}
       </figure>
+      {area && focusedImage.caption?.trim() && <div className="focused-media-caption">{focusedImage.caption.trim()}</div>}
     </div>
   );
 }

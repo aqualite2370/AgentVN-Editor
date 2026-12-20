@@ -1,6 +1,7 @@
 import { ArrowDownRight } from "lucide-react";
 import { useState } from "react";
 import type { PendingVisualAsset } from "../../types/assets";
+import { DEFAULT_VISUAL_PLACEHOLDER_BACKGROUND_ID } from "../../utils/assetAudit";
 import { locatePendingAsset } from "../../utils/locatePendingAsset";
 import { NovelDetails } from "./NovelDetails";
 
@@ -16,11 +17,22 @@ function ResourceIssues({ items, optional = false }: { items: PendingVisualAsset
       {items.length === 0 && <p>当前任务没有必补资源。</p>}
       {items.slice(visiblePage * pageSize, (visiblePage + 1) * pageSize).map(item => (
         <article key={item.id} data-resource-issue={item.id} data-optional-resource={optional || undefined}>
-          <span className="novel-resource-kind">{optional ? "可选" : item.placeholder ? "占位" : "必补"}</span>
-          <div><strong>{item.scene_title} · {item.label}</strong>
-            <small>{item.location}{item.asset_id ? ` · 素材「${item.asset_id}」` : ""}</small>
-            <p>{item.reason}</p>
-          </div>
+          {item.kind === "background" && item.asset_id === DEFAULT_VISUAL_PLACEHOLDER_BACKGROUND_ID ? (
+            <>
+              <span className="novel-resource-kind">待配背景</span>
+              <div><strong>{item.scene_title}</strong>
+                {item.command_index !== undefined && <small>第 {item.command_index + 1} 个事件 · 背景切换</small>}
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="novel-resource-kind">{optional ? "可选" : item.placeholder ? "占位" : "必补"}</span>
+              <div><strong>{item.scene_title} · {item.label}</strong>
+                <small>{item.location}{item.asset_id ? ` · 素材「${item.asset_id}」` : ""}</small>
+                <p>{item.reason}</p>
+              </div>
+            </>
+          )}
           <button type="button" className="asset-audit-locate" disabled={!item.node_id}
             aria-label={item.command_index === undefined ? "去添加" : "定位"}
             data-help-key="novel.assetAuditItem" onClick={() => { void locatePendingAsset(item); }}>

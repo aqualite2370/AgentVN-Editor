@@ -563,6 +563,10 @@ function applyRuntimeIdentity(identity) {
   const config = JSON.parse(fs.readFileSync(runtimeTauriConfigPath, "utf8").replace(/^\uFEFF/, ""));
   config.productName = identity.title;
   config.version = identity.versionName;
+  // The shared Player template deliberately has no game resources. Only the
+  // fixed Windows build should ship this run's staged tree beside the EXE.
+  config.bundle ??= {};
+  config.bundle.resources = { "resources/embedded-cartridge": "embedded-cartridge" };
   // Other platform builds may leave this hook empty. A standalone package
   // must embed a fresh fixed-mode frontend, never the previous library dist.
   config.build ??= {};
@@ -708,9 +712,18 @@ function collectArtifacts(fileStem, startedAt) {
   const artifacts = [];
   const releaseDir = path.join(runtimeRoot, "src-tauri", "target", "release");
   const runtimeExe = path.join(releaseDir, "agentvn-player.exe");
-  const resourceSource = path.join(releaseDir, "embedded-cartridge");
+  // This is the current build's optimized tree, also used as input to NSIS.
+  const resourceSource = packagedEmbeddedDir;
   if (!fs.existsSync(runtimeExe)) throw new Error(`Portable runtime exe was not found: ${runtimeExe}`);
-  if (!fs.existsSync(resourceSource)) throw new Error(`Portable runtime resources were not found: ${resourceSource}`);
+  if (!fs.existsSync(resourceSource) || !fs.lstatSync(resourceSource).isDirectory()) {
+    throw new Error(`Staged portable runtime resource directory is missing or is not a directory: ${resourceSource}`);
+  }
+  for (const required of ["manifest.json", "script.json", "checksum.json"]) {
+    const resource = path.join(resourceSource, required);
+    if (!fs.existsSync(resource) || !fs.lstatSync(resource).isFile()) {
+      throw new Error(`Staged portable runtime resource file is missing or is not a file: ${resource}`);
+    }
+  }
   assertWindowsGuiSubsystem(runtimeExe);
   const portableRoot = path.join(outputDir, "portable");
   assertInside(outputDir, portableRoot, "Portable output");

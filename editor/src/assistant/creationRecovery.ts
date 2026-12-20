@@ -56,12 +56,14 @@ export function validateAssistantCreationPendingProcess(value: unknown): value i
 }
 
 export function describeFinalCreationChecks(checks?: AssistantCreationFinalChecks): string {
+  if (checks?.validation?.status === "validated" && checks.preview?.status === "rendered")
+    return "结构校验和游戏预览均已通过。";
   const validation = checks?.validation?.status === "validated" ? "最终提案通过本机结构校验。"
-    : checks?.validation?.status === "invalid" ? "最终提案的本机结构校验未通过。" : "没有与最终提案匹配的本机结构校验成功回执。";
+    : checks?.validation?.status === "invalid" ? "最终提案的本机结构校验未通过。" : "未确认最终稿的本机校验结果。";
   const preview = checks?.preview?.status === "rendered" ? "最终提案通过隔离 Runtime 预览检查。"
     : checks?.preview?.status === "invalid" ? "最终提案存在预览检查问题，请在审核区检查裁切、越界和图片。"
     : checks?.preview?.status === "unavailable" && checks.preview.reason ? `${checks.preview.reason}。`
-    : "没有与最终提案匹配的 Runtime 预览成功回执，请先预览。";
+    : "自动预览未确认，请手动试用。";
   return `${validation}${preview}`;
 }
 
@@ -115,7 +117,7 @@ export function recoverAssistantCreationConversation(
     const screenId = parsed.screenIds?.[index] ?? "title";
     return {
       id: `${process.id}:${index + 1}`, draft, screenId,
-      rect: assistantCreationDefaultRect(index, drafts.length, screenId), included: true,
+      rect: assistantCreationDefaultRect(index, drafts.length, screenId, draft.definition.quickPanelLabel), included: true,
     };
   }) : undefined;
   const edits = (parsed.edits ?? []).map((edit, index) => {

@@ -1,3 +1,6 @@
+import { useGameText } from './gameText';
+import { gameLanguages, originalLanguage } from '../../store/storyLanguageIndex';
+import { storyLanguages } from '../../../../shared/cartridge/storyTranslations';
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useRuntimeStore } from "../../store/runtimeStore";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -151,9 +154,14 @@ function SettingsSlider({
 }
 
 export function SettingsScreen() {
+  const ui = useGameText();
   const [activeTab, setActiveTab] = useState<SettingsTab>("display");
   const { contentRef, select: selectTab } = useSettingsContentTransition(activeTab, setActiveTab);
   const currentGame = useRuntimeStore((state) => state.currentGame);
+  const storyLanguage = useRuntimeStore(state => state.storyLanguage);
+  const selectStoryLanguage = useRuntimeStore(state => state.selectStoryLanguage);
+  const languages = currentGame ? gameLanguages(currentGame) : [];
+  const sourceLanguage = originalLanguage(currentGame?.manifest.language);
   const settings = useSettingsStore((state) => state.settings);
   const updateSettings = useSettingsStore((state) => state.updateSettings);
   const persistSettings = useSettingsStore((state) => state.persistSettings);
@@ -189,7 +197,7 @@ export function SettingsScreen() {
   return (
     <RenpyMenuFrame activeScreen="settings" className="screen-panel settings-screen" data-testid="settings-screen">
       <UILayoutOpacitySurface as="section" className={`settings-renpy ui-layouted${settingsPanelBackgroundUrl ? " has-settings-panel-background" : ""}`} style={settingsPanelStyle} presentationComponent={settingsLayout.component}>
-        <nav className="settings-tabs" aria-label="设置分类">
+        <nav className="settings-tabs" aria-label={ui("设置分类")}>
           {tabs.map((tab) => {
             return (
               <Button key={tab.id} variant="ghost" active={activeTab === tab.id}
@@ -201,7 +209,7 @@ export function SettingsScreen() {
                 data-renpy-role-state={activeTab === tab.id ? "selected" : "normal"}
                 style={categoryRole.enabled ? categoryRole.style : undefined}
                 onClick={() => selectTab(tab.id)}>
-                <PrecisionIcon name={tab.icon} size={18} /> {tab.label}
+                <PrecisionIcon name={tab.icon} size={18} /> {ui(tab.label)}
               </Button>
             );
           })}
@@ -211,33 +219,41 @@ export function SettingsScreen() {
           <div ref={contentRef} className="settings-category-content" data-settings-tab-current={activeTab} tabIndex={-1}>
           {activeTab === "display" && (
             <>
-              <h3 className="settings-section-title">显示</h3>
-              <p className="settings-helper">调整画面与文字显示方式。桌面客户端默认使用全屏窗口模式。</p>
+              <h3 className="settings-section-title">{ui("显示")}</h3>
+              <p className="settings-helper">{ui("调整画面与文字显示方式。桌面客户端默认使用全屏窗口模式。")}</p>
+              {languages.length > 0 && <div className="settings-row settings-aspect-row">
+                <span id="story-language-label">{ui("语言")}</span>
+                <div className="settings-aspect-options" role="group" aria-labelledby="story-language-label" style={{flexWrap:'wrap'}}>
+                  <Button variant="ghost" active={!storyLanguage} aria-pressed={!storyLanguage} onClick={() => selectStoryLanguage('')}>{sourceLanguage ? storyLanguages[sourceLanguage] : ui("原文")}</Button>
+                  {languages.map(code => <Button key={code} variant="ghost" active={storyLanguage === code}
+                    aria-pressed={storyLanguage === code} onClick={() => selectStoryLanguage(code)}>{storyLanguages[code]}</Button>)}
+                </div>
+              </div>}
               <div className="settings-row settings-aspect-row">
-                <span id="settings-game-aspect-label">画面比例</span>
+                <span id="settings-game-aspect-label">{ui("画面比例")}</span>
                 <div className="settings-aspect-options" role="group" aria-labelledby="settings-game-aspect-label">
                   {(["default", ...GAME_ASPECT_RATIOS] as const).map((ratio) => (
                     <Button key={ratio} variant="ghost" active={settings.gameAspectRatio === ratio}
                       aria-pressed={settings.gameAspectRatio === ratio}
                       data-testid={`settings-aspect-${ratio}`}
                       onClick={() => updateSettings({ gameAspectRatio: ratio })}>
-                    {ratio === "default" ? `默认（${resolveGameViewport(currentGame?.uiSkin?.gameViewport).aspectRatio}）` : ratio}
+                    {ratio === "default" ? `${ui("默认")} (${resolveGameViewport(currentGame?.uiSkin?.gameViewport).aspectRatio})` : ratio}
                     </Button>
                   ))}
                 </div>
               </div>
               <label className="settings-row">
-                <span>字体大小</span>
+                <span>{ui("字体大小")}</span>
                 <SettingsSlider ariaLabel="Font scale" min={0.75} max={2} step={0.05} value={settings.fontScale} onChange={(fontScale) => updateSettings({ fontScale })} />
                 <output>{formatPercent(settings.fontScale)}</output>
               </label>
               <label className="settings-row">
-                <span>行距</span>
+                <span>{ui("行距")}</span>
                 <SettingsSlider ariaLabel="Line spacing" min={0.8} max={2} step={0.05} value={settings.lineSpacing} onChange={(lineSpacing) => updateSettings({ lineSpacing })} />
                 <output>{formatPercent(settings.lineSpacing)}</output>
               </label>
               <label className="settings-row">
-                <span>高对比度文字</span>
+                <span>{ui("高对比度文字")}</span>
                 <input type="checkbox" aria-label="High contrast text" checked={settings.highContrastText} onChange={(event) => updateSettings({ highContrastText: event.target.checked })} />
               </label>
             </>
@@ -245,20 +261,20 @@ export function SettingsScreen() {
 
           {activeTab === "text" && (
             <>
-              <h3 className="settings-section-title">文字</h3>
-              <p className="settings-helper">0 表示关闭自动前进。</p>
+              <h3 className="settings-section-title">{ui("文字")}</h3>
+              <p className="settings-helper">{ui("0 表示关闭自动前进。")}</p>
               <label className="settings-row">
-                <span>文字速度</span>
+                <span>{ui("文字速度")}</span>
                 <SettingsSlider ariaLabel="Text speed" min={0} max={200} step={2} value={settings.textSpeedCps} onChange={(textSpeedCps) => updateSettings({ textSpeedCps, textSpeed: textSpeedCps })} />
-                <output>{settings.textSpeedCps === 0 ? "瞬显" : `${settings.textSpeedCps} cps`}</output>
+                <output>{settings.textSpeedCps === 0 ? ui("瞬显") : `${settings.textSpeedCps} cps`}</output>
               </label>
               <label className="settings-row">
-                <span>自动前进时间</span>
+                <span>{ui("自动前进时间")}</span>
                 <SettingsSlider ariaLabel="Auto forward time" min={0} max={30} step={0.5} value={settings.autoForwardTime} onChange={(autoForwardTime) => updateSettings({ autoForwardTime })} />
-                <output>{settings.autoForwardTime === 0 ? "手动" : `${settings.autoForwardTime}s/250字`}</output>
+                <output>{settings.autoForwardTime === 0 ? ui("手动") : `${settings.autoForwardTime}s/250${ui("字")}`}</output>
               </label>
               <label className="settings-row">
-                <span>点击后继续自动播放</span>
+                <span>{ui("点击后继续自动播放")}</span>
                 <input type="checkbox" aria-label="Auto forward after click" checked={settings.autoForwardAfterClick} onChange={(event) => updateSettings({ autoForwardAfterClick: event.target.checked })} />
               </label>
             </>
@@ -266,30 +282,30 @@ export function SettingsScreen() {
 
           {activeTab === "audio" && (
             <>
-              <h3 className="settings-section-title">音频</h3>
-              <p className="settings-helper">分别调整音乐、音效和语音。</p>
+              <h3 className="settings-section-title">{ui("音频")}</h3>
+              <p className="settings-helper">{ui("分别调整音乐、音效和语音。")}</p>
               <label className="settings-row">
-                <span>主音量</span>
+                <span>{ui("主音量")}</span>
                 <SettingsSlider ariaLabel="Master volume" min={0} max={1} step={0.05} value={settings.volumeMaster} onChange={(volumeMaster) => updateSettings({ volumeMaster })} />
                 <output>{formatPercent(settings.volumeMaster)}</output>
               </label>
               <div className="settings-row settings-audio-row">
-                <span>背景音乐</span>
+                <span>{ui("背景音乐")}</span>
                 <SettingsSlider ariaLabel="Background music volume" min={0} max={1} step={0.05} value={settings.volumeBgm} onChange={(volumeBgm) => updateSettings({ volumeBgm })} />
-                <label className="settings-check"><input type="checkbox" aria-label="Mute background music" checked={settings.muteBgm} onChange={(event) => updateSettings({ muteBgm: event.target.checked })} /><span>静音</span></label>
+                <label className="settings-check"><input type="checkbox" aria-label="Mute background music" checked={settings.muteBgm} onChange={(event) => updateSettings({ muteBgm: event.target.checked })} /><span>{ui("静音")}</span></label>
               </div>
               <div className="settings-row settings-audio-row">
-                <span>音效</span>
+                <span>{ui("音效")}</span>
                 <SettingsSlider ariaLabel="Sound effects volume" min={0} max={1} step={0.05} value={settings.volumeSfx} onChange={(volumeSfx) => updateSettings({ volumeSfx })} />
-                <label className="settings-check"><input type="checkbox" aria-label="Mute sound effects" checked={settings.muteSfx} onChange={(event) => updateSettings({ muteSfx: event.target.checked })} /><span>静音</span></label>
+                <label className="settings-check"><input type="checkbox" aria-label="Mute sound effects" checked={settings.muteSfx} onChange={(event) => updateSettings({ muteSfx: event.target.checked })} /><span>{ui("静音")}</span></label>
               </div>
               <div className="settings-row settings-audio-row">
-                <span>语音</span>
+                <span>{ui("语音")}</span>
                 <SettingsSlider ariaLabel="Voice volume" min={0} max={1} step={0.05} value={settings.volumeVoice} onChange={(volumeVoice) => updateSettings({ volumeVoice })} />
-                <label className="settings-check"><input type="checkbox" aria-label="Mute voice" checked={settings.muteVoice} onChange={(event) => updateSettings({ muteVoice: event.target.checked })} /><span>静音</span></label>
+                <label className="settings-check"><input type="checkbox" aria-label="Mute voice" checked={settings.muteVoice} onChange={(event) => updateSettings({ muteVoice: event.target.checked })} /><span>{ui("静音")}</span></label>
               </div>
               <label className="settings-row">
-                <span>全部静音</span>
+                <span>{ui("全部静音")}</span>
                 <input type="checkbox" aria-label="Mute all" checked={settings.muteAll} onChange={(event) => updateSettings({ muteAll: event.target.checked })} />
               </label>
             </>
@@ -297,15 +313,15 @@ export function SettingsScreen() {
 
           {activeTab === "skip" && (
             <>
-              <h3 className="settings-section-title">跳过</h3>
-              <p className="settings-helper">设置快进时可以跳过的内容。</p>
+              <h3 className="settings-section-title">{ui("跳过")}</h3>
+              <p className="settings-helper">{ui("设置快进时可以跳过的内容。")}</p>
               <label className="settings-row">
-                <span>跳过未读文本</span>
+                <span>{ui("跳过未读文本")}</span>
                 <input type="checkbox" aria-label="Skip unread text" checked={settings.skipUnread} onChange={(event) => updateSettings({ skipUnread: event.target.checked })} />
-                <small>{settings.skipUnread ? "允许" : "仅已读"}</small>
+                <small>{settings.skipUnread ? ui("允许") : ui("仅已读")}</small>
               </label>
               <label className="settings-row">
-                <span>选项后继续快进</span>
+                <span>{ui("选项后继续快进")}</span>
                 <input type="checkbox" aria-label="Skip after choices" checked={settings.skipAfterChoices} onChange={(event) => updateSettings({ skipAfterChoices: event.target.checked })} />
               </label>
             </>
@@ -313,16 +329,12 @@ export function SettingsScreen() {
 
           {activeTab === "system" && (
             <>
-              <h3 className="settings-section-title">系统</h3>
-              <p className="settings-helper">管理存档。</p>
+              <h3 className="settings-section-title">{ui("系统")}</h3>
+              <p className="settings-helper">{ui("管理存档。")}</p>
               <label className="settings-row">
-                <span>自动存档</span>
-                <input className="settings-auto-save-toggle" type="checkbox" aria-label="自动存档" checked={settings.autoSaveEnabled} onChange={(event) => updateSettings({ autoSaveEnabled: event.target.checked })} />
+                <span>{ui("自动存档")}</span>
+                <input className="settings-auto-save-toggle" type="checkbox" aria-label={ui("自动存档")} checked={settings.autoSaveEnabled} onChange={(event) => updateSettings({ autoSaveEnabled: event.target.checked })} />
               </label>
-              <div className="settings-row">
-                <span>界面语言</span>
-                <strong>中文</strong>
-              </div>
             </>
           )}
           </div>
@@ -333,19 +345,19 @@ export function SettingsScreen() {
             <Button
               className="settings-exit-link"
               variant="ghost"
-              aria-label="退出游戏"
-              title="退出游戏"
+              aria-label={ui("退出游戏")}
+              title={ui("退出游戏")}
               data-testid="open-exit-confirmation"
               onClick={openExitConfirmation}
             >
-              退出游戏
+              {ui("退出游戏")}
             </Button>
             <Button data-testid="settings-reset-default" onClick={resetRuntimeSettings}>
-              <PrecisionIcon name="reset" size={18} /> 恢复默认
+              <PrecisionIcon name="reset" size={18} /> {ui("恢复默认")}
             </Button>
           </div>
           <Button data-testid="settings-finish" variant="primary" onClick={finish}>
-            <PrecisionIcon name="check" size={18} /> 完成
+            <PrecisionIcon name="check" size={18} /> {ui("完成")}
           </Button>
         </footer>
       </UILayoutOpacitySurface>

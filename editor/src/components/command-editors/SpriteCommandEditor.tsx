@@ -4,11 +4,12 @@ import { useState } from "react";
 import { defaultCharacterAnimationConfig, legacySpriteAnimationToConfig } from "../../../../shared/animation/characterAnimation";
 import { MAX_SPRITE_LAYER, MIN_SPRITE_LAYER } from "../../../../shared/cartridge/spriteLayer";
 import { sanitizeSpriteOffsetX, sanitizeSpriteOffsetY } from "../../../../shared/cartridge/spritePlacement";
-import { DEFAULT_SPRITE_SCALE, sanitizeSpriteScale, spriteScalePercent } from "../../../../shared/cartridge/spriteScale";
+import { DEFAULT_SPRITE_SCALE, sanitizeSpritePlacementScale, spritePlacementScalePercent } from "../../../../shared/cartridge/spriteScale";
 import type { GameCommand, SpriteCommand } from "../../types/commands";
 import { useEditorStore } from "../../store/editorStore";
 import { useProjectStore } from "../../store/projectStore";
 import { applySpritePlacementToCommand, applySpritePlacementToNodes } from "../../utils/spritePlacementApply";
+import { CharacterPicker } from "./CharacterPicker";
 import { spriteAnimationOptions, spritePositionOptions } from "../../utils/localizedOptions";
 import { AssetPicker } from "../common/AssetPicker";
 import { FieldHelp } from "../common/FieldHelp";
@@ -65,21 +66,15 @@ export function SpriteCommandEditor({
 
   return (
     <div className="form-grid sprite-command-editor">
-      <label>
-        角色编号 <FieldHelp field="character_id" />
-        <input
-          value={command.character_id}
-          data-help-key="command.sprite.characterId"
-          onChange={(event) => onChange({ ...command, character_id: event.target.value })}
-        />
-      </label>
+      <CharacterPicker value={command.character_id} label="立绘角色"
+        onChange={character_id => onChange({...command,character_id})}/>
       <section className="sprite-placement-summary" aria-label="立绘位置与缩放">
         <div>
           <strong>立绘位置与缩放</strong>
           <span>
-            {command.position || "继承位置"} · X {sanitizeSpriteOffsetX(command.offset_x).toFixed(1)}%
+            {command.align_visible_height && "等高 · "}{command.position || "继承位置"} · X {sanitizeSpriteOffsetX(command.offset_x).toFixed(1)}%
             {" · "}Y {sanitizeSpriteOffsetY(command.offset_y).toFixed(1)}%
-            {" · "}{spriteScalePercent(sanitizeSpriteScale(command.scale, projectSettings.defaultSpriteScale ?? DEFAULT_SPRITE_SCALE))}
+            {" · "}{spritePlacementScalePercent(sanitizeSpritePlacementScale(command.scale, projectSettings.defaultSpriteScale ?? DEFAULT_SPRITE_SCALE))}
           </span>
         </div>
         <button type="button" data-help-key="command.sprite.placementStudio" onClick={() => setPlacementOpen(true)}>
@@ -113,7 +108,7 @@ export function SpriteCommandEditor({
       </label>
       <label className="sprite-layer-control">
         人物层级 <FieldHelp field="layer" helpKey="command.sprite.layer" />
-        <NumberInput emptyValue=""
+        <NumberInput aria-label="人物层级" emptyValue=""
           type="number"
           min={MIN_SPRITE_LAYER}
           max={MAX_SPRITE_LAYER}
@@ -213,7 +208,7 @@ export function SpriteCommandEditor({
             } else {
               onChange(applySpritePlacementToCommand(command, layout));
             }
-            if (scope === "character") {
+            if (scope !== "scene") {
               const ids = result?.matchingCharacterIds.length
                 ? result.matchingCharacterIds
                 : [command.character_id];
@@ -222,12 +217,12 @@ export function SpriteCommandEditor({
             const targetLabel = result?.targetDisplayName || command.character_id || "当前角色";
             const changedCount = result?.changedCommands ?? 1;
             setNotice({
-              message: scope === "character"
+              message: scope === "namesakes" ? `已同步「${targetLabel}」及同名角色。` : scope === "character"
                 ? `已应用到全部「${targetLabel}」立绘。`
                 : `已应用到当前场景的「${targetLabel}」立绘。`,
               tone: "success",
               source: "立绘位置与缩放",
-              detail: scope === "character"
+              detail: scope !== "scene"
                 ? `更新 ${Math.max(1, changedCount)} 条命令，并保存为角色默认布局。`
                 : `更新 ${Math.max(1, changedCount)} 条命令。`,
             });

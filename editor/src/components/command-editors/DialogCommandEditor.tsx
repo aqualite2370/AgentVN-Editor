@@ -1,9 +1,13 @@
 import { Layers, Palette, RotateCcw, Save, Users } from "lucide-react";
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
+import { CharacterPicker } from "./CharacterPicker";
+import { humanizeCharacterId } from "../../utils/exportScript";
 import type { DialogCommand } from "../../types/commands";
 import { useEditorStore } from "../../store/editorStore";
 import { useProjectStore } from "../../store/projectStore";
-import { backgroundFitOptions, characterSideOptions } from "../../utils/localizedOptions";
+import { linePortraitAdjustment, portraitAdjustmentFields, portraitAnchor } from "../../../../shared/cartridge/dialogPortraitLayout";
+import { NumberInput } from "../common/NumberInput";
+import { backgroundFitOptions } from "../../utils/localizedOptions";
 import { FieldHelp } from "../common/FieldHelp";
 import { AssetPicker } from "../common/AssetPicker";
 import { ColorPickerDialog } from "../common/ColorPickerDialog";
@@ -13,6 +17,53 @@ import { DialogTextStyleControls, pickDialogTextStyle } from "./DialogTextStyleC
 import { DialogPresentationControls } from "./DialogPresentationControls";
 
 type DialogStyle = NonNullable<DialogCommand["dialog_style"]>;
+
+export function DeskSettings({ compact, title, children }: { compact?: boolean; title: string; children: ReactNode }) {
+  if (!compact) return <>{children}</>;
+  return <details className="desk-settings">
+    <summary>{title}</summary>
+    <div className="form-grid">{children}</div>
+  </details>;
+}
+
+function PortraitControls({ command, onChange }: { command: DialogCommand; onChange: (value: DialogCommand) => void }) {
+  const anchor = portraitAnchor(command.side);
+  const values = linePortraitAdjustment(command.portrait_adjustment);
+  const maxY = anchor === "center" ? 16 : portraitAdjustmentFields.y.max;
+  values.y = Math.min(maxY, values.y);
+  const rows = [["scale", "缩放", "%"], ["x", "水平", "px"], ["y", "垂直", "px"]] as const;
+  return <section className="line-portrait" aria-label="本句头像">
+    <div className="author-field-head">
+      <strong>头像位置</strong>
+      <button type="button" aria-label="重置本句头像微调" disabled={!command.portrait_adjustment}
+        onClick={() => onChange({ ...command, portrait_adjustment: undefined })}><RotateCcw size={13}/>重置微调</button>
+    </div>
+    <div className="author-switch" role="group" aria-label="头像位置" data-help-key="command.dialog.side">
+      {([[null, "默认"], ["left", "左侧"], ["center", "居中"]] as const).map(([value,label]) =>
+        <button type="button" key={label} aria-pressed={anchor === value}
+          onClick={() => onChange({ ...command, side: value,
+            portrait_adjustment: value === "center" && values.y > 16
+              ? { ...values, y: 16 } : command.portrait_adjustment })}>{label}</button>)}
+    </div>
+    {rows.map(([key, label, unit]) => {
+      const { min, initial } = portraitAdjustmentFields[key];
+      const max = key === "y" ? maxY : portraitAdjustmentFields[key].max;
+      const update = (value: number) => {
+        const next = linePortraitAdjustment({ ...values, [key]: Math.min(max, value) });
+        if (next[key] === values[key]) return;
+        onChange({ ...command, portrait_adjustment: next.x || next.y || next.scale !== 100 ? next : undefined });
+      };
+      return <div key={key} className="line-portrait-axis">
+        <span>{label}</span>
+        <input type="range" aria-label={`头像${label}滑杆`} min={min} max={max} step={1} value={values[key]}
+          onChange={e => update(e.currentTarget.valueAsNumber)}/>
+        <NumberInput aria-label={`头像${label}（${unit}）`} min={min} max={max} step={1} value={values[key]}
+          emptyValue={initial} onChange={e => update(e.currentTarget.valueAsNumber)}/>
+        <small>{unit}</small>
+      </div>;
+    })}
+  </section>;
+}
 
 function cleanDialogStyle(style: DialogStyle | null | undefined): DialogStyle | null {
   const backgroundAssetId = style?.background_asset_id?.trim() || null;
@@ -29,7 +80,7 @@ function cleanDialogStyle(style: DialogStyle | null | undefined): DialogStyle | 
     : null;
 }
 
-export function DialogCommandEditor({ command, onChange }: { command: DialogCommand; onChange: (command: DialogCommand) => void }) {
+export function DialogCommandEditor({ command, onChange, inlineText }: { command: DialogCommand; onChange: (command: DialogCommand) => void; inlineText?: boolean }) {
   const textLengthHintId = useId();
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const applyDialogPortraitToCharacter = useEditorStore((state) => state.applyDialogPortraitToCharacter);
@@ -38,6 +89,7 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
   const characterDialogStyles = useProjectStore((state) => state.settings.characterDialogStyles);
   const setCharacterDialogStyle = useProjectStore((state) => state.setCharacterDialogStyle);
   const characterId = command.character_id.trim();
+  const characterName = useProjectStore(s => s.settings.characterDisplayNames[characterId]) || humanizeCharacterId(characterId);
   const characterDefaultStyle = characterId ? characterDialogStyles[characterId] : undefined;
   const isManualStyle = command.dialog_style_mode === "manual" || Boolean(command.dialog_style);
   const effectiveStyle: DialogStyle = cleanDialogStyle(isManualStyle ? command.dialog_style : characterDefaultStyle) ?? {};
@@ -67,8 +119,8 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
     const changedCount = applyDialogPortraitToCharacter(characterId, portrait);
     setNotice(
       changedCount > 0
-        ? `已将 ${portrait} 应用到 ${characterId} 的 ${changedCount} 条对白。`
-        : `${characterId} 的对白头像已经全部是 ${portrait}。`,
+        ? `已更新${characterName}的 ${changedCount} 条对白头像。`
+        : `${characterName}的对白已使用此头像。`,
       changedCount > 0 ? "success" : "info",
     );
   }
@@ -77,21 +129,20 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
   function applyTextStyleToCharacterDialogs() {
     if (!characterId) return;
     const textStyle = pickDialogTextStyle(effectiveStyle);
-    const ok = window.confirm(`确认将当前文字大小和样式应用到角色「${characterId}」的全部对白吗？这会覆盖该角色所有对白命令的文字样式。`);
+    const ok = window.confirm(`用当前文字大小和样式覆盖「${characterName}」的全部对白？`);
     if (!ok) return;
     const changedCount = applyDialogTextStyleToCharacter(characterId, textStyle);
     setNotice(
       changedCount > 0
-        ? `已将当前文字样式应用到 ${characterId} 的 ${changedCount} 条对白。`
-        : `${characterId} 没有可更新的对白。`,
+        ? `已将当前文字样式应用到 ${characterName} 的 ${changedCount} 条对白。`
+        : `${characterName} 没有可更新的对白。`,
       changedCount > 0 ? "success" : "info",
     );
   }
   return (
-    <div className="form-grid">
-      <DialogPresentationControls command={command} onChange={patch => onChange({ ...command, ...patch })} />
-      <label>角色编号 <FieldHelp field="character_id" /><input value={command.character_id} data-help-key="command.dialog.characterId" onChange={(e) => onChange({ ...command, character_id: e.target.value })} /></label>
-      <label className="dialog-text-input">
+    <div className={`form-grid${inlineText ? " desk-voice" : ""}`}>
+      <CharacterPicker value={characterId} onChange={character_id => onChange({...command,character_id})}/>
+      {!inlineText && <label className="dialog-text-input">
         <span>台词文本 <FieldHelp field="text" helpKey="command.dialog.text" /></span>
         <textarea
           value={command.text}
@@ -100,8 +151,19 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
           onChange={(e) => onChange({ ...command, text: e.target.value })}
         />
         <DialogTextLengthHint id={textLengthHintId} text={command.text} />
-      </label>
-      <label>情绪 / 表情 <FieldHelp field="emotion" helpKey="command.dialog.emotion" /><input value={command.emotion ?? ""} data-help-key="command.dialog.emotion" onChange={(e) => onChange({ ...command, emotion: e.target.value })} /></label>
+      </label>}
+      <section className="author-naming">
+        <div className="author-field-head"><strong>玩家看到的名字</strong><small>仅本句</small></div>
+        <div className="author-switch" role="group" aria-label="本句署名">
+          {([["inherit","角色名"],["alias","化名"],["hidden","隐藏"]] as const).map(([mode,label]) =>
+            <button key={mode} type="button" aria-pressed={(command.speaker_mode ?? "inherit") === mode}
+              onClick={() => onChange({...command,speaker_mode:mode === "inherit" ? undefined : mode,
+                speaker_alias:mode === "alias" ? command.speaker_alias ?? "陌生人" : undefined})}>{label}</button>)}
+        </div>
+        {command.speaker_mode === "alias" && <input aria-label="本句化名" maxLength={80} value={command.speaker_alias ?? ""}
+          placeholder="未知" onChange={e=>onChange({...command,speaker_alias:e.target.value})}/>}
+      </section>
+      {!inlineText && <DialogPresentationControls compact command={command} onChange={patch => onChange({ ...command, ...patch })} />}
       <AssetPicker
         label="头像素材"
         field="portrait"
@@ -110,7 +172,8 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
         helpKey="command.dialog.portrait"
         onChange={(assetId) => onChange({ ...command, portrait: assetId || null })}
       />
-      <div className="dialog-portrait-actions">
+      {command.portrait && <PortraitControls command={command} onChange={onChange}/>}
+      {(!inlineText || command.portrait) && <div className="dialog-portrait-actions">
         <button
           type="button"
           data-help-key="command.dialog.portrait.applyAll"
@@ -118,9 +181,9 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
           onClick={applyPortraitToCharacterDialogs}
         >
           <Users size={15} />
-          应用到该角色全部对白
+          将头像素材应用到该角色全部对白
         </button>
-      </div>
+      </div>}
       <AssetPicker
         label="语音素材"
         field="voice"
@@ -130,15 +193,8 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
         emptyLabel="暂无可用语音素材"
         onChange={(assetId) => onChange({ ...command, voice: assetId || null })}
       />
-      <label>
-        显示位置 <FieldHelp field="side" />
-        <RichSelect
-          value={command.side ?? ""}
-          options={[{ value: "", label: "未设置" }, ...characterSideOptions]}
-          helpKey="command.dialog.side"
-          onChange={(nextSide) => onChange({ ...command, side: nextSide === "" ? null : nextSide as DialogCommand["side"] })}
-        />
-      </label>
+      {inlineText && <DialogPresentationControls compact command={command} onChange={patch => onChange({ ...command, ...patch })}/>}
+      <DeskSettings compact={inlineText} title={`对白框与文字　${isManualStyle ? "本句覆盖" : characterDefaultStyle ? "角色默认" : "工程默认"}`}>
       <section className={`dialog-visual-style-panel${isManualStyle ? " is-manual" : " is-inherit"}`}>
         <header>
           <div>
@@ -215,7 +271,7 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
         </div>
         <ColorPickerDialog
           open={colorPickerOpen}
-          title={`${characterId || "角色"}对白主题色`}
+          title={`${characterName || "角色"}对白主题色`}
           value={effectiveStyle.theme_color}
           onClose={() => setColorPickerOpen(false)}
           onApply={(nextColor) => {
@@ -233,6 +289,7 @@ export function DialogCommandEditor({ command, onChange }: { command: DialogComm
         emptyLabel="暂无可用字体"
         onChange={(assetId) => onChange({ ...command, font_asset_id: assetId || null })}
       />
+      </DeskSettings>
     </div>
   );
 }

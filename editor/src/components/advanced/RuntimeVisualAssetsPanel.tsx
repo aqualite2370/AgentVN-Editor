@@ -5,6 +5,7 @@ import { AssetPicker } from "../common/AssetPicker";
 import { FieldHelp } from "../common/FieldHelp";
 import { RangeControl } from "../common/RangeControl";
 import { RichSelect } from "../common/RichSelect";
+import { PlaybackFields } from "../command-editors/PlaybackFields";
 
 interface RuntimeVisualAssetsPanelProps {
   appearance: PackageAppearanceSettings;
@@ -29,7 +30,6 @@ export function RuntimeVisualAssetsPanel({
       <header>
         <div>
           <strong><MonitorPlay size={16} /> 玩家端视觉</strong>
-          <p>设置作品图标、标题页和设置页的主要图片。更细的结构可在布局与主题中调整。</p>
         </div>
         {onClear && (
           <button type="button" data-help-key={`${helpPrefix}.clear`} onClick={onClear}>
@@ -85,8 +85,10 @@ export function RuntimeVisualAssetsPanel({
               allowedTypes={["video"]}
               helpKey={`${helpPrefix}.homeVideo`}
               emptyLabel="暂无可用标题页视频"
-              onChange={(titleBackgroundVideoAssetId) => onChange({ titleBackgroundVideoAssetId: titleBackgroundVideoAssetId || undefined })}
+              onChange={(titleBackgroundVideoAssetId) => onChange({ titleBackgroundVideoAssetId: titleBackgroundVideoAssetId || undefined, titlePlayback: undefined })}
             />
+            {appearance.titleBackgroundVideoAssetId && <PlaybackFields use="title" value={appearance.titlePlayback}
+              poster={!!appearance.titleBackgroundAssetId} onChange={titlePlayback=>onChange({titlePlayback})}/>}
 
             <AssetPicker
               label="标题页背景"
@@ -96,7 +98,9 @@ export function RuntimeVisualAssetsPanel({
               allowedTypes={["background", "ui"]}
               helpKey={`${helpPrefix}.homeSplash`}
               emptyLabel="暂无可用标题页背景"
-              onChange={(titleBackgroundAssetId) => onChange({ titleBackgroundAssetId: titleBackgroundAssetId || undefined })}
+              onChange={(titleBackgroundAssetId) => onChange({ titleBackgroundAssetId: titleBackgroundAssetId || undefined,
+                ...(!titleBackgroundAssetId && appearance.titlePlayback?.end === "poster"
+                  ? {titlePlayback:{...appearance.titlePlayback,end:"hold" as const}} : {}) })}
             />
 
             <div className="runtime-visual-fit-control runtime-visual-slot runtime-visual-home-fit">

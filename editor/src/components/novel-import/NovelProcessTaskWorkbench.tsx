@@ -1159,6 +1159,14 @@ export function NovelProcessTaskWorkbench() {
   const taskNodes = nodes.filter(node => backendTask
     ? node.data.editorMeta?.sourceProcessJobId === job.jobId
     : node.data.editorMeta?.importSessionId === session.session_id);
+  // Duplicating a node does not fill a missing chapter. Older unindexed
+  // imports can be located, but cannot safely be merged by chapter.
+  const importedIndexes = new Set(taskNodes.map(node => node.data.editorMeta?.sourceProcessChapterIndex));
+  const readyToImport = backendTask && (job.status === "completed" || job.status === "failed_partial");
+  const canAppend = readyToImport && taskNodes.length > 0 && !importedIndexes.has(undefined)
+    && job.chapters.some(chapter => chapter.totalChunks > 0 && chapter.completedChunks === chapter.totalChunks
+      && !importedIndexes.has(chapter.chapterIndex));
+  const resultAction = readyToImport && !taskNodes.length ? "import" : canAppend ? "append" : "locate";
   const latestNodeId = taskNodes.find(node => node.id === importJob?.lastInsertedNodeId)?.id
     ?? taskNodes[taskNodes.length - 1]?.id;
 
@@ -1236,7 +1244,7 @@ export function NovelProcessTaskWorkbench() {
     });
   };
 
-  const viewResult = async () => {
+  const viewResult = async (action: "import" | "append" | "locate") => {
     if (viewResultRef.current) return;
     const owner = captureNovelTaskOwnership(job.jobId);
     const current = () => mountedRef.current && isNovelTaskOwnershipCurrent(owner) && visibleJobRef.current === owner.jobId;
@@ -1244,7 +1252,7 @@ export function NovelProcessTaskWorkbench() {
     setViewingResult(true);
     setActionMessage(undefined);
     try {
-      const requiresImport = backendTask && (job.status === "completed" || job.status === "failed_partial");
+      const requiresImport = action !== "locate";
       const importResult = requiresImport ? await importNovelProcessJobResults(job.jobId) : undefined;
       if (!current()) return;
       if (requiresImport && !importResult) {
@@ -1378,9 +1386,16 @@ export function NovelProcessTaskWorkbench() {
                   </button>
                 )}
                 {actions.includes("view") && (
-                  <button type="button" data-help-key="novel.task.viewResult" disabled={viewingResult || Boolean(busyAction)} onClick={() => void viewResult()}>
-                    <Eye size={15} />{job.status === "cancelled" ? "查看已完成结果" : "查看结果"}
-                  </button>
+                  <>
+                    {canAppend && <button type="button" disabled={viewingResult || Boolean(busyAction)} onClick={() => void viewResult("locate")}>
+                      <Eye size={15} />定位到蓝图
+                    </button>}
+                    <button type="button" data-help-key="novel.task.viewResult" disabled={viewingResult || Boolean(busyAction)} onClick={() => void viewResult(resultAction)}>
+                      {resultAction === "locate" ? <Eye size={15} /> : <Play size={15} />}
+                      {resultAction === "import" ? "导入蓝图" : resultAction === "append" ? "补入已完成章节"
+                        : job.status === "cancelled" ? "查看已完成结果" : readyToImport ? "定位到蓝图" : "查看结果"}
+                    </button>
+                  </>
                 )}
                 {actions.includes("cancel") && (
                   <button type="button" className="is-danger" data-help-key="novel.task.cancel" disabled={Boolean(busyAction)} onClick={() => void runAction("cancel")}>

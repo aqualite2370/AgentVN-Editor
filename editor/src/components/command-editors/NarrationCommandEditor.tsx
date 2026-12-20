@@ -9,6 +9,7 @@ import { RichSelect, type RichSelectOption } from "../common/RichSelect";
 import { DialogTextLengthHint } from "./DialogTextLengthHint";
 import { DialogTextStyleControls, pickDialogTextStyle } from "./DialogTextStyleControls";
 import { DialogPresentationControls } from "./DialogPresentationControls";
+import { DeskSettings } from "./DialogCommandEditor";
 import { applyNarrationStyleToCommands } from "../../utils/narrationStyleApply";
 
 type NarrationStyle = NonNullable<NarrationCommand["dialog_style"]>;
@@ -41,7 +42,8 @@ function cleanNarrationStyle(style: NarrationStyle | null | undefined): Narratio
     : null;
 }
 
-export function NarrationCommandEditor({ command, onChange, sceneCommands, onSceneCommandsChange }: {
+export function NarrationCommandEditor({ command, onChange, inlineText, sceneCommands, onSceneCommandsChange }: {
+  inlineText?: boolean;
   command: NarrationCommand;
   onChange: (command: NarrationCommand) => void;
   sceneCommands?: import("../../types/commands").GameCommand[];
@@ -83,8 +85,8 @@ export function NarrationCommandEditor({ command, onChange, sceneCommands, onSce
 
   return (
     <div className="form-grid">
-      <DialogPresentationControls command={command} onChange={patch => onChange({ ...command, ...patch })} />
-      <label className="dialog-text-input">
+      <DialogPresentationControls compact={inlineText} command={command} onChange={patch => onChange({ ...command, ...patch })} />
+      {!inlineText && <label className="dialog-text-input">
         <span>{"\u65c1\u767d\u6587\u672c"} <FieldHelp field="text" helpKey="command.narration.text" /></span>
         <textarea
           value={command.text}
@@ -93,7 +95,7 @@ export function NarrationCommandEditor({ command, onChange, sceneCommands, onSce
           onChange={(e) => onChange({ ...command, text: e.target.value })}
         />
         <DialogTextLengthHint id={textLengthHintId} text={command.text} />
-      </label>
+      </label>}
       <label>
         {"\u65c1\u767d\u663e\u793a\u6837\u5f0f"}
         <RichSelect
@@ -110,6 +112,7 @@ export function NarrationCommandEditor({ command, onChange, sceneCommands, onSce
           {"\u6697\u5e55\u5c45\u4e2d\u4f1a\u81ea\u52a8\u9690\u85cf\u65c1\u767d\u6846\u53ca\u5176\u5e95\u56fe\uff0c\u6587\u5b57\u989c\u8272\u3001\u5b57\u53f7\u3001\u5b57\u91cd\u3001\u659c\u4f53\u548c\u5b57\u4f53\u8986\u5199\u4ecd\u4f1a\u751f\u6548\u3002"}
         </p>
       )}
+      <DeskSettings compact={inlineText} title="旁白框与文字">
       {narrationPresentation === "dialog" && (
         <>
           <AssetPicker
@@ -167,6 +170,7 @@ export function NarrationCommandEditor({ command, onChange, sceneCommands, onSce
         emptyLabel={"\u6682\u65e0\u53ef\u7528\u5b57\u4f53"}
         onChange={(assetId) => onChange({ ...command, font_asset_id: assetId || null })}
       />
+      </DeskSettings>
     </div>
   );
 }

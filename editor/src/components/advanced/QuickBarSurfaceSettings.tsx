@@ -1,3 +1,4 @@
+import { quickMenuIsTransparent } from "../../../../shared/cartridge/quickMenuDefaults";
 import type { UILayoutComponent, UILayoutComponentStyle } from "../../../../shared/cartridge/uiSkin";
 
 export function QuickBarSurfaceSettings({ component, onChange, editBackgroundColor = false }: {
@@ -14,7 +15,7 @@ export function QuickBarSurfaceSettings({ component, onChange, editBackgroundCol
     </label>}
     <label className="checkbox-row">
       <input data-help-key="layout.quickBar.transparent" type="checkbox" aria-label="快捷栏背景透明" disabled={component.locked}
-        checked={component.style?.quickMenuTransparent === true}
+        checked={quickMenuIsTransparent(component.style)}
         onChange={event => onChange({ quickMenuTransparent: event.currentTarget.checked })} />
       背景透明
     </label>

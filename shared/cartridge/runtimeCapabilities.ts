@@ -40,6 +40,7 @@ export const STORY_CONTROL_OVERLAY_RUNTIME_VERSION = "0.35.0";
 export const CONFIRMATION_COPY_RUNTIME_VERSION = "0.36.0";
 export const QUICK_MENU_COPY_RUNTIME_VERSION = "0.36.0";
 export const MOBILE_READING_RUNTIME_VERSION = "0.37.0";
+export const MEDIA_PLAYBACK_RUNTIME_VERSION = "0.38.0";
 
 export function minimumRuntimeVersionForLayout(scriptVersion: string, layout?: UISkinLayout): string {
   if ((layout?.mobileReading?.autoOptimize || layout?.mobileReading?.fontSize !== undefined)
@@ -232,6 +233,10 @@ export function scriptUsesGalleryAnchor(script: Pick<RuntimeScript, "scenes">): 
 }
 
 export function minimumRuntimeVersionForScript(script: PresentationScript & { opening_audio?: RuntimeScript["opening_audio"]; rollback?: RuntimeScript["rollback"]; loading_animation?: RuntimeScript["loading_animation"] }): string {
+  if (script.scenes.some(scene => scene.commands.some(command =>
+    (command.type === "dialog" && command.speaker_mode)
+    || (command.type === "show_image" && command.display_area != null)
+    || ("playback" in command && command.playback)))) return MEDIA_PLAYBACK_RUNTIME_VERSION;
   if (script.scenes.some(scene => scene.commands.some(command => command.type === "story_control")))
     return STORY_CONTROL_RUNTIME_VERSION;
   if (script.scenes.some(scene => scene.commands.some(command => command.type === "sfx" && command.action === "stop")))

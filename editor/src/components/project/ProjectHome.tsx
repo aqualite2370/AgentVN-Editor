@@ -1,8 +1,9 @@
-import { FileInput, FolderOpen, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { MessageCircle } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowRight, BookOpen, Ellipsis, FileInput, FolderOpen, History, MessageCircle, Plus, Search, Trash2, X } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { ProjectSummary } from "../../api/types";
 import type { EditorProjectFile } from "../../types/nodes";
+import { projectCovers } from "./projectCover";
+import "./ProjectHome.css";
 
 export interface RecentProjectRecord extends ProjectSummary {
   project?: EditorProjectFile;
@@ -10,12 +11,12 @@ export interface RecentProjectRecord extends ProjectSummary {
 
 const QQ_GROUP_QR_IMAGE = "/agentvn-qq-qrcode.jpg";
 const QR_DIALOG_EXIT_MS = 220;
-const HOME_DISPLAY_VERSION = "2.0";
+const HOME_DISPLAY_VERSION = "2.2.0";
 
-function formatProjectTime(value: string): string {
+function formatProjectTime(value: string, dateOnly = false): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "时间未知";
-  return date.toLocaleString();
+  return dateOnly ? date.toLocaleDateString() : date.toLocaleString();
 }
 
 function formatProjectSize(sizeBytes: number | undefined, source?: RecentProjectRecord["size_source"]): string {
@@ -34,16 +35,53 @@ function formatProjectSize(sizeBytes: number | undefined, source?: RecentProject
 }
 
 function projectNodeStatus(record: RecentProjectRecord): string {
-  const sceneCount = record.project
-    ? record.project.nodes.filter((node) => node.data.nodeKind === "scene").length
-    : record.node_count;
-  if (sceneCount === 0) return "新项目";
-  return `${sceneCount} 个节点`;
+  const count = record.project?.nodes.length ?? record.node_count;
+  return count === 0 ? "新项目" : `${count} 个节点`;
 }
 
 function projectStatus(record: RecentProjectRecord): string {
   return `${projectNodeStatus(record)} · ${formatProjectSize(record.size_bytes, record.size_source)}`;
 }
+
+const ProjectCover = memo(function ProjectCover({ record }: { record: RecentProjectRecord }) {
+  const sources = useMemo(() => projectCovers(record, record.project), [record]);
+  const [failed, setFailed] = useState(0);
+  const [visible, setVisible] = useState(false);
+  const frame = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    setFailed(0);
+    if (!sources.length || !frame.current) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      setVisible(true);
+      observer.disconnect();
+    });
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, [sources]);
+
+  let seed = 0;
+  for (const char of record.project_id) seed = (Math.imul(seed, 31) + char.charCodeAt(0)) >>> 0;
+  const src = visible && sources[failed];
+  return (
+    <span ref={frame} className="shelf-cover" data-palette={seed % 5} aria-hidden="true">
+      <svg viewBox="0 0 320 180" fill="currentColor" style={{ transform: seed & 8 ? "scaleX(-1)" : undefined }}>
+        <circle cx={76 + seed % 78} cy={57 + seed % 17} r={25 + seed % 15} fill="#fff5db" opacity=".86" />
+        <path d="M0 108Q50 85 96 102T213 90T320 66V180H0Z" opacity=".21" />
+        <path d="M0 76Q55 84 109 120T235 118T320 92V180H0Z" opacity=".36" />
+        <path d="M0 158Q49 125 119 141T241 130T320 108V180H0Z" opacity=".52" />
+        <path d="M0 119Q42 127 89 155T205 163T320 148V180H0Z" opacity=".7" />
+      </svg>
+      {src && <img key={failed} src={src} loading="lazy" decoding="async" alt="" referrerPolicy="no-referrer"
+        onLoad={(event) => { event.currentTarget.classList.add("is-ready"); }}
+        onError={() => setFailed(failed + 1)} />}
+    </span>
+  );
+});
 
 export function ProjectHome({
   recentProjects,
@@ -80,6 +118,21 @@ export function ProjectHome({
   const draftTitle = recentProjects.find((record) => record.project_id === currentDraft?.project_id)?.title
     ?? currentDraft?.title;
   const draftTime = currentDraft ? formatProjectTime(currentDraft.updated_at) : undefined;
+  const [query, setQuery] = useState("");
+  const [menuId, setMenuId] = useState<string>();
+  const search = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const normalizedQuery = query.trim().toLowerCase();
+  const cards = useMemo(() => recentProjects.map((record) => ({
+    record,
+    status: projectStatus(record),
+    date: formatProjectTime(record.updated_at, true),
+  })), [recentProjects]);
+  const projects = useMemo(() => cards.filter(({ record }) =>
+    !normalizedQuery || (record.title || "未命名视觉小说").toLowerCase().includes(normalizedQuery)
+    || record.author?.toLowerCase().includes(normalizedQuery)
+  ), [cards, normalizedQuery]);
   const [pendingDelete, setPendingDelete] = useState<RecentProjectRecord>();
   const [isQrDialogOpen, setIsQrDialogOpen] = useState(false);
   const [isQrDialogClosing, setIsQrDialogClosing] = useState(false);
@@ -90,6 +143,27 @@ export function ProjectHome({
   const modalTrigger = useRef<HTMLButtonElement>(null);
   const modalOpen = isQrDialogOpen || Boolean(pendingDelete);
   const actionsDisabled = isHydrating || Boolean(busyMessage);
+  const empty = !isHydrating && !hasDraft && recentProjects.length === 0;
+
+  useLayoutEffect(() => {
+    if (!menuId) return;
+    if (actionsDisabled || !menu.current) {
+      setMenuId(undefined);
+      return;
+    }
+    menu.current.querySelector("button")?.focus({ preventScroll: true });
+    function dismiss(event: Event) {
+      if (event.target instanceof Node && !menu.current?.contains(event.target) && !menuTrigger.current?.contains(event.target)) {
+        setMenuId(undefined);
+      }
+    }
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [menuId, actionsDisabled, projects]);
 
   function clearQrDialogCloseTimer() {
     if (qrDialogCloseTimerRef.current === null) return;
@@ -178,12 +252,27 @@ export function ProjectHome({
   }
 
   return (
-    <main className="project-home">
+    <main className={`project-home project-shelf${empty ? " is-empty" : ""}`}>
       <header className="project-home-header" inert={modalOpen}>
-        <div>
-          <h1 ref={headingRef} tabIndex={-1}>创作启动台</h1>
+        <div className="shelf-brand"><BookOpen size={22} aria-hidden="true" />AgentVN</div>
+        <div className={`project-home-update-row${updateAction ? " has-update-action" : ""}`}>
+          {updateAction && <p className="home-update-status" role="status">{updateStatus}</p>}
+          {updateAction}
+          {import.meta.env.VITE_COMMUNITY_QR === "1" && <button
+            type="button"
+            className="home-action home-action-qq"
+            data-help-key="home.qqGroup"
+            aria-label={`查看 QQ 群聊 二维码，当前版本 ${HOME_DISPLAY_VERSION}`}
+            aria-haspopup="dialog"
+            aria-expanded={isQrDialogOpen && !isQrDialogClosing}
+            onClick={(event) => {
+              modalTrigger.current = event.currentTarget;
+              openQrDialog();
+            }}
+          >
+            <MessageCircle size={17} /><span>交流群</span>
+          </button>}
         </div>
-        <p>{isHydrating ? "正在恢复项目..." : hasDraft ? `上次自动保存于 ${draftTime}` : "选择项目，或开始一部新的视觉小说。"}</p>
       </header>
 
       <section className="project-home-layout" aria-label="项目入口" inert={modalOpen}>
@@ -201,126 +290,118 @@ export function ProjectHome({
           />
         )}
         <section className="project-command-panel" aria-label="创建或打开项目">
-          <div className="command-panel-copy">
-            <h2>{isHydrating ? "正在恢复项目" : hasDraft ? "继续上次编辑" : "新建项目"}</h2>
-            {(isHydrating || hasDraft) && (
-              <p>{isHydrating ? "请稍候，项目就绪后即可继续编辑。" : draftTitle || "未命名视觉小说"}</p>
-            )}
-          </div>
-
-          <div className="project-action-stack">
-            {hasDraft ? (
-              <>
-                <button type="button" className="home-action home-action-primary" data-help-key="home.openDraft" onClick={() => !actionsDisabled && onOpenDraft()} disabled={isHydrating} aria-disabled={actionsDisabled}>
-                  <FolderOpen size={20} />
-                  <span>继续上次编辑</span>
-                </button>
-                <button type="button" className="home-action home-action-secondary" data-help-key="home.createProject" onClick={() => !actionsDisabled && onCreateProject()} disabled={isHydrating} aria-disabled={actionsDisabled}>
-                  <Plus size={18} />
-                  <span>新建项目</span>
-                </button>
-              </>
-            ) : (
-              <button type="button" className="home-action home-action-primary" data-help-key="home.createProject" onClick={() => !actionsDisabled && onCreateProject()} disabled={isHydrating} aria-disabled={actionsDisabled}>
-                <Plus size={20} />
-                <span>新建项目</span>
+          <div className="shelf-heading">
+            <h1 ref={headingRef} tabIndex={-1}>{empty ? "创建你的第一个项目" : "我的项目"}</h1>
+            <div className="shelf-actions">
+              {renderImportAction("home-action home-action-file project-import-button", 18)}
+              <button type="button" className={`home-action ${hasDraft ? "home-action-secondary" : "home-action-primary"}`}
+                data-help-key="home.createProject" onClick={() => !actionsDisabled && onCreateProject()}
+                disabled={isHydrating} aria-disabled={actionsDisabled}>
+                <Plus size={18} /><span>新建项目</span>
               </button>
-            )}
-
-            {renderImportAction("home-action home-action-file project-import-button", 18)}
-            <div className={`project-home-update-row${updateAction ? " has-update-action" : ""}`}>
-              {updateAction}
-              <button
-                type="button"
-                className="home-action home-action-qq"
-                data-help-key="home.qqGroup"
-                aria-label={`查看 QQ 群聊 135397938 二维码，当前版本 ${HOME_DISPLAY_VERSION}`}
-                aria-haspopup="dialog"
-                aria-expanded={isQrDialogOpen && !isQrDialogClosing}
-                onClick={(event) => {
-                  modalTrigger.current = event.currentTarget;
-                  openQrDialog();
-                }}
-              >
-                <MessageCircle size={18} />
-                <span className="qq-group-copy">
-                  <span>QQ群聊：135397938</span>
-                  <small>当前版本[{HOME_DISPLAY_VERSION}]</small>
-                </span>
-                <span className="qq-group-hover-card" aria-hidden="true">
-                  加入群聊，获取版本更新或反馈问题。
-                </span>
-              </button>
-              {updateAction && <p className="home-update-status" role="status">{updateStatus}</p>}
             </div>
           </div>
-
+          {isHydrating && !busyMessage && <p role="status">正在恢复项目…</p>}
           {busyMessage && <p className="project-import-status is-working" role="status">{busyMessage}</p>}
           {statusMessage && <p className="project-import-status" role="alert">{statusMessage}</p>}
-        </section>
-
-        <section className="recent-projects-panel" aria-label="最近项目">
-          <header>
-            <div>
-              <h2>最近项目</h2>
-            </div>
-            <span>{recentProjects.length} 个项目</span>
-          </header>
-
-          {recentProjects.length === 0 ? (
-            <div className="project-empty-state">
-              <Sparkles size={22} />
-              <strong>尚无最近项目</strong>
-              <p>新建或导入的项目会显示在这里。</p>
-            </div>
-          ) : (
-            <div className="recent-project-list">
-              {recentProjects.map((record, index) => (
-                <article
-                  key={record.project_id}
-                  className="recent-project-item"
-                  style={{ "--item-index": index } as CSSProperties}
-                >
-                  <button
-                    type="button"
-                    className="recent-project-open"
-                    data-help-key="home.recentProject"
-                    onClick={() => !actionsDisabled && onOpenProject(record)}
-                    disabled={isHydrating}
-                    aria-disabled={actionsDisabled}
-                  >
-                    <span className="recent-project-mark">{record.title.slice(0, 2) || "VN"}</span>
-                    <span className="recent-project-main">
-                      <strong>{record.title || "未命名视觉小说"}</strong>
-                      <small>{record.author || "未填写作者"}</small>
-                    </span>
-                    <span className="recent-project-meta">
-                      <time>{formatProjectTime(record.updated_at)}</time>
-                      <em>{projectStatus(record)}</em>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="recent-project-delete"
-                    data-help-key="home.deleteRecentProject"
-                    aria-label={`删除项目 ${record.title || "未命名视觉小说"}`}
-                    title={`删除项目 ${record.title || "未命名视觉小说"}`}
-                    data-tooltip={`删除项目 ${record.title || "未命名视觉小说"}`}
-                    disabled={isHydrating}
-                    aria-disabled={actionsDisabled}
-                    onClick={(event) => {
-                      if (actionsDisabled) return;
-                      modalTrigger.current = event.currentTarget;
-                      setPendingDelete(record);
-                    }}
-                  >
-                    <Trash2 size={17} />
-                  </button>
-                </article>
-              ))}
+          {currentDraft && !isHydrating && (
+            <div className="shelf-resume">
+              <History size={22} aria-hidden="true" />
+              <div className="command-panel-copy">
+                <p>{draftTitle || "未命名视觉小说"}</p>
+                <small>上次自动保存于 {draftTime}</small>
+              </div>
+              <button type="button" className="home-action home-action-primary" data-help-key="home.openDraft"
+                onClick={() => !actionsDisabled && onOpenDraft()} aria-disabled={actionsDisabled}>
+                <span>继续上次编辑</span><ArrowRight size={17} />
+              </button>
             </div>
           )}
         </section>
+
+        {recentProjects.length > 0 && (
+          <section className="recent-projects-panel" aria-label="最近项目">
+            <header>
+              <h2>全部项目 <span aria-live="polite">{projects.length}</span></h2>
+              <label className="shelf-search">
+                <Search size={17} aria-hidden="true" />
+                <input ref={search} type="search" value={query} aria-label="搜索项目或作者" placeholder="搜索项目或作者"
+                  onChange={(event) => setQuery(event.currentTarget.value)} />
+              </label>
+            </header>
+            {projects.length === 0 ? (
+              <div className="project-empty-state">
+                <strong>没有匹配的项目</strong>
+                <button type="button" onClick={() => { setQuery(""); search.current?.focus(); }}>清除搜索</button>
+              </div>
+            ) : (
+              <div className="recent-project-list">
+                {projects.map(({ record, status, date }, index) => {
+                  const title = record.title || "未命名视觉小说";
+                  const expanded = menuId === record.project_id;
+                  return (
+                    <article key={record.project_id} className="recent-project-item" data-project-id={record.project_id}
+                      style={{ "--item-index": Math.min(index, 7) } as CSSProperties}>
+                      <button type="button" className="recent-project-open" data-help-key="home.recentProject"
+                        disabled={isHydrating} aria-disabled={actionsDisabled}
+                        onClick={() => !actionsDisabled && onOpenProject(record)}>
+                        <ProjectCover record={record} />
+                        <span className="recent-project-main">
+                          <strong>{title}</strong>
+                          {record.author && <small>{record.author}</small>}
+                        </span>
+                        <span className="recent-project-meta">
+                          <em>{status}</em>
+                          <time>{date}</time>
+                        </span>
+                      </button>
+                      <button type="button" className="shelf-menu-trigger" aria-label={`项目操作 ${title}`}
+                        aria-expanded={expanded} aria-haspopup="menu" disabled={actionsDisabled}
+                        onClick={(event) => {
+                          menuTrigger.current = event.currentTarget;
+                          setMenuId(expanded ? undefined : record.project_id);
+                        }}>
+                        <Ellipsis size={19} />
+                      </button>
+                      {expanded && (
+                        <div ref={menu} className="shelf-menu" role="menu" aria-label={title}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              event.stopPropagation();
+                              setMenuId(undefined);
+                              menuTrigger.current?.focus({ preventScroll: true });
+                            }
+                            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                              event.preventDefault();
+                              const buttons = event.currentTarget.querySelectorAll("button");
+                              buttons[document.activeElement === buttons[0] ? 1 : 0]?.focus();
+                            }
+                          }}>
+                          <button type="button" role="menuitem" disabled={actionsDisabled}
+                            onClick={() => {
+                              setMenuId(undefined);
+                              onOpenProject(record);
+                            }}>
+                            <FolderOpen size={16} />打开项目
+                          </button>
+                          <button type="button" role="menuitem" className="recent-project-delete" disabled={actionsDisabled}
+                            aria-label={`删除项目 ${title}`} data-help-key="home.deleteRecentProject"
+                            onClick={() => {
+                              modalTrigger.current = menuTrigger.current;
+                              setMenuId(undefined);
+                              setPendingDelete(record);
+                            }}>
+                            <Trash2 size={16} />删除项目
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </section>
       {isQrDialogOpen && (
         <div className={`qq-qrcode-dialog-backdrop${isQrDialogClosing ? " is-closing" : ""}`} role="presentation" onMouseDown={closeQrDialog}>
@@ -351,7 +432,7 @@ export function ProjectHome({
               <p id="qq-qrcode-description">扫描二维码加入群聊，获取版本更新与使用反馈支持。</p>
             </div>
             <div className="qq-qrcode-image-frame">
-              <img src={QQ_GROUP_QR_IMAGE} alt="AgentVN QQ 群聊二维码，群号 135397938" />
+              <img src={QQ_GROUP_QR_IMAGE} alt="AgentVN QQ 群聊二维码" />
             </div>
           </section>
         </div>

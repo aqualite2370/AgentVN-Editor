@@ -8,9 +8,10 @@ export const externalPreviewInstallId = async (gameId: string): Promise<string> 
 export async function persistentGalleryId(mode: RuntimeMode, game: LibraryGame): Promise<string> {
   const id = game.install_id;
   if (mode === "preview") return `preview_gallery_${await sha256String(game.game_id)}`;
-  // Embedded releases retain their legacy *save* install ID (the native
-  // portable-save path relies on it). Gallery had no persisted data on this
-  // path; use a separate stable identity without migrating or touching saves.
-  return mode === "fixed" && id === "preview_gamecli"
-    ? `embedded_gallery_${await sha256String(game.game_id)}` : id;
+  // Both standalone launchers share a save slot name across games. Only the
+  // gallery is scoped here; old shared records carry no reliable owner.
+  if (mode === "fixed" && (id === "preview_gamecli" || id === "fixed_embedded_game")) {
+    return `embedded_gallery_${await sha256String(game.game_id)}`;
+  }
+  return id;
 }

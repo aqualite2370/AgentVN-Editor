@@ -3,6 +3,10 @@ import type { EditorProjectFile } from "../types/nodes";
 import type { AssetRef } from "../types/assets";
 import type { EditorAppearanceSettings } from "../types/project";
 import { backendClient } from "../api/backendClient";
+import {
+  measureProjectZip32Archive,
+  projectZip32MaxValue,
+} from "./projectBundleZip32";
 
 const zipMagic = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
 
@@ -243,21 +247,182 @@ export async function buildProjectBundle(
   project: EditorProjectFile,
   onProgress?: (message: string, completed: number, total: number) => void,
 ): Promise<Blob> {
-  project = await withPortableCanvasBackground(project);
+  const { entries, assetCount } = await preparePortableBundleEntries(project, onProgress);
   const zip = new JSZip();
+  for (const entry of entries) {
+    const isAsset = entry.path.startsWith("assets/");
+    zip.file(entry.path, entry.data, {
+      binary: isAsset,
+      compression: isAsset ? "STORE" : undefined,
+      createFolders: true,
+    });
+  }
+  const reportProgress = createThrottledProgress(onProgress, 500);
+  return await zip.generateAsync(
+    { type: "blob", compression: "DEFLATE", compressionOptions: { level: 3 }, streamFiles: true },
+    metadata => reportProgress(
+      `正在写入工程包：${Math.floor(metadata.percent)}%`,
+      assetCount,
+      assetCount + 1,
+    ),
+  );
+}
+
+export interface ProjectBundleWritable {
+  write(chunk: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface ProjectBundleFileWritable extends ProjectBundleWritable {
+  abort?: (reason?: unknown) => Promise<void>;
+}
+
+export type ProjectBundleFileHandle = {
+  createWritable: () => Promise<ProjectBundleFileWritable>;
+};
+
+type PortableBundleEntry = {
+  path: string;
+  data: Blob | string;
+};
+
+type PortableBundleEntryMetadata = {
+  crc32: number;
+  size: number;
+  localHeaderOffset: number;
+};
+
+const zip32Limit = projectZip32MaxValue;
+const zipWriteBatchBytes = 1024 * 1024;
+const crc32Table = (() => {
+  const table = new Uint32Array(256);
+  for (let index = 0; index < table.length; index += 1) {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) {
+      value = (value & 1) ? (0xedb88320 ^ (value >>> 1)) : (value >>> 1);
+    }
+    table[index] = value >>> 0;
+  }
+  return table;
+})();
+
+function crc32Update(current: number, bytes: Uint8Array): number {
+  let value = current;
+  for (let index = 0; index < bytes.length; index += 1) {
+    value = crc32Table[(value ^ bytes[index]) & 0xff] ^ (value >>> 8);
+  }
+  return value >>> 0;
+}
+
+function createZipLocalHeader(
+  name: Uint8Array,
+  dosTime: number,
+  dosDate: number,
+): Uint8Array {
+  const header = new Uint8Array(30 + name.length);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, 0x04034b50, true);
+  view.setUint16(4, 20, true);
+  view.setUint16(6, 0x0808, true);
+  view.setUint16(8, 0, true);
+  view.setUint16(10, dosTime, true);
+  view.setUint16(12, dosDate, true);
+  view.setUint16(26, name.length, true);
+  header.set(name, 30);
+  return header;
+}
+
+function createZipCentralHeader(
+  name: Uint8Array,
+  dosTime: number,
+  dosDate: number,
+  metadata: PortableBundleEntryMetadata,
+): Uint8Array {
+  const header = new Uint8Array(46 + name.length);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, 0x02014b50, true);
+  view.setUint16(4, 20, true);
+  view.setUint16(6, 20, true);
+  view.setUint16(8, 0x0808, true);
+  view.setUint16(10, 0, true);
+  view.setUint16(12, dosTime, true);
+  view.setUint16(14, dosDate, true);
+  view.setUint32(16, metadata.crc32, true);
+  view.setUint32(20, metadata.size, true);
+  view.setUint32(24, metadata.size, true);
+  view.setUint16(28, name.length, true);
+  view.setUint32(42, metadata.localHeaderOffset, true);
+  header.set(name, 46);
+  return header;
+}
+
+function createZipDataDescriptor(crc32: number, size: number): Uint8Array {
+  const descriptor = new Uint8Array(16);
+  const view = new DataView(descriptor.buffer);
+  view.setUint32(0, 0x08074b50, true);
+  view.setUint32(4, crc32, true);
+  view.setUint32(8, size, true);
+  view.setUint32(12, size, true);
+  return descriptor;
+}
+
+function createZipEndRecord(entryCount: number, directorySize: number, directoryOffset: number): Uint8Array {
+  const end = new Uint8Array(22);
+  const view = new DataView(end.buffer);
+  view.setUint32(0, 0x06054b50, true);
+  view.setUint16(8, entryCount, true);
+  view.setUint16(10, entryCount, true);
+  view.setUint32(12, directorySize, true);
+  view.setUint32(16, directoryOffset, true);
+  return end;
+}
+
+function dosDateTime(date: Date): { dosTime: number; dosDate: number } {
+  const year = Math.max(1980, date.getUTCFullYear());
+  return {
+    dosTime: (date.getUTCHours() << 11) | (date.getUTCMinutes() << 5) | Math.floor(date.getUTCSeconds() / 2),
+    dosDate: ((year - 1980) << 9) | ((date.getUTCMonth() + 1) << 5) | date.getUTCDate(),
+  };
+}
+
+function createThrottledProgress(
+  onProgress?: (message: string, completed: number, total: number) => void,
+  minimumIntervalMs = 250,
+) {
+  let lastAt = 0;
+  let lastRatio = -1;
+  return (message: string, completed: number, total: number, force = false) => {
+    if (!onProgress) return;
+    const now = Date.now();
+    const ratio = total > 0 ? completed / total : 1;
+    if (!force && now - lastAt < minimumIntervalMs && ratio - lastRatio < 0.01) return;
+    lastAt = now;
+    lastRatio = ratio;
+    onProgress(message, completed, total);
+  };
+}
+
+async function preparePortableBundleEntries(
+  project: EditorProjectFile,
+  onProgress?: (message: string, completed: number, total: number) => void,
+): Promise<{ entries: PortableBundleEntry[]; assetCount: number }> {
+  project = await withPortableCanvasBackground(project);
   const assets = Array.isArray(project.asset_manifest) ? project.asset_manifest as AssetRef[] : [];
+  const entries: PortableBundleEntry[] = [];
   const portableAssets: AssetRef[] = [];
   const integrity: Array<{ path: string; sizeBytes: number; hashSha256: string }> = [];
   const seen = new Set<string>();
+  const reportProgress = createThrottledProgress(onProgress);
   let completed = 0;
+
   for (const asset of assets) {
     const projectPath = safeZipPath(asset.metadata?.project_path || defaultProjectPath(asset));
     if (seen.has(projectPath)) throw new Error(`PROJECT_ZIP_PATH_UNSAFE: duplicate entry ${projectPath}`);
     seen.add(projectPath);
-    onProgress?.(`准备素材：${asset.asset_id}`, completed, assets.length);
+    reportProgress(`准备素材：${asset.asset_id}`, completed, assets.length);
     const blob = await readAssetBlob(asset);
     const hashSha256 = await sha256Blob(blob);
-    zip.file(projectPath, blob, { binary: true, compression: "STORE", createFolders: true });
+    entries.push({ path: projectPath, data: blob });
     portableAssets.push(portableAsset(asset, projectPath, {
       sizeBytes: blob.size,
       hashSha256,
@@ -265,8 +430,9 @@ export async function buildProjectBundle(
     }));
     integrity.push({ path: projectPath, sizeBytes: blob.size, hashSha256 });
     completed += 1;
-    onProgress?.(`已加入素材：${asset.asset_id}`, completed, assets.length);
+    reportProgress(`已加入素材：${asset.asset_id}`, completed, assets.length);
   }
+
   const projectJson: EditorProjectFile = {
     ...project,
     asset_manifest: portableAssets,
@@ -276,20 +442,176 @@ export async function buildProjectBundle(
     "SHA-256",
     new TextEncoder().encode(projectText),
   )));
-  zip.file("project.json", projectText);
-  zip.file("format.json", JSON.stringify({
-    format: "agentvn-vnproj-zip",
-    version: 1,
-    assetCount: portableAssets.length,
-    totalAssetBytes: integrity.reduce((total, item) => total + item.sizeBytes, 0),
-    projectHashSha256,
-    assets: integrity,
-    createdAt: new Date().toISOString(),
-  }, null, 2));
-  return await zip.generateAsync(
-    { type: "blob", compression: "DEFLATE", compressionOptions: { level: 3 }, streamFiles: true },
-    (metadata) => onProgress?.("正在写入工程包", completed + Math.round(metadata.percent / 100), assets.length + 1),
-  );
+  entries.push({ path: "project.json", data: projectText });
+  entries.push({
+    path: "format.json",
+    data: JSON.stringify({
+      format: "agentvn-vnproj-zip",
+      version: 1,
+      assetCount: portableAssets.length,
+      totalAssetBytes: integrity.reduce((total, item) => total + item.sizeBytes, 0),
+      projectHashSha256,
+      assets: integrity,
+      createdAt: new Date().toISOString(),
+    }, null, 2),
+  });
+  reportProgress("素材校验完成", assets.length, assets.length, true);
+  return { entries, assetCount: assets.length };
+}
+
+async function writePortableZip(
+  entries: PortableBundleEntry[],
+  write: (chunk: Uint8Array) => Promise<void>,
+  onProgress?: (message: string, completed: number, total: number) => void,
+  batch?: { write(chunk: Uint8Array): Promise<void>; flush(): Promise<void> },
+  expectedArchiveBytes?: number,
+): Promise<number> {
+  const encoder = new TextEncoder();
+  const expectedBytes = expectedArchiveBytes ?? measurePortableZipEntries(entries);
+  const { dosTime, dosDate } = dosDateTime(new Date());
+  const directory: Array<{ name: Uint8Array; metadata: PortableBundleEntryMetadata }> = [];
+  const reportProgress = createThrottledProgress(onProgress, 500);
+  let offset = 0;
+  const emit = async (bytes: Uint8Array) => {
+    if (offset + bytes.length > zip32Limit) throw new Error("PROJECT_CONTAINER_TOO_LARGE: ZIP64 is not supported.");
+    await write(bytes);
+    offset += bytes.length;
+  };
+
+  for (const [index, entry] of entries.entries()) {
+    const name = encoder.encode(entry.path);
+    if (name.length > 0xffff) throw new Error(`PROJECT_ZIP_PATH_UNSAFE: ${entry.path}`);
+    const localHeaderOffset = offset;
+    await emit(createZipLocalHeader(name, dosTime, dosDate));
+    let size = 0;
+    let crc = 0xffffffff;
+    const updateEntryProgress = (entryBytes: number) => {
+      const dataSize = entry.data instanceof Blob ? entry.data.size : encoder.encode(entry.data).length;
+      const ratio = dataSize > 0 ? entryBytes / dataSize : 1;
+      reportProgress(
+        `正在写入工程包：${Math.min(100, Math.floor(ratio * 100))}%`,
+        index + ratio,
+        entries.length,
+      );
+    };
+
+    if (entry.data instanceof Blob) {
+      const reader = entry.data.stream().getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (size + value.length > zip32Limit) throw new Error("PROJECT_CONTAINER_TOO_LARGE: asset exceeds ZIP32.");
+          crc = crc32Update(crc, value);
+          size += value.length;
+          await emit(value);
+          updateEntryProgress(size);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    } else {
+      const bytes = encoder.encode(entry.data);
+      if (bytes.length > zip32Limit) throw new Error("PROJECT_CONTAINER_TOO_LARGE: entry exceeds ZIP32.");
+      crc = crc32Update(crc, bytes);
+      size = bytes.length;
+      await emit(bytes);
+    }
+
+    const finalCrc = (crc ^ 0xffffffff) >>> 0;
+    await emit(createZipDataDescriptor(finalCrc, size));
+    directory.push({
+      name,
+      metadata: { crc32: finalCrc, size, localHeaderOffset },
+    });
+    reportProgress(`已写入工程条目：${entry.path}`, index + 1, entries.length);
+  }
+
+  const directoryOffset = offset;
+  for (const entry of directory) {
+    await emit(createZipCentralHeader(entry.name, dosTime, dosDate, entry.metadata));
+  }
+  const directorySize = offset - directoryOffset;
+  await emit(createZipEndRecord(directory.length, directorySize, directoryOffset));
+  if (offset !== expectedBytes) {
+    throw new Error(`PROJECT_CONTAINER_INVALID: ZIP32 size mismatch (${offset} !== ${expectedBytes}).`);
+  }
+  await batch?.flush();
+  reportProgress("工程包写入完成", entries.length, entries.length, true);
+  return offset;
+}
+
+function measurePortableZipEntries(entries: PortableBundleEntry[]): number {
+  const encoder = new TextEncoder();
+  return measureProjectZip32Archive(entries.map(entry => ({
+    path: entry.path,
+    size: entry.data instanceof Blob ? entry.data.size : encoder.encode(entry.data).byteLength,
+  })));
+}
+
+function createBatchedWritable(writable: ProjectBundleWritable) {
+  let buffer = new Uint8Array(zipWriteBatchBytes);
+  let bufferedBytes = 0;
+  return {
+    async write(chunk: Uint8Array) {
+      let offset = 0;
+      while (offset < chunk.length) {
+        const count = Math.min(buffer.length - bufferedBytes, chunk.length - offset);
+        buffer.set(chunk.subarray(offset, offset + count), bufferedBytes);
+        bufferedBytes += count;
+        offset += count;
+        if (bufferedBytes === buffer.length) {
+          await writable.write(buffer);
+          buffer = new Uint8Array(zipWriteBatchBytes);
+          bufferedBytes = 0;
+        }
+      }
+    },
+    async flush() {
+      if (bufferedBytes === 0) return;
+      await writable.write(buffer.slice(0, bufferedBytes));
+      buffer = new Uint8Array(zipWriteBatchBytes);
+      bufferedBytes = 0;
+    },
+  };
+}
+
+export async function writeProjectBundleToWritable(
+  project: EditorProjectFile,
+  writable: ProjectBundleWritable,
+  onProgress?: (message: string, completed: number, total: number) => void,
+): Promise<number> {
+  const { entries } = await preparePortableBundleEntries(project, onProgress);
+  const batched = createBatchedWritable(writable);
+  const bytesWritten = await writePortableZip(entries, chunk => batched.write(chunk), onProgress, batched);
+  await writable.close();
+  return bytesWritten;
+}
+
+export async function writeProjectBundleToFileHandle(
+  project: EditorProjectFile,
+  fileHandle: ProjectBundleFileHandle,
+  onProgress?: (message: string, completed: number, total: number) => void,
+): Promise<number> {
+  const { entries } = await preparePortableBundleEntries(project, onProgress);
+  // Validate the archive before opening the write transaction.
+  const expectedArchiveBytes = measurePortableZipEntries(entries);
+  const writable = await fileHandle.createWritable();
+  try {
+    const batched = createBatchedWritable(writable);
+    const bytesWritten = await writePortableZip(
+      entries,
+      chunk => batched.write(chunk),
+      onProgress,
+      batched,
+      expectedArchiveBytes,
+    );
+    await writable.close();
+    return bytesWritten;
+  } catch (error) {
+    await writable.abort?.(error).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function readProjectJsonFromBundle(file: File): Promise<EditorProjectFile> {

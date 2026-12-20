@@ -1,4 +1,6 @@
 import { CARTRIDGE_FORMAT_VERSION, CARTRIDGE_LIMITS, DANGEROUS_EXTENSIONS, MANIFEST_VERSION, REQUIRED_CARTRIDGE_FILES } from "./constants";
+import { validPlayback } from "./mediaPlayback";
+import { validMediaArea } from "./mediaArea";
 import { storyControlAssetIds, storyControlCatalogErrors, storyControlCommandError, storyControlReferenceErrors, type StoryControlCatalog } from "./storyControls";
 import { isCartridgeFormatCompatible, isRuntimeCompatible } from "./compatibility";
 import { assetTypeDisplayLabel, assetTypeMatchesExpected, isImageLikeAssetType } from "./assetTaxonomy";
@@ -8,17 +10,11 @@ import { isBubblePositionConfig, isDialogPresentationMode } from "./dialogPresen
 import { validateVisualTransitionConfig } from "../animation/visualTransition";
 import { openingPresentationErrors } from "./openingPresentation";
 import { validateCameraCommand } from "../camera/cameraMotion";
-import { MAX_SPRITE_SCALE, MIN_SPRITE_SCALE } from "./spriteScale";
+import { isValidSpritePlacementScale } from "./spriteScale";
 import { MAX_SPRITE_LAYER, MIN_SPRITE_LAYER, isValidSpriteLayer } from "./spriteLayer";
-import {
-  MAX_SPRITE_OFFSET_X,
-  MAX_SPRITE_OFFSET_Y,
-  MIN_SPRITE_OFFSET_X,
-  MIN_SPRITE_OFFSET_Y,
-  isValidSpriteOffsetX,
-  isValidSpriteOffsetY,
-} from "./spritePlacement";
+import { isValidSpriteOffset } from "./spritePlacement";
 
+import { readSpeakerAnimation } from "./speakerFocus";
 const MIN_SPEAKER_FOCUS_SCALE = 1;
 const MAX_SPEAKER_FOCUS_SCALE = 1.15;
 const MIN_SPEAKER_FOCUS_DURATION_MS = 80;
@@ -200,6 +196,9 @@ export function validateRuntimeScript(script: RuntimeScript, manifest?: GameMani
   }
   if (script.speaker_focus) {
     const focus = script.speaker_focus;
+    if (focus.animation !== undefined && !readSpeakerAnimation(focus.animation)) {
+      issues.push(issue("speaker_animation", "发言动效无效，请在动效工作台重新应用。", "error", "script.speaker_focus.animation"));
+    }
     if (typeof focus.enabled !== "boolean") {
       issues.push(issue("speaker_focus_enabled", "speaker_focus.enabled 必须是布尔值。", "error", "script.speaker_focus.enabled"));
     }
@@ -271,18 +270,22 @@ export function validateRuntimeScript(script: RuntimeScript, manifest?: GameMani
         }
       }
       if (command.type === "sprite") {
-        if (command.offset_x !== null && command.offset_x !== undefined && !isValidSpriteOffsetX(command.offset_x)) {
+        if (command.align_visible_height != null && typeof command.align_visible_height !== "boolean") {
+          issues.push(issue("sprite_visible_height", "立绘可见高度对齐设置必须是布尔值。", "error",
+            `scene.${scene.scene_id}.sprite.${command.character_id}.align_visible_height`));
+        }
+        if (command.offset_x != null && !isValidSpriteOffset(command.offset_x)) {
           issues.push(issue(
             "sprite_offset_x_range",
-            `角色立绘 X 偏移必须在 ${MIN_SPRITE_OFFSET_X}% 到 ${MAX_SPRITE_OFFSET_X}% 之间。`,
+            "角色立绘 X 偏移必须是有限数值。",
             "error",
             `scene.${scene.scene_id}.sprite.${command.character_id}.offset_x`,
           ));
         }
-        if (command.offset_y !== null && command.offset_y !== undefined && !isValidSpriteOffsetY(command.offset_y)) {
+        if (command.offset_y != null && !isValidSpriteOffset(command.offset_y)) {
           issues.push(issue(
             "sprite_offset_y_range",
-            `角色立绘 Y 偏移必须在 ${MIN_SPRITE_OFFSET_Y}% 到 ${MAX_SPRITE_OFFSET_Y}% 之间。`,
+            "角色立绘 Y 偏移必须是有限数值。",
             "error",
             `scene.${scene.scene_id}.sprite.${command.character_id}.offset_y`,
           ));
@@ -299,8 +302,8 @@ export function validateRuntimeScript(script: RuntimeScript, manifest?: GameMani
             `scene.${scene.scene_id}.sprite.${command.character_id}.layer`,
           ));
         }
-        if (command.scale !== null && command.scale !== undefined && (!Number.isFinite(command.scale) || command.scale < MIN_SPRITE_SCALE || command.scale > MAX_SPRITE_SCALE)) {
-          issues.push(issue("sprite_scale_range", `角色立绘缩放超出范围：${String(command.scale)}。GameCLI 支持 50% 到 200%，无效值会回退到安全范围。`, "warning", `scene.${scene.scene_id}.sprite.${command.character_id}.scale`));
+        if (command.scale != null && !isValidSpritePlacementScale(command.scale)) {
+          issues.push(issue("sprite_scale_range", "角色立绘缩放必须是有限正数。GameCLI 会对无效值使用默认缩放。", "warning", `scene.${scene.scene_id}.sprite.${command.character_id}.scale`));
         }
         for (const animationIssue of validateCharacterAnimationConfig(command.animation_config, `scene.${scene.scene_id}.sprite.${command.character_id}.animation_config`)) {
           issues.push(issue(animationIssue.code, `角色立绘动画配置无效：${animationIssue.message}`, "error", animationIssue.path));
@@ -312,9 +315,17 @@ export function validateRuntimeScript(script: RuntimeScript, manifest?: GameMani
           issues.push(issue(transitionIssue.code, transitionIssue.message, "error", transitionIssue.path));
         }
       }
+      if ("playback" in command && command.playback != null && !validPlayback(command.playback,
+        command.type === "video" ? "cutscene" : command.type === "background" ? "background" : "focus")) {
+        issues.push(issue("invalid_playback", "请检查视频播放次数、速度、音量和播放区间。", "error", `scene.${scene.scene_id}.${command.type}.playback`));
+      }
+      if (command.type === "dialog" && command.speaker_mode != null && !["alias","hidden"].includes(command.speaker_mode))
+        issues.push(issue("invalid_speaker_mode","请重新选择本句署名。","error",`scene.${scene.scene_id}.dialog.speaker_mode`));
       if (command.type === "show_image") {
+        if (command.display_area != null && !validMediaArea(command.display_area))
+          issues.push(issue("show_image_area", "展示区域无效，请重新调整大小和位置。", "error", `scene.${scene.scene_id}.show_image.display_area`));
         if (!command.image_id.trim()) {
-          issues.push(issue("show_image_asset_missing", "展示图片事件缺少 image_id。请选择一个图片素材后再导出。", "error", `scene.${scene.scene_id}.show_image.image_id`));
+          issues.push(issue("show_image_asset_missing", "请为展示媒体事件选择图片或视频后再导出。", "error", `scene.${scene.scene_id}.show_image.image_id`));
         }
         if (!isValidBackgroundFit(command.image_fit)) {
           issues.push(issue("show_image_fit", `展示图片显示模式无效：${String(command.image_fit)}。支持 contain、cover、stretch。`, "error", `scene.${scene.scene_id}.show_image.image_fit`));
@@ -472,8 +483,8 @@ export function collectCommandAssetIds(command: GameCommand): string[] {
 }
 
 function collectCommandAssetReferences(command: GameCommand): Array<{ asset_id: string; asset_type: AssetType; image_like?: boolean }> {
-  if (command.type === "background") return command.background_id?.trim() ? [{ asset_id: command.background_id, asset_type: "background" }] : [];
-  if (command.type === "show_image") return command.image_id ? [{ asset_id: command.image_id, asset_type: "ui", image_like: true }] : [];
+  if (command.type === "background") return command.background_id?.trim() ? [{ asset_id: command.background_id, asset_type: command.playback ? "video" : "background" }] : [];
+  if (command.type === "show_image") return command.image_id ? [{ asset_id: command.image_id, asset_type: command.playback ? "video" : "ui", image_like: !command.playback }] : [];
   if (command.type === "video") return command.video_id ? [{ asset_id: command.video_id, asset_type: "video" }] : [];
   if (command.type === "sprite") return command.visible === false || !command.sprite_id
     ? []
@@ -565,6 +576,8 @@ export function validateAssetReferences(script: RuntimeScript, manifest: GameMan
     }
   }
   const shellVideo = manifest.shell?.background_video ? assets.get(manifest.shell.background_video) : undefined;
+  if (manifest.shell?.background_playback != null && !validPlayback(manifest.shell.background_playback,"title"))
+    issues.push(issue("invalid_playback","标题视频播放设置无效。","error","manifest.shell.background_playback"));
   if (shellVideo && shellVideo.asset_type !== "video") {
     issues.push(issue("asset_type_mismatch", `Title background video ${shellVideo.asset_id} must use asset_type video.`, "error", "manifest.shell.background_video"));
   }

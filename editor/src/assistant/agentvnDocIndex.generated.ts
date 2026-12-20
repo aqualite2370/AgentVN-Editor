@@ -38,8 +38,8 @@ export const agentvnDocIndexMetadata = {
     },
     {
       "path": "GameCli_framework/docs/SCRIPT_FORMAT.md",
-      "sha256": "ff5c9947285c8f4b62b672584c3616c4b71e8b74c07ad24148f737902124ded5",
-      "characters": 11065,
+      "sha256": "17272d0855a81551b8302d9edc8e8600bece420438b9a331e15332522ed50ef7",
+      "characters": 11177,
       "chunks": 19
     },
     {
@@ -98,8 +98,8 @@ export const agentvnDocIndexMetadata = {
     },
     {
       "path": "docs/FIELD_TRANSLATION.md",
-      "sha256": "8e7a66d045b13c9bfcaf82e6dbd4fb7857303efc6c7058d564e0e735bfe57eb2",
-      "characters": 7766,
+      "sha256": "4abb495b925d71cfd9fdd610df0d7ec431b57a503684433b14133d1d37693999",
+      "characters": 7883,
       "chunks": 13
     },
     {
@@ -194,8 +194,8 @@ export const agentvnDocIndexMetadata = {
     },
     {
       "path": "editor/src/components/common/hoverHelpCatalog.ts",
-      "sha256": "dea29aef2bbbc297037aa2dde25bc2cd3893bcb8009586e22f0e0e5d80fa3670",
-      "chunks": 954
+      "sha256": "d043daafad642561cd90dc7ce326ef65b463dbe6c85e8a518de773c8c3170081",
+      "chunks": 955
     }
   ]
 };
@@ -693,7 +693,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "GameCli_framework",
       "docs"
     ],
-    "text": "## Sprite Commands\n\nSprite commands control character standees:\n\n```json\n{\n  \"type\": \"sprite\",\n  \"character_id\": \"alice\",\n  \"sprite_id\": \"alice_default\",\n  \"position\": \"center\",\n  \"offset_x\": 0,\n  \"offset_y\": 0,\n  \"layer\": 4,\n  \"visible\": true,\n  \"animation\": \"fade_in\",\n  \"animation_config\": {\n    \"kind\": \"move\",\n    \"phase\": \"enter\",\n    \"duration_ms\": 520,\n    \"easing\": \"ease-out\",\n    \"direction\": \"left\",\n    \"blocking\": false,\n    \"display_name\": \"Left slide in\"\n  }\n}\n```\n\n`offset_x` and `offset_y` are optional signed percentages of the runtime stage. They preserve old projects when omitted, are applied outside the character animation transform, and are validated to `-40..40` for X and `-30..30` for Y.\n\n`layer` controls standee depth and accepts integers from `-1000` to `1000`; larger values render in front. Missing or `null` values inherit the same character's current layer, while a new character defaults to effective layer `0`. Equal layers retain appearance order, and changing a layer does not move the standee horizontally.\n\n`animation_config.kind` accepts `none`, `fade`, `move`, `tween`, and `preset`. `phase` accepts `enter`, `exit`, and `emphasis`.\n\nFor `visible: false` with an exit animation, GameCLI keeps the standee mounted until the animation completes, then removes it. If `blocking` is `true`, the story waits for the animation before advancing.\n\nLegacy `animation` strings such as `fade_in`, `slide_in_left`, and `shake` still run and are mapped to equivalent runtime animation effects.\n\n"
+    "text": "## Sprite Commands\n\nSprite commands control character standees:\n\n```json\n{\n  \"type\": \"sprite\",\n  \"character_id\": \"alice\",\n  \"sprite_id\": \"alice_default\",\n  \"position\": \"center\",\n  \"offset_x\": 0,\n  \"offset_y\": 0,\n  \"layer\": 4,\n  \"visible\": true,\n  \"animation\": \"fade_in\",\n  \"animation_config\": {\n    \"kind\": \"move\",\n    \"phase\": \"enter\",\n    \"duration_ms\": 520,\n    \"easing\": \"ease-out\",\n    \"direction\": \"left\",\n    \"blocking\": false,\n    \"display_name\": \"Left slide in\"\n  }\n}\n```\n\n`offset_x` and `offset_y` are optional finite signed percentages of the runtime stage. They are applied outside the character animation transform. `scale` is an optional finite positive multiplier. The Editor's placement sliders cover `-40..40` for X, `-30..30` for Y and `0.5..2` for scale. Manually entered values can exceed the slider ranges.\n\n`layer` controls standee depth and accepts integers from `-1000` to `1000`; larger values render in front. Missing or `null` values inherit the same character's current layer, while a new character defaults to effective layer `0`. Equal layers retain appearance order, and changing a layer does not move the standee horizontally.\n\n`animation_config.kind` accepts `none`, `fade`, `move`, `tween`, and `preset`. `phase` accepts `enter`, `exit`, and `emphasis`.\n\nFor `visible: false` with an exit animation, GameCLI keeps the standee mounted until the animation completes, then removes it. If `blocking` is `true`, the story waits for the animation before advancing.\n\nLegacy `animation` strings such as `fade_in`, `slide_in_left`, and `shake` still run and are mapped to equivalent runtime animation effects.\n\n"
   },
   {
     "id": "doc-gamecli-framework-docs-script-format-md-15-1",
@@ -1298,7 +1298,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "reference",
       "docs"
     ],
-    "text": "## GameCommand\n\n- `dialog.character_id`: speaking character ID.\n- `dialog.text`: spoken text.\n- `dialog.emotion`: optional emotion/expression label.\n- `dialog.portrait`: portrait asset ID.\n- `dialog.voice`: voice asset ID.\n- `dialog.side`: speaker side, such as `left`, `right`, or `center`.\n- `dialog.dialog_style`: optional per-line `DialogVisualStyle`.\n- `dialog.dialog_style_mode`: `inherit` or `manual`; manual overrides are not batch-overwritten by character defaults.\n- `background.background_id`: background asset ID.\n- `background.transition`: background transition code.\n- `show_image.image_id`: image-like asset ID shown in the focused overlay.\n- `show_image.image_fit`: `contain`, `cover`, or `stretch`; default is `contain`.\n- `show_image.image_display_name`: readable author-side image name.\n- `show_image.caption`: optional caption below the focused image.\n- `show_image.alt`: accessible image description.\n- `show_image.backdrop_opacity`: backdrop dim amount from `0` to `0.9`.\n- `show_image.backdrop_blur_px`: backdrop blur from `0` to `24` pixels.\n- `sprite.character_id`: character controlled by the standee command.\n- `sprite.sprite_id`: standee asset ID.\n- `sprite.position`: standee position.\n- `sprite.animation`: legacy standee transition string.\n- `sprite.animation_config`: structured character standee animation config.\n- `sprite.visible`: whether the standee should be visible after the command.\n- `choice.choices`: player choice list.\n- `choice.choice_id`: stable choice ID.\n- `choice.target_scene_id`: scene reached by the choice.\n- `state_update.key`: runtime variable name.\n- `state_update.operation`: `set`, `add`, `subtract`, `toggle`, `append`, or `remove`.\n- `state_update.value`: runtime variable value.\n- `animation.animation_id`: reusable animation/effect asset"
+    "text": "## GameCommand\n\n- `dialog.character_id`: speaking character ID.\n- `dialog.text`: spoken text.\n- `dialog.emotion`: optional emotion/expression label.\n- `dialog.portrait`: portrait asset ID.\n- `dialog.voice`: voice asset ID.\n- `dialog.side`: portrait anchor, `left` or `center`. Legacy `right` follows the page layout.\n- `dialog.portrait_adjustment`: per-line reference offsets `x`, `y` and `scale` in percent.\n- `dialog.dialog_style`: optional per-line `DialogVisualStyle`.\n- `dialog.dialog_style_mode`: `inherit` or `manual`; manual overrides are not batch-overwritten by character defaults.\n- `background.background_id`: background asset ID.\n- `background.transition`: background transition code.\n- `show_image.image_id`: image-like asset ID shown in the focused overlay.\n- `show_image.image_fit`: `contain`, `cover`, or `stretch`; default is `contain`.\n- `show_image.image_display_name`: readable author-side image name.\n- `show_image.caption`: optional caption below the focused image.\n- `show_image.alt`: accessible image description.\n- `show_image.backdrop_opacity`: backdrop dim amount from `0` to `0.9`.\n- `show_image.backdrop_blur_px`: backdrop blur from `0` to `24` pixels.\n- `sprite.character_id`: character controlled by the standee command.\n- `sprite.sprite_id`: standee asset ID.\n- `sprite.position`: standee position.\n- `sprite.animation`: legacy standee transition string.\n- `sprite.animation_config`: structured character standee animation config.\n- `sprite.visible`: whether the standee should be visible after the command.\n- `choice.choices`: player choice list.\n- `choice.choice_id`: stable choice ID.\n- `choice.target_scene_id`: scene reached by the choice.\n- `state_update.key`: runtime variable name.\n- `state_update.operation`: `set`, `add`, `subtract`, `toggle`, `append`, or "
   },
   {
     "id": "doc-docs-field-translation-md-6-2",
@@ -1308,7 +1308,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "reference",
       "docs"
     ],
-    "text": " ID.\n- `animation.target`: target such as `screen`, `dialog`, `sprite:selected`, `sprite:all`, or `sprite:<character_id>`.\n- `animation.params`: runtime animation parameters.\n- `animation.blocking`: whether story playback waits for the animation.\n- `bgm.bgm_id`: BGM asset ID.\n- `bgm.action`: `play`, `stop`, or `fade`.\n- `bgm.volume`: BGM volume.\n- `bgm.fade_ms`: fade duration.\n- `sfx.sfx_id`: sound effect asset ID.\n- `wait.duration_ms`: wait duration.\n\n"
+    "text": "`remove`.\n- `state_update.value`: runtime variable value.\n- `animation.animation_id`: reusable animation/effect asset ID.\n- `animation.target`: target such as `screen`, `dialog`, `sprite:selected`, `sprite:all`, or `sprite:<character_id>`.\n- `animation.params`: runtime animation parameters.\n- `animation.blocking`: whether story playback waits for the animation.\n- `bgm.bgm_id`: BGM asset ID.\n- `bgm.action`: `play`, `stop`, or `fade`.\n- `bgm.volume`: BGM volume.\n- `bgm.fade_ms`: fade duration.\n- `sfx.sfx_id`: sound effect asset ID.\n- `wait.duration_ms`: wait duration.\n\n"
   },
   {
     "id": "doc-docs-field-translation-md-7-1",
@@ -4825,22 +4825,22 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
   {
     "id": "help-field.side",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：头像朝向位置",
+    "title": "控件帮助：头像位置",
     "tags": [
       "control-help",
       "field.side"
     ],
-    "text": "帮助键：field.side\npurpose: 选择头像放在对白的左侧还是右侧。"
+    "text": "帮助键：field.side\npurpose: 头像沿用页面尺寸和偏移。居中时移至对白框上方，微调只影响本句。"
   },
   {
     "id": "help-command.dialog.side",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：头像朝向位置",
+    "title": "控件帮助：头像位置",
     "tags": [
       "control-help",
       "command.dialog.side"
     ],
-    "text": "帮助键：command.dialog.side\npurpose: 选择头像放在对白的左侧还是右侧。"
+    "text": "帮助键：command.dialog.side\npurpose: 头像沿用页面尺寸和偏移。居中时移至对白框上方，微调只影响本句。"
   },
   {
     "id": "help-field.position",
@@ -5070,7 +5070,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "toolbar.preview"
     ],
-    "text": "帮助键：toolbar.preview\npurpose: 从开始入口或选中场景启动游戏预览，检查实际播放效果。"
+    "text": "帮助键：toolbar.preview\npurpose: 从工程入口启动游戏。只看当前场景时，使用编辑区的内置预览。"
   },
   {
     "id": "help-node.loop.preset.fixed",
@@ -7875,12 +7875,12 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
   {
     "id": "help-command.showImage.imageId",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
-    "title": "控件帮助：展示图片素材",
+    "title": "控件帮助：展示媒体",
     "tags": [
       "control-help",
       "command.showImage.imageId"
     ],
-    "text": "帮助键：command.showImage.imageId\npurpose: 选一张需要单独展示的图片，比如信件或线索。玩家关掉图片后，剧情才会继续。\nusage: 支持背景、立绘、头像和 UI 图片素材。\neffect: 运行时会阻塞剧情并覆盖整个播放画面，玩家关闭后才继续。"
+    "text": "帮助键：command.showImage.imageId\npurpose: 展示图片或视频，等待玩家点击后继续。\nusage: 可选背景、立绘、头像、UI 图片或视频。\neffect: 无需插入旁白。有限次数的视频也可以在播完后自动关闭。"
   },
   {
     "id": "help-command.showImage.displayName",
@@ -8080,7 +8080,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "command.dialog.portrait.applyAll"
     ],
-    "text": "帮助键：command.dialog.portrait.applyAll\npurpose: 把当前头像设置应用到同角色后续对白。\nusage: 确定角色头像需要统一时使用。\neffect: 不会覆盖已经手动改成其他头像的特殊对白。"
+    "text": "帮助键：command.dialog.portrait.applyAll\npurpose: 替换该角色全部对白的头像素材。每句的位置和缩放保持原样。"
   },
   {
     "id": "help-command.dialog.text",
@@ -10723,6 +10723,16 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
     "text": "帮助键：animation.previewBackgroundAsset\npurpose: 选择一张背景图来检查当前背景切换动效。\nusage: 使用准备放入场景的背景图确认淡入、模糊或推进效果。\neffect: 只更换动效工作室里的预览图，不会改写场景背景命令或导出素材引用。"
   },
   {
+    "id": "help-animation.saveProject",
+    "source": "editor/src/components/common/hoverHelpCatalog.ts",
+    "title": "控件帮助：保存动画",
+    "tags": [
+      "control-help",
+      "animation.saveProject"
+    ],
+    "text": "帮助键：animation.saveProject\npurpose: 保存到当前工程的「已存动画」，不修改剧情或全局默认。\nusage: 改名后保存为新动画，同名覆盖需要确认。\neffect: 已插入场景的动画不会跟着改变。"
+  },
+  {
     "id": "help-animation.saveGlobal",
     "source": "editor/src/components/common/hoverHelpCatalog.ts",
     "title": "控件帮助：保存全局立绘动画",
@@ -10970,7 +10980,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "command.more"
     ],
-    "text": "帮助键：command.more\npurpose: 收纳低频或危险操作。\nusage: 点击后可执行删除等操作。\neffect: 删除会移除当前事件卡片，请确认后再操作。"
+    "text": "帮助键：command.more\npurpose: 管理当前事件。\nusage: 点击后可执行删除等操作。\neffect: 删除会移除当前事件卡片，请确认后再操作。"
   },
   {
     "id": "help-workbench.commandType",
@@ -10980,7 +10990,7 @@ export const agentvnDocIndex: readonly AssistantDocChunk[] = [
       "control-help",
       "workbench.commandType"
     ],
-    "text": "帮助键：workbench.commandType\npurpose: 选择要主动添加到当前场景的事件类型。\nusage: 点击分类卡片里的按钮，在文本叙事、画面角色、分支状态、音频节奏和演出镜头之间切换。\neffect: 新事件会追加到场景事件列表末尾。"
+    "text": "帮助键：workbench.commandType\npurpose: 选择要主动添加到当前场景的事件类型。\nusage: 在左侧选择事件，在右侧设置参数。\neffect: 可添加到场景末尾，或插入指定位置。"
   },
   {
     "id": "help-workbench.addCommand",

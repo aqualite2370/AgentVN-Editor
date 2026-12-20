@@ -1,3 +1,4 @@
+import { useGameText } from "../shell/gameText";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "./Button";
@@ -14,7 +15,8 @@ export function Modal({ title, children, onClose, presentation = "confirmation" 
   const panelRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const focusInitialRef = useRef<() => void>(() => {});
-  const closeLabel = `关闭${title}`;
+  const ui = useGameText();
+  const closeLabel = ui("关闭{title}").replace("{title}", () => title);
   const runtimeScreen = useRuntimeStore((state) => state.screen);
   const layout = useRuntimeUILayout();
   const frame = useUILayoutFrameSize();

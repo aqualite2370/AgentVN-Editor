@@ -34,6 +34,8 @@ export interface CustomComponentNode {
 
 export interface CustomComponentDefinition {
   schemaVersion: 1;
+  /** Optional entry on the player quick bar. The panel and trigger share one lifetime. */
+  quickPanelLabel?: string;
   root: CustomComponentNode;
   styles: Record<string, Record<string, string>>;
 }
@@ -55,6 +57,10 @@ export function referencedCustomComponentAssetIds(
   };
   visit(definition.root);
   return assetIds;
+}
+
+export function validQuickPanelLabel(label: unknown): label is string {
+  return typeof label === "string" && label.trim() === label && /^[\p{L}\p{N}][\p{L}\p{N} ·_-]{0,7}$/u.test(label);
 }
 
 const TAGS = new Set<CustomComponentTag>(["div", "span", "p", "label", "button", "img"]);
@@ -126,6 +132,8 @@ export function validateCustomComponentDefinition(value: unknown, options: { con
     return ["自定义组件结构版本或根节点无效。"];
   }
 
+  if (value.quickPanelLabel !== undefined && (options.contentSlot || !validQuickPanelLabel(value.quickPanelLabel)))
+    issues.push("快捷栏入口需要 1–8 个可见字符。");
   let nodeCount = 0;
   const visit = (candidate: unknown, depth: number, isRoot: boolean) => {
     if (!plainRecord(candidate)) {
@@ -152,6 +160,8 @@ export function validateCustomComponentDefinition(value: unknown, options: { con
     if (candidate.action !== undefined
       && (typeof candidate.action !== "string" || !ACTIONS.has(candidate.action as CustomComponentAction)))
       issues.push("组件动作不在白名单中。");
+    if (value.quickPanelLabel && candidate.action !== undefined && candidate.action !== "close_menu")
+      issues.push("快捷栏面板只支持返回剧情（close_menu）。");
     if (candidate.action !== undefined && candidate.tag !== "button")
       issues.push("白名单动作只能绑定到按钮。");
     if (candidate.tag === "button" && candidate.action === undefined)

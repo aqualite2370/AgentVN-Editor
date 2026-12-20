@@ -2,6 +2,8 @@ import { Camera, GripVertical, MoreHorizontal, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { GameCommand } from "../../types/commands";
 import { commandLabels, commandSummary } from "../../utils/commandTools";
+import { useProjectStore } from "../../store/projectStore";
+import { humanizeCharacterId } from "../../utils/exportScript";
 import { DialogCommandEditor } from "./DialogCommandEditor";
 import { NarrationCommandEditor } from "./NarrationCommandEditor";
 import { BackgroundCommandEditor } from "./BackgroundCommandEditor";
@@ -75,6 +77,7 @@ export function currentPoseBeforeList(commands: GameCommand[], commandIndex: num
 }
 
 interface CommandListEditorProps {
+  focusedIndex?: number;
   commands: GameCommand[];
   sceneId?: string;
   variableKeys?: string[];
@@ -90,6 +93,7 @@ export function CommandListEditor(props: CommandListEditorProps) {
 }
 
 function CommandListContents({
+  focusedIndex,
   commands,
   sceneId = "",
   variableKeys = [],
@@ -97,6 +101,10 @@ function CommandListContents({
   onChange,
   assetTarget,
 }: CommandListEditorProps) {
+  const names = useProjectStore(s => s.settings.characterDisplayNames);
+  const summary = (command: GameCommand) => commandSummary(command,
+    command.type === "dialog" || command.type === "sprite"
+      ? names[command.character_id]?.trim() || humanizeCharacterId(command.character_id) : undefined);
   const listRef = useRef<HTMLDivElement | null>(null);
   const keys = useMemo(() => commands.map(commandKey), [commands]);
   const previousKeysRef = useRef<string[]>(keys);
@@ -146,6 +154,10 @@ function CommandListContents({
     }
     const insertedIndex = keys.findIndex((key, index) => previousKeys[index] !== key);
     const addedIndex = insertedIndex >= 0 ? insertedIndex : commands.length - 1;
+    if (focusedIndex !== undefined) {
+      previousKeysRef.current = keys;
+      return;
+    }
     const addedKey = keys[addedIndex];
     setLastAddedKey(addedKey);
     setExpandedKeys((current) => [...current.filter((key) => key !== addedKey), addedKey].slice(-maxExpanded));
@@ -155,7 +167,7 @@ function CommandListContents({
       window.setTimeout(() => setLastAddedKey(undefined), 900);
     });
     previousKeysRef.current = keys;
-  }, [commands, keys]);
+  }, [commands, keys, focusedIndex]);
 
   useLayoutEffect(() => {
     return () => {
@@ -318,8 +330,9 @@ function CommandListContents({
   return (
     <div className={`command-list${dragState ? " is-sorting" : ""}`} ref={listRef}>
       {commands.map((command, index) => {
+        if (focusedIndex !== undefined && index !== focusedIndex) return null;
         const key = keys[index];
-        const expanded = expandedKeys.includes(key);
+        const expanded = focusedIndex !== undefined || expandedKeys.includes(key);
         const menuOpen = menuKey === key;
         const dragActive = (dragState?.isDropping ? dragState.over : dragState?.from) === index;
         const dragDirection = dragState ? Math.sign(dragState.over - dragState.from) : 0;
@@ -327,18 +340,19 @@ function CommandListContents({
         const displacedUp = Boolean(dragState && !dragState.isDropping && dragState.from < dragState.over && index > dragState.from && index <= dragState.over);
         return (
           <Fragment key={key}>
-            <div className="camera-command-insert">
+            {focusedIndex === undefined && <div className="camera-command-insert">
               <button data-help-key="command.list.insert" type="button" onClick={() => setInsertStudioIndex(index)}>
                 <Camera size={13} aria-hidden="true" />
                 <span className="camera-command-insert-label">＋ 运镜</span>
               </button>
-            </div>
+            </div>}
             <section
             className={`command-card ${expanded ? "is-expanded" : "is-collapsed"} ${lastAddedKey === key ? "is-new" : ""} ${dragActive ? "is-drag-placeholder" : ""} ${displacedDown ? "is-displaced-down" : ""} ${displacedUp ? "is-displaced-up" : ""}`}
             data-command-index={index}
             data-drag-direction={dragDirection}
           >
             <header className="command-card-header">
+              {focusedIndex !== undefined ? <strong>{index + 1}. {commandLabels[command.type]}</strong> : <>
               <button type="button" className="command-drag-handle" aria-label="拖拽排序事件卡片" data-help-key="command.drag"
                 onPointerDown={(event) => startDrag(index, event)}
                 onLostPointerCapture={() => {
@@ -348,10 +362,11 @@ function CommandListContents({
               </button>
               <button type="button" className="command-card-summary" data-help-key="command.expand" onClick={() => toggleExpanded(key)}>
                 <strong>{index + 1}. {commandLabels[command.type]}</strong>
-                <span>{commandSummary(command)}</span>
+                <span>{summary(command)}</span>
               </button>
+              </>}
               <div className="command-card-menu">
-                <button type="button" aria-label="事件操作" data-help-key="command.more" onClick={() => setMenuKey(menuOpen ? undefined : key)}>
+                <button type="button" aria-label="事件操作" aria-expanded={menuOpen} data-help-key="command.more" onClick={() => setMenuKey(menuOpen ? undefined : key)}>
                   <MoreHorizontal size={16} />
                 </button>
                 {menuOpen && (
@@ -365,8 +380,8 @@ function CommandListContents({
             </header>
             {expanded && (
               <div className="command-card-body">
-                {command.type === "dialog" && <DialogCommandEditor command={command} onChange={(next) => update(index, next)} />}
-                {command.type === "narration" && <NarrationCommandEditor command={command} onChange={(next) => update(index, next)} sceneCommands={commands} onSceneCommandsChange={onChange} />}
+                {command.type === "dialog" && <DialogCommandEditor inlineText={focusedIndex !== undefined} command={command} onChange={(next) => update(index, next)} />}
+                {command.type === "narration" && <NarrationCommandEditor inlineText={focusedIndex !== undefined} command={command} onChange={(next) => update(index, next)} sceneCommands={commands} onSceneCommandsChange={onChange} />}
                 {command.type === "hide_dialog" && <p className="workbench-note">播放到这里时会隐藏当前对白或旁白框，并立即继续下一事件。</p>}
                 {command.type === "background" && <BackgroundCommandEditor command={command} onChange={(next) => update(index, next)} />}
                 {command.type === "show_image" && <ShowImageCommandEditor command={command} onChange={(next) => update(index, next)} />}
@@ -406,12 +421,12 @@ function CommandListContents({
           </Fragment>
         );
       })}
-      <div className="camera-command-insert is-tail">
+      {focusedIndex === undefined && <div className="camera-command-insert is-tail">
         <button data-help-key="command.list.insert" type="button" onClick={() => setInsertStudioIndex(commands.length)}>
           <Camera size={13} aria-hidden="true" />
           <span className="camera-command-insert-label">＋ 运镜</span>
         </button>
-      </div>
+      </div>}
       {insertStudioIndex !== undefined && (
         <CameraStudioDialog
           command={createDefaultCameraCommand("reframe", currentPoseBeforeList(commands, insertStudioIndex))}
@@ -444,7 +459,7 @@ function CommandListContents({
           </span>
           <span className="command-drag-preview-copy">
             <strong>{dragState.from + 1}. {commandLabels[dragState.command.type]}</strong>
-            <small>{commandSummary(dragState.command)}</small>
+            <small>{summary(dragState.command)}</small>
           </span>
         </div>
       )}

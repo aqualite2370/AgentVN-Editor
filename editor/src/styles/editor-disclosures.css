@@ -97,6 +97,21 @@ body :is(
   min-width: 0;
 }
 
+@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+  :is(.preview-launch-maintenance, .author-id, .author-playback details)::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    opacity: 0;
+    height: 0;
+    transition: height 180ms var(--ease-ui-out), opacity 140ms var(--ease-ui-out),
+      content-visibility 180ms allow-discrete;
+  }
+  :is(.preview-launch-maintenance, .author-id, .author-playback details)[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+}
+
 @media (min-width: 1080px) {
   .runtime-layout-disclosed.is-entering {
     animation: runtime-layout-disclosure-enter 150ms var(--lazer-drawer-out-quint) both;

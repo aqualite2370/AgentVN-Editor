@@ -5,6 +5,7 @@ export function exportAnimationCommand(options: AnimationCommandExportOptions): 
   return {
     type: "animation",
     animation_id: options.preset.preset_id,
+    animation_display_name: options.preset.name.trim(),
     target: options.target,
     params: {
       duration: options.preset.duration_ms,

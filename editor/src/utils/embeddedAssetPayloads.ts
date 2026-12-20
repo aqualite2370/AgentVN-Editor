@@ -49,3 +49,38 @@ export function stripEmbeddedAssetPayloads<T>(value: T): T {
 export function stripEmbeddedAssetPayloadsFromProject(project: EditorProjectFile): EditorProjectFile {
   return stripEmbeddedAssetPayloads(project);
 }
+
+// One immutable store revision per mounted editor. Never reuse raw asset data
+// in a browser draft, even when React batches a content edit with a move.
+export function createBrowserDraftBuilder() {
+  let cache: { generation: number; source: EditorProjectFile; draft: EditorProjectFile } | undefined;
+  return (source: EditorProjectFile, generation: number): EditorProjectFile => {
+    const prior = cache;
+    let draft: EditorProjectFile;
+    if (!prior || prior.generation !== generation || prior.source.project_id !== source.project_id) {
+      draft = stripEmbeddedAssetPayloadsFromProject(source);
+    } else {
+      const previous = prior.source;
+      const safe = prior.draft;
+      const nodes = source.nodes === previous.nodes ? safe.nodes : source.nodes.map((node, index) => {
+        const old = previous.nodes[index];
+        if (node === old) return safe.nodes[index];
+        if (node.id !== old?.id || node.data !== old.data) return stripEmbeddedAssetPayloads(node);
+        // Position, measurement and dragging flags can change independently of the story.
+        const shell = stripEmbeddedAssetPayloads({ ...node, data: null });
+        return { ...shell, data: safe.nodes[index].data };
+      });
+      draft = {
+        ...source, nodes,
+        viewport: { ...source.viewport },
+        edges: source.edges === previous.edges ? safe.edges : stripEmbeddedAssetPayloads(source.edges),
+        asset_manifest: source.asset_manifest === previous.asset_manifest
+          ? safe.asset_manifest : stripEmbeddedAssetPayloads(source.asset_manifest),
+        editor_settings: source.editor_settings === previous.editor_settings
+          ? safe.editor_settings : stripEmbeddedAssetPayloads(source.editor_settings),
+      };
+    }
+    cache = { generation, source, draft };
+    return draft;
+  };
+}

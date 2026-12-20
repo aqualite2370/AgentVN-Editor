@@ -300,6 +300,8 @@ export function App() {
   }, []);
   const processedPreviewNoncesRef = useRef<string[]>([]);
   const embeddedPreview = window.parent !== window && new URLSearchParams(location.search).get("embedded") === "1";
+  // The live preview skips startup. Audition opening music only on its title page.
+  const previewTitle = embeddedPreview && currentGame?.source_file_name === "live-preview" && screen === "title_menu";
   const livePreviewInitReceipt = useRef<LivePreviewRuntimeMessage>();
   const requestedPreviewScreen = useRef<LivePreviewScreen>();
   const livePreviewRevisionRef = useRef(0);
@@ -415,9 +417,11 @@ export function App() {
       await loadGame(game, previewOptions);
       setBootReady(true);
       setBootStatus("进入预览标题菜单...");
+      return true;
     } catch (error) {
       reportFrontendError("player.preview-load", error, { fileName });
       setBootError(error instanceof Error ? error.message : String(error));
+      return false;
     } finally {
       setBooting(false);
     }
@@ -429,6 +433,14 @@ export function App() {
       if (event.defaultPrevented || isFormOrTextInputTarget(event.target) || hasOpenModal()) return;
       if (document.querySelector("[data-runtime-boot-blocking]")) return;
       const runtime = useRuntimeStore.getState();
+      // When focus falls back to the document, keydown bypasses the
+      // navigator's capture handler. Use the same gate as the mounted page.
+      if (event.key !== "Escape" && document.querySelector("[data-runtime-input-blocked='true']")) {
+        if (["Enter", " ", "Control", "PageUp", "PageDown", "h", "H"].includes(event.key)) {
+          event.preventDefault();
+        }
+        return;
+      }
       const hasGame = Boolean(runtime.currentGame);
       const isPlaying = runtime.screen === "playing";
       const hasBlockingVideo = Boolean(runtime.engineState.activeVideo);
@@ -693,6 +705,15 @@ export function App() {
               if (!requestedStart) throw new Error("还没有可用的预览位置，请重新打开预览。");
               const nextGame = mergeLivePreviewGame(current, message);
               const start = resolveLivePreviewPatchStart(nextGame.script, requestedStart, message.requestId);
+              // Keep the live line, its playback position and the current background
+              // when the only edit is the geometry of this portrait.
+              if (!message.manifest && !message.uiSkin && !message.assetUrls
+                && start.mode === "stable_frame" && !start.entryPath.length
+                && start.target.commandIndex === undefined
+                && latestRuntime.updateLivePortrait(nextGame.script, start.target.sceneId)) {
+                livePreviewRunRef.current = message.runId;
+                return;
+              }
               livePreviewStartRef.current = structuredClone(start);
               livePreviewRunRef.current = message.runId;
               const currentPage = latestRuntime.pendingScreenNavigation?.toScreen ?? latestRuntime.screen;
@@ -762,19 +783,33 @@ export function App() {
         }
         return;
       }
+      if (event.data?.type === "agentvn.runtime.preview.query") {
+        if (event.source && event.source === window.opener && typeof event.data.previewNonce === "string") {
+          window.opener.postMessage({ type: "agentvn.runtime.preview.ready", previewNonce: event.data.previewNonce }, event.origin);
+        }
+        return;
+      }
       if (event.data?.type !== "agentvn.runtime.preview") return;
       const previewNonce = event.data.previewNonce;
       if (previewNonce) {
         if (processedPreviewNoncesRef.current.includes(previewNonce)) return;
         processedPreviewNoncesRef.current = [...processedPreviewNoncesRef.current, previewNonce].slice(-12);
       }
+      const reply = (loaded: boolean) => {
+        if (previewNonce && event.source && event.source === window.opener) {
+          window.opener.postMessage({ type: "agentvn.runtime.preview.result", previewNonce, loaded }, event.origin);
+        }
+      };
       const cartridgeBuffer = previewPayloadToArrayBuffer(event.data);
       if (!cartridgeBuffer) {
         reportFrontendError("player.preview-load", "编辑器发送的预览卡带为空。");
         setBootError("编辑器发送的预览卡带为空。");
+        reply(false);
         return;
       }
-      void loadPreviewCartridge(cartridgeBuffer, event.data.fileName, event.data.previewOptions).then(() => {
+      void loadPreviewCartridge(cartridgeBuffer, event.data.fileName, event.data.previewOptions).then(loaded => {
+        reply(loaded);
+        if (!loaded) return;
         const screen = event.data.screen;
         if (screen === "title_menu" || screen === "playing" || screen === "settings" || screen === "save_load" || screen === "history" || screen === "gallery" || screen === "about" || screen === "help") {
           useRuntimeStore.getState().openPreviewScreen(screen);
@@ -928,7 +963,7 @@ export function App() {
         {(!embeddedPreview || currentGame) && <RuntimeScreenNavigator loadScreen={preloadRuntimeScreen}
           renderScreen={renderRuntimeScreen} fallback={<RuntimeScreenLoading />} />}
       </div>
-      <RuntimeAudio />
+      <RuntimeAudio muteStory={previewTitle} />
       {/* Startup owns background input until its overlay releases it. Mounting
           a modal earlier would later restore the boot's obsolete inert state. */}
       {!bootBlocking && bootInputReleased && <>
@@ -938,9 +973,10 @@ export function App() {
         <SaveMigrationDialog />
       </>}
       <OpeningAudioPlayer
+        key={previewTitle ? "preview-title" : "startup"}
         game={currentGame}
         tracks={currentGame?.script.opening_audio}
-        active={startupAudioActive && !bootError}
+        active={(previewTitle || startupAudioActive) && !bootError}
         inStory={screen === "playing"}
         onWarning={handleOpeningAudioError}
       />

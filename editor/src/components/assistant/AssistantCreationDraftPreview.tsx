@@ -118,11 +118,13 @@ export function AssistantCreationDraftPreview({
   const currentLayout = useProjectStore((state) => state.settings.runtimeUILayout);
   const activeLayoutType = useProjectStore((state) => state.settings.runtimeUILayoutProfiles?.activeType ?? "agentvn");
   const currentAssets = useProjectStore((state) => state.assetManifest);
-  const [screenId, setScreenId] = useState<UILayoutScreenId>("title");
+  const panel = draft.definition.quickPanelLabel;
+  const initialScreen = panel ? "player" : draft.targetScreen ?? "title";
+  const [screenId, setScreenId] = useState<UILayoutScreenId>(initialScreen);
   const [rect, setRect] = useState<ComponentRect>(() =>
-    assistantCreationDefaultRect(0, 1, "title"));
+    assistantCreationDefaultRect(0, 1, initialScreen, panel));
   const [mergeStatus, setMergeStatus] = useState<string>();
-  const [actualPreviewOpen, setActualPreviewOpen] = useState(false);
+  const [actualPreviewOpen, setActualPreviewOpen] = useState(Boolean(!readOnly && !hideRuntimePreview && draft.projectBaseline && !draft.projectMerge));
   const [previewMobile, setPreviewMobile] = useState(false);
   const baselineScreens = Object.keys(draft.projectBaseline?.screens ?? {}) as UILayoutScreenId[];
   const selectedScreenId = baselineScreens.includes(screenId) ? screenId : baselineScreens[0];
@@ -172,30 +174,32 @@ export function AssistantCreationDraftPreview({
       aria-label={readOnly ? "组件示例预览" : "隔离组件草稿"}>
       <header>
         <div>
-          <span className="assistant-creation-eyebrow">隔离草稿 · 尚未应用到工程</span>
+
           <h4>{draft.name}</h4>
-          <p>{draft.description}</p>
+          {readOnly && <p>{draft.description}</p>}
         </div>
-        <span className="assistant-creation-validity">结构校验通过</span>
+        <span className="assistant-creation-validity">{draft.projectMerge ? "已应用" : "隔离草稿"}</span>
       </header>
-      <div className="assistant-creation-preview" aria-label="组件静态预览">
+      {(!actualPreviewOpen || !actualPreviewPlan || actualPreviewPlan.status !== "ready") && <div className="assistant-creation-preview" aria-label="组件静态预览">
         {renderNode(draft.definition.root, 0, draft, previewBindings ?? {})}
-      </div>
+      </div>}
       {!readOnly && !hideRuntimePreview && (
         <section className="assistant-creation-runtime-preview-shell" data-testid="assistant-creation-runtime-preview">
           <div className="assistant-creation-runtime-preview-heading">
-            <span>实际 Runtime 页面预览</span>
-            <button data-help-key="assistant.creation.livePreview" type="button" disabled={busy || Boolean(mergeProblem) || !onMerge}
-              onClick={() => setActualPreviewOpen((open) => !open)}>
-              {actualPreviewOpen ? "隐藏完整 Runtime 预览" : "预览完整 Runtime 页面"}
-            </button>
-          </div>
-          {actualPreviewOpen && (
-            <>
+            <span>{panel && actualPreviewOpen ? `点击底栏「${panel}」试用` : "页面预览"}</span>
+            {actualPreviewOpen && (
               <div className="assistant-creation-runtime-preview-device" role="group" aria-label="Runtime 预览设备">
                 <button type="button" aria-pressed={!previewMobile} onClick={() => setPreviewMobile(false)}>桌面</button>
                 <button type="button" aria-pressed={previewMobile} onClick={() => setPreviewMobile(true)}>移动</button>
               </div>
+            )}
+            <button data-help-key="assistant.creation.livePreview" type="button" disabled={busy || Boolean(mergeProblem) || !onMerge}
+              onClick={() => setActualPreviewOpen((open) => !open)}>
+              {actualPreviewOpen ? "查看静态图" : "预览游戏页面"}
+            </button>
+          </div>
+          {actualPreviewOpen && (
+            <>
               {actualPreviewPlan?.status === "ready" && selectedScreenId ? (
                 <div className="assistant-creation-runtime-preview-stage"
                   style={{ "--assistant-runtime-preview-height-ratio": previewMobile ? "0.4497" : "0.5625" } as CSSProperties}>
@@ -208,7 +212,7 @@ export function AssistantCreationDraftPreview({
                       page={selectedScreenId}
                       mobile={previewMobile}
                       assetManifest={actualPreviewPlan.assets}
-                      interactive={false}
+                      interactive={Boolean(panel)} panelsOnly={Boolean(panel)}
                     />
                   </Suspense>
                 </div>
@@ -224,6 +228,7 @@ export function AssistantCreationDraftPreview({
       <details className="assistant-creation-review">
         <summary data-help-key="assistant.creation.review">审核组件结构与权限</summary>
         <div className="assistant-creation-review-content">
+          {!readOnly && <p>{draft.description}</p>}
           <p><strong>可触发的白名单动作：</strong>
             <span data-testid="assistant-draft-actions">
               {actions.size ? [...actions].map((action) => actionLabels[action]).join("、") : "无"}
@@ -240,13 +245,13 @@ export function AssistantCreationDraftPreview({
               : "未使用；本会话未授权素材。"}
           </span></p>
           <pre aria-label="组件源码（只读文本）"><code>{`<!-- HTML -->\n${draft.html}\n\n/* CSS */\n${draft.css}`}</code></pre>
-          <small>源码以文本展示并由受限解析器校验；预览不执行脚本或按钮动作。</small>
+          <small>预览不执行脚本。</small>
         </div>
       </details>
       <footer>
         <small>{readOnly
           ? "这是内置示例；按钮不可执行，也不会写入个人库或工程。"
-          : "预览中的按钮已禁用；工程布局、素材与编辑器状态未被修改。"}</small>
+          : panel && actualPreviewOpen ? "可试开和关闭面板，不会修改游戏进度。" : "预览不执行按钮动作。"}</small>
         {!readOnly && (
           <button data-help-key="layout.custom.savePersonal" type="button" disabled={busy || Boolean(draft.savedComponentId)}
             onClick={onSave}>
@@ -254,18 +259,15 @@ export function AssistantCreationDraftPreview({
           </button>
         )}
       </footer>
-      {!readOnly && (
+      {!readOnly && !hideProjectMerge && (
         <section className="assistant-creation-project-merge" aria-label="应用到进阶布局"
           data-testid="assistant-creation-project-merge">
-          <header>
-            <strong>审核后应用到工程</strong>
-            <span>只新增一个独立组件；不会覆盖页面或修改个人库原件。</span>
-          </header>
+          <details className="creation-placement"><summary>{panel ? "面板位置与尺寸" : "目标页面与位置"}</summary>
           <div className="assistant-creation-project-merge-fields">
             <label>
               <span>目标页面</span>
               <select data-help-key="assistant.creation.targetPage" aria-label="选择目标页面" value={selectedScreenId ?? ""}
-                disabled={busy || !baselineScreens.length || Boolean(draft.projectMerge)}
+                disabled={Boolean(panel) || busy || !baselineScreens.length || Boolean(draft.projectMerge)}
                 onChange={(event) => setScreenId(event.currentTarget.value as UILayoutScreenId)}>
                 {baselineScreens.map((id) => <option key={id} value={id}>{screenLabels[id]}</option>)}
               </select>
@@ -286,10 +288,11 @@ export function AssistantCreationDraftPreview({
               </label>
             ))}
           </div>
+          </details>
           <div className="assistant-creation-project-merge-actions">
             <small role={mergeProblem ? "status" : undefined}
               data-testid="assistant-creation-merge-readiness">
-              {mergeStatus || mergeProblem || `将添加到“${selectedScreenId ? screenLabels[selectedScreenId] : "未选择"}”页面，并导入 ${draft.assets?.length ?? 0} 项已授权素材。`}
+              {mergeStatus || mergeProblem || (panel ? `播放页 · 底栏「${panel}」` : `将添加到“${selectedScreenId ? screenLabels[selectedScreenId] : "未选择"}”页面，并导入 ${draft.assets?.length ?? 0} 项已授权素材。`)}
             </small>
             {!draft.projectMerge && (
               <button data-help-key="assistant.creation.apply" type="button" data-testid="assistant-creation-merge-button"
@@ -308,7 +311,7 @@ export function AssistantCreationDraftPreview({
                       : "应用失败；工程未修改。");
                   }
                 }}>
-                审核并应用到进阶布局
+                应用到工程
               </button>
             )}
           </div>

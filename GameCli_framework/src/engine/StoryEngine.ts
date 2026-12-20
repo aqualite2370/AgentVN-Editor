@@ -1,3 +1,5 @@
+import { readingLanguage, restoreReadingLanguage } from './readingLanguage';
+import { isOmitted, type StoryLanguage, type StoryLine } from '../../../shared/cartridge/storyTranslations';
 import type { Choice, GameCommand } from "../types/commands";
 import type { BackgroundFit, GameManifest } from "../types/manifest";
 import type { CameraReplayRecord, CameraSaveStateV1, HistoryEntry, NvlLineState, SaveData } from "../types/save";
@@ -11,10 +13,11 @@ import {
   type NormalizedVisualTransitionConfig,
 } from "../../../shared/animation/visualTransition";
 import { inheritedSpriteLayer } from "../../../shared/cartridge/spriteLayer";
-import { DEFAULT_SPRITE_SCALE, sanitizeSpriteScale } from "../../../shared/cartridge/spriteScale";
+import { DEFAULT_SPRITE_SCALE, sanitizeSpritePlacementScale, sanitizeSpriteScale } from "../../../shared/cartridge/spriteScale";
 import { sanitizeSpriteOffsetX, sanitizeSpriteOffsetY } from "../../../shared/cartridge/spritePlacement";
 import { normalizeBgmCommandFields } from "../../../shared/cartridge/bgmTransition";
 import { resolveDialogPresentation } from "../../../shared/cartridge/dialogPresentation";
+import { sanitizeSpeakerFocus } from "../../../shared/cartridge/speakerFocus";
 import {
   cameraCommandFingerprint,
   cameraMotionLane,
@@ -49,6 +52,7 @@ export interface StoryEngineState {
   currentCommandIndex: number;
   background?: string;
   backgroundFit?: BackgroundFit;
+  backgroundPlayback?: import("../../../shared/cartridge/mediaPlayback").MediaPlayback;
   backgroundTransition?: NormalizedVisualTransitionConfig;
   backgroundTransitionKey: number;
   sprites: Record<string, SpriteState>;
@@ -221,6 +225,8 @@ function clampNumber(value: number | null | undefined, minimum: number, maximum:
 function focusedImageFromCommand(command: Extract<GameCommand, { type: "show_image" }>): FocusedImageState {
   return {
     image_id: command.image_id,
+    display_area: command.display_area,
+    playback: command.playback,
     image_fit: command.image_fit ?? "contain",
     image_display_name: command.image_display_name,
     caption: command.caption,
@@ -258,6 +264,7 @@ function normalizeSpriteOrder(sprites: Record<string, SpriteState>, order?: stri
 function activeVideoFromCommand(command: Extract<GameCommand, { type: "video" }>): ActiveVideoState {
   return {
     video_id: command.video_id,
+    playback: command.playback,
     video_fit: command.video_fit ?? "contain",
     fade_in_ms: clampNumber(command.fade_in_ms, 0, 10_000, 500),
     fade_out_ms: clampNumber(command.fade_out_ms, 0, 10_000, 500),
@@ -290,12 +297,14 @@ function stripSpriteReplacement(sprites: Record<string, SpriteState>): Record<st
 
 export class StoryEngine {
   script?: RuntimeScript;
+  private speakerFocus = sanitizeSpeakerFocus(undefined);
   manifest?: GameManifest;
   state: StoryEngineState = structuredClone(emptyState);
   onChange?: (state: StoryEngineState) => void;
   canSkipText?: (textKey: string) => boolean;
   onSkipBlocked?: (textKey: string) => void;
   onGalleryAnchor?: (command: Extract<GameCommand, { type: "gallery_anchor" }>, snapshot: SaveData) => void;
+  storyLanguage?: () => StoryLanguage | "";
   shouldSuppressTransitions?: () => boolean;
   waitForCameraPresentation = false;
 
@@ -487,16 +496,53 @@ export class StoryEngine {
     this.syncRollbackAvailability();
   }
 
+  // Keep the complete timeline: another language may still expose this checkpoint.
+  private omittedCheckpoint(index: number): boolean {
+    const language = this.storyLanguage?.();
+    const record = this.rollbackRecords[index];
+    if (!language || !record || (record.commandType !== 'dialog' && record.commandType !== 'narration')) return false;
+    const dialog = record.snapshot.dialog;
+    return !!dialog && isOmitted(dialog, language);
+  }
+
+  // A switch or a restored save may land on a now-suppressed text event.
+  // Match its exact script position and identity before leaving the checkpoint.
+  private leaveOmittedLine(): boolean {
+    const language = this.storyLanguage?.();
+    const { dialog, currentCommandIndex, currentCommandType } = this.state;
+    if (!language || !dialog || !isOmitted(dialog, language)
+      || (currentCommandType !== 'dialog' && currentCommandType !== 'narration')) return false;
+    const command = this.currentScene()?.commands[currentCommandIndex];
+    if (command?.type !== currentCommandType || command.text !== dialog.text
+      || command.translations?.id !== dialog.translations?.id || !isOmitted(command, language)) return false;
+    this.markRollbackDeparted();
+    this.state.dialog = undefined;
+    this.state.isTyping = false;
+    this.state.typingRevealRequested = false;
+    this.state.advanceQueuedAfterReveal = false;
+    this.state.dialogPageIndex = this.state.dialogPageForwardIndex = 0;
+    this.state.dialogPageCount = 1;
+    this.state.currentCommandIndex++;
+    this.executeCurrentCommand();
+    return true;
+  }
+
+  refreshStoryLanguage(): void {
+    if (this.leaveOmittedLine()) return;
+    this.syncRollbackAvailability();
+    this.emit();
+  }
+
   private previousHardRollbackIndex(fromIndex: number): number {
     for (let index = Math.min(fromIndex, this.rollbackRecords.length - 1); index >= 0; index -= 1) {
-      if (this.rollbackRecords[index]?.hard) return index;
+      if (this.rollbackRecords[index]?.hard && !this.omittedCheckpoint(index)) return index;
     }
     return -1;
   }
 
   private nextHardRollbackIndex(fromIndex: number): number {
     for (let index = Math.max(0, fromIndex); index < this.rollbackRecords.length; index += 1) {
-      if (this.rollbackRecords[index]?.hard) return index;
+      if (this.rollbackRecords[index]?.hard && !this.omittedCheckpoint(index)) return index;
     }
     return -1;
   }
@@ -654,7 +700,9 @@ export class StoryEngine {
 
   loadScript(script: RuntimeScript, manifest: GameManifest, storyControls?: StoryControlCatalog): void {
     this.scriptRevision += 1;
+    this.savedLineIndex = undefined;
     this.script = script;
+    this.speakerFocus = sanitizeSpeakerFocus(script.speaker_focus);
     this.manifest = manifest;
     this.storyControlPlayback.configure(storyControls);
     this.clearRollbackTimeline();
@@ -874,6 +922,7 @@ export class StoryEngine {
       case "background":
         this.state.background = command.background_id;
         this.state.backgroundFit = normalizeBackgroundFit(command.background_fit);
+        this.state.backgroundPlayback = command.playback;
         this.state.backgroundTransition = undefined;
         this.state.backgroundTransitionKey += 1;
         return;
@@ -894,10 +943,11 @@ export class StoryEngine {
             position: command.position ?? existing?.position,
             offset_x: sanitizeSpriteOffsetX(command.offset_x ?? existing?.offset_x),
             offset_y: sanitizeSpriteOffsetY(command.offset_y ?? existing?.offset_y),
+            align_visible_height: command.align_visible_height === true,
             layer: inheritedSpriteLayer(command.layer, existing?.layer),
             animation: command.animation,
             animation_config: command.animation_config,
-            scale: command.scale ?? existing?.scale ?? this.defaultSpriteScale(),
+            scale: sanitizeSpritePlacementScale(command.scale ?? existing?.scale, this.defaultSpriteScale()),
             visible: true,
           },
         };
@@ -1097,9 +1147,16 @@ export class StoryEngine {
   }
 
   executeCurrentCommand(): void {
+    this.endSpeakerAnimation();
     const scene = this.currentScene();
     if (!scene) return;
-    const command = scene.commands[this.state.currentCommandIndex];
+    const language = this.storyLanguage?.();
+    let command = scene.commands[this.state.currentCommandIndex];
+    // Skip only text events on entry. Never replay or flatten adjacent actions.
+    while (language && command && (command.type === "dialog" || command.type === "narration")
+      && isOmitted(command, language)) {
+      command = scene.commands[++this.state.currentCommandIndex];
+    }
     if (!command) {
       if (this.galleryReplaySceneId === scene.scene_id) {
         this.state.isEnded = true;
@@ -1172,6 +1229,35 @@ export class StoryEngine {
     if (!blocking && this.noteAutomaticAdvance()) this.next(true);
   }
 
+  endSpeakerAnimation(): void {
+    if (this.state.animationEffects.some(effect => effect.speakerCue)) {
+      this.state.animationEffects = this.state.animationEffects.filter(effect => !effect.speakerCue);
+    }
+  }
+
+  /** A presentation owned by this line. Never invokes next() or creates a rollback checkpoint. */
+  private startSpeakerAnimation(id: string): void {
+    const { enabled, animation } = this.speakerFocus;
+    if (!enabled || !animation || !this.state.sprites[id]?.visible || this.previewSettling
+      || this.state.isSkipMode || this.shouldSuppressTransitions?.()) return;
+    // An explicit performance on this character has priority for the entire line.
+    if (this.state.animationEffects.some(effect => this.spriteIdsTargetedByAnimation(effect).includes(id)
+      || effect.animation_id === "sprite_focus")) return;
+    const key = `speech:${this.state.playthroughId}:${this.engineEpoch}:${this.currentExecutionId}`;
+    const { preset_id, duration_ms, easing, direction, loop, keyframes } = animation;
+    const cue: RuntimeAnimationEffect = {
+      effect_id: key, playback_id: key, speakerCue: true, animation_id: preset_id,
+      target: `sprite:${id}`, target_id: id, target_kind: "sprite", duration_ms, started_at: Date.now(),
+      params: { keyframes, duration: duration_ms, easing, loop, direction, transform_origin: "center bottom" },
+    };
+    this.state.animationEffects = [...this.state.animationEffects, cue];
+    if (!loop) this.scheduleForCurrentPlaythrough(() => {
+      if (!this.state.animationEffects.includes(cue)) return;
+      this.endSpeakerAnimation();
+      this.emit();
+    }, duration_ms);
+  }
+
   executeCommand(command: GameCommand): void {
     this.state.currentCommandType = command.type;
     if (command.type !== "choice") {
@@ -1193,18 +1279,24 @@ export class StoryEngine {
         if (this.state.nvlPresentationMode === "nvl" && command.clear_nvl_page_before) {
           this.state.nvlPage = [];
         }
-        const speaker = this.characterDisplayName(command.character_id);
+        const speaker = command.speaker_mode === "hidden" ? ""
+          : command.speaker_mode === "alias" ? command.speaker_alias?.trim() || "未知"
+          : this.characterDisplayName(command.character_id);
         const dialogTextKey = this.currentTextKey(command.text);
         const dialogSkipsInstantly = this.textSkipsInstantly(dialogTextKey);
+        this.startSpeakerAnimation(command.character_id);
         this.state.dialog = {
           presentation_mode: dialogPresentation,
           bubble_position: command.bubble_position ? structuredClone(command.bubble_position) : undefined,
           character_id: command.character_id,
           speaker,
           text: command.text,
+          translations: command.translations,
           text_key: dialogTextKey,
           emotion: command.emotion,
           portrait: command.portrait,
+          side: command.side,
+          portrait_adjustment: command.portrait_adjustment,
           voice: command.voice,
           font_asset_id: command.font_asset_id,
           dialog_style: command.dialog_style_mode === "manual" || command.dialog_style ? command.dialog_style ?? null : null,
@@ -1222,8 +1314,11 @@ export class StoryEngine {
         this.state.typingRevealRequested = false;
         this.state.advanceQueuedAfterReveal = false;
         this.pushHistory({
+          character_id: command.character_id,
+          isNarration: false,
           speaker,
           text: command.text,
+          translations: command.translations,
           emotion: command.emotion,
         });
         this.recordRollbackCheckpoint();
@@ -1250,6 +1345,7 @@ export class StoryEngine {
           bubble_position: command.bubble_position ? structuredClone(command.bubble_position) : undefined,
           speaker: undefined,
           text: command.text,
+          translations: command.translations,
           text_key: narrationTextKey,
           font_asset_id: command.font_asset_id,
           dialog_style: command.dialog_style_mode === "manual" || command.dialog_style ? command.dialog_style ?? null : null,
@@ -1267,7 +1363,7 @@ export class StoryEngine {
         this.state.isTyping = !narrationSkipsInstantly;
         this.state.typingRevealRequested = false;
         this.state.advanceQueuedAfterReveal = false;
-        this.pushHistory({ speaker: "旁白", text: command.text });
+        this.pushHistory({ speaker: "旁白", isNarration: true, text: command.text, translations: command.translations });
         this.recordRollbackCheckpoint();
         this.emit();
         break;
@@ -1286,6 +1382,7 @@ export class StoryEngine {
         );
         if (
           this.state.background === command.background_id
+          && !command.playback && !this.state.backgroundPlayback
           && this.state.backgroundFit === nextBackgroundFit
           && visualTransitionsEqual(this.state.backgroundTransition, nextBackgroundTransition)
         ) {
@@ -1294,6 +1391,7 @@ export class StoryEngine {
         }
         this.state.background = command.background_id;
         this.state.backgroundFit = nextBackgroundFit;
+        this.state.backgroundPlayback = command.playback;
         this.state.backgroundTransition = this.shouldSuppressTransitions?.() ? undefined : nextBackgroundTransition;
         this.state.backgroundTransitionKey += 1;
         this.emitAndContinue();
@@ -1333,7 +1431,7 @@ export class StoryEngine {
         const nextPosition = command.position ?? existingSprite?.position;
         const nextOffsetX = sanitizeSpriteOffsetX(command.offset_x ?? existingSprite?.offset_x);
         const nextOffsetY = sanitizeSpriteOffsetY(command.offset_y ?? existingSprite?.offset_y);
-        const nextScale = command.scale ?? existingSprite?.scale ?? this.defaultSpriteScale();
+        const nextScale = sanitizeSpritePlacementScale(command.scale ?? existingSprite?.scale, this.defaultSpriteScale());
         const normalizedSwitchTransition = this.shouldSuppressTransitions?.()
           ? undefined
           : resolveVisualTransition(command.switch_transition);
@@ -1356,6 +1454,7 @@ export class StoryEngine {
               previous_offset_x: existingSprite.offset_x,
               previous_offset_y: existingSprite.offset_y,
               previous_scale: existingSprite.scale,
+              previous_align_visible_height: existingSprite.align_visible_height,
               transition: normalizedSwitchTransition,
               key: ++this.spriteReplacementCounter,
             }
@@ -1366,6 +1465,7 @@ export class StoryEngine {
           position: nextPosition,
           offset_x: nextOffsetX,
           offset_y: nextOffsetY,
+          align_visible_height: command.align_visible_height === true,
           layer: inheritedSpriteLayer(command.layer, existingSprite?.layer),
           animation: command.animation,
           animation_config: command.animation_config,
@@ -1671,6 +1771,10 @@ export class StoryEngine {
   setDialogPagePosition(pageIndex: number, pageCount: number): void {
     if (!Number.isSafeInteger(pageCount) || pageCount < 1) return;
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0 || pageIndex >= pageCount) return;
+    const currentRecord = this.rollbackRecords[this.rollbackCursor];
+    if (currentRecord && this.atRollbackCheckpoint) {
+      currentRecord.snapshot.dialog_page_language = readingLanguage(this.state.dialog) || undefined;
+    }
     if (this.state.dialogPageIndex === pageIndex && this.state.dialogPageCount === pageCount) return;
     this.state.dialogPageIndex = pageIndex;
     this.state.dialogPageCount = pageCount;
@@ -1738,7 +1842,7 @@ export class StoryEngine {
     if (action) this.updateVariable(action.key, action.operation, action.value, action.value_type);
   }
 
-  pushHistory(entry: Pick<HistoryEntry, "speaker" | "text" | "emotion">): void {
+  pushHistory(entry: Pick<HistoryEntry, "speaker" | "text" | "emotion" | "translations" | "character_id" | "isNarration">): void {
     const scene = this.currentScene();
     this.state.history = [
       ...this.state.history,
@@ -1747,7 +1851,10 @@ export class StoryEngine {
         scene_id: scene?.scene_id ?? "",
         scene_title: scene?.title ?? "",
         speaker: entry.speaker,
+        character_id: entry.character_id,
+        isNarration: entry.isNarration,
         text: entry.text,
+        translations: entry.translations,
         emotion: entry.emotion,
         timestamp: new Date().toISOString(),
       },
@@ -1857,6 +1964,7 @@ export class StoryEngine {
       history: this.state.history,
       background: this.state.background,
       background_fit: this.state.backgroundFit ?? "stretch",
+      background_playback: this.state.backgroundPlayback,
       sprites: stableSprites,
       sprite_order: normalizeSpriteOrder(stableSprites, this.state.spriteOrder),
       bgm_state: this.state.bgmState ? structuredClone(this.state.bgmState) : undefined,
@@ -1864,6 +1972,7 @@ export class StoryEngine {
       dialog: this.state.dialog,
       dialog_page_index: this.state.dialogPageIndex,
       dialog_page_count: this.state.dialogPageCount,
+      dialog_page_language: readingLanguage(this.state.dialog) || undefined,
       nvl_presentation_mode: this.state.nvlPresentationMode,
       nvl_page: structuredClone(this.state.nvlPage),
       focused_image: this.state.focusedImage,
@@ -1873,21 +1982,83 @@ export class StoryEngine {
     };
   }
 
+  // Save data owns story progress, but the installed script owns translations.
+  // Index once per script, including duplicate IDs so ambiguous lines fail closed.
+  private savedLineIndex?: {
+    revision: number;
+    lines: Map<string, { scene: string; line: StoryLine; actor?: string } | null>;
+  };
+
+  private restoreLineTranslation<T extends StoryLine>(saved: T, sceneId: string,
+    identity?: { character_id?: string; isNarration?: boolean }): T {
+    if (!saved.translations || !this.script) return saved;
+    if (this.savedLineIndex?.revision !== this.scriptRevision) {
+      const lines: NonNullable<typeof this.savedLineIndex>['lines'] = new Map();
+      for (const scene of this.script.scenes) {
+        for (const command of scene.commands) {
+          if (command.type !== 'dialog' && command.type !== 'narration') continue;
+          const id = command.translations?.id;
+          if (!id) continue;
+          lines.set(id, lines.has(id) ? null : {
+            scene: scene.scene_id, line: command,
+            actor: command.type === 'dialog' ? command.character_id : undefined,
+          });
+        }
+      }
+      this.savedLineIndex = { revision: this.scriptRevision, lines };
+    }
+    const current = this.savedLineIndex.lines.get(saved.translations.id);
+    const matches = current && current.scene === sceneId && current.line.text === saved.text
+      && (identity?.isNarration === true ? current.actor === undefined
+        : !!identity?.character_id && identity.character_id === current.actor);
+    const result = { ...saved };
+    if (matches && current.line.translations) result.translations = current.line.translations;
+    else delete result.translations;
+    return result;
+  }
+
   restoreSaveSnapshot(snapshot: SaveData, options?: { autoAdvance?: boolean }): void {
     this.galleryReplaySceneId = undefined;
     if (!this.restoringRollback) this.clearRollbackTimeline();
     const scene = this.getScene(snapshot.scene_id);
     const command = scene?.commands[snapshot.command_index];
+    // Older history entries only recorded the display name. Reuse an exact
+    // matching saved dialog/NVL identity, never infer an actor from the name.
+    const savedSpeakers = new Map<string, NonNullable<SaveData['dialog']>>();
+    for (const line of [...(snapshot.nvl_page ?? []), snapshot.dialog]) {
+      if (line?.translations?.id) savedSpeakers.set(line.translations.id, line);
+    }
     const restoredSprites = stripSpriteReplacement(snapshot.sprites);
+    const dialog = snapshot.dialog && this.restoreLineTranslation(snapshot.dialog, snapshot.scene_id, snapshot.dialog);
+    const language = snapshot.dialog_page_language;
+    // A page is an offset in a particular revision of the displayed text.
+    // Rebinding a revised translation must not skip its new opening. Changes
+    // in another language do not affect the saved position.
+    const savedEntry = language && snapshot.dialog?.translations?.entries?.[language];
+    const currentEntry = language && dialog?.translations?.entries?.[language];
+    const sameRevision = !language || !!(savedEntry && currentEntry
+      && savedEntry.source === snapshot.dialog?.text && currentEntry.source === dialog?.text
+      && savedEntry.text === currentEntry.text);
+    const pageCount = sameRevision && Number.isSafeInteger(snapshot.dialog_page_count) && snapshot.dialog_page_count! >= 1
+      ? snapshot.dialog_page_count! : 1;
+    const pageIndex = sameRevision && Number.isSafeInteger(snapshot.dialog_page_index)
+      && snapshot.dialog_page_index! >= 0 && snapshot.dialog_page_index! < pageCount
+      ? snapshot.dialog_page_index! : 0;
     this.state = {
       ...this.createFreshState(),
       currentSceneId: snapshot.scene_id,
       currentCommandIndex: snapshot.command_index,
       currentCommandType: command?.type,
       variables: snapshot.variables,
-      history: snapshot.history,
+      history: snapshot.history.map(line => {
+        const speaker = line.translations && savedSpeakers.get(line.translations.id);
+        const identity = line.isNarration !== undefined || line.character_id ? line
+          : speaker?.text === line.text && speaker.speaker === line.speaker ? speaker : undefined;
+        return this.restoreLineTranslation(line, line.scene_id, identity);
+      }),
       background: snapshot.background,
       backgroundFit: normalizeBackgroundFit(snapshot.background_fit),
+      backgroundPlayback: snapshot.background_playback,
       backgroundTransition: undefined,
       backgroundTransitionKey: 0,
       sprites: restoredSprites,
@@ -1895,21 +2066,15 @@ export class StoryEngine {
       bgmState: snapshot.bgm_state
         ? structuredClone(snapshot.bgm_state)
         : { action: "stop", fade_ms: 0 },
-      dialog: snapshot.dialog,
-      dialogRestored: Boolean(snapshot.dialog),
-      dialogPageIndex: Number.isSafeInteger(snapshot.dialog_page_index) && snapshot.dialog_page_index! >= 0
-        ? snapshot.dialog_page_index!
-        : 0,
-      dialogPageCount: Number.isSafeInteger(snapshot.dialog_page_count) && snapshot.dialog_page_count! >= 1
-        ? snapshot.dialog_page_count!
-        : 1,
-      dialogPageForwardIndex: Number.isSafeInteger(snapshot.dialog_page_index) && snapshot.dialog_page_index! >= 0
-        ? snapshot.dialog_page_index!
-        : 0,
+      dialog,
+      dialogRestored: Boolean(dialog),
+      dialogPageIndex: pageIndex,
+      dialogPageCount: pageCount,
+      dialogPageForwardIndex: pageIndex,
       nvlPresentationMode: snapshot.nvl_presentation_mode
         ?? snapshot.dialog?.presentation_mode
         ?? (snapshot.nvl_page?.length ? "nvl" : "dialog"),
-      nvlPage: structuredClone(snapshot.nvl_page ?? []),
+      nvlPage: structuredClone(snapshot.nvl_page ?? []).map(line => this.restoreLineTranslation(line, line.scene_id, line)),
       focusedImage: command?.type === "show_image"
         ? snapshot.focused_image ?? focusedImageFromCommand(command)
         : undefined,
@@ -1921,8 +2086,10 @@ export class StoryEngine {
       isEnded: false,
       animationEffects: [],
     };
+    restoreReadingLanguage(dialog, sameRevision ? language : undefined);
     this.storyControlPlayback.restore(snapshot.story_controls, snapshot.scene_id);
     this.restoreCameraSaveState(snapshot.camera, snapshot);
+    if (!this.restoringRollback && !options?.autoAdvance && this.leaveOmittedLine()) return;
     if (snapshot.command_index >= (scene?.commands.length ?? 0)) {
       this.state.currentCommandType = undefined;
       this.scheduleForCurrentPlaythrough(() => this.next(true), 0);
@@ -2162,7 +2329,8 @@ export class StoryEngine {
   }
 
   private characterDisplayName(characterId: string): string {
-    const profile = this.script?.characters?.find((character) => {
+    const profile = this.script?.characters?.find(character => character.character_id === characterId)
+      ?? this.script?.characters?.find((character) => {
       const aliases = character.aliases ?? [];
       return character.character_id === characterId || character.name === characterId || aliases.includes(characterId);
     });

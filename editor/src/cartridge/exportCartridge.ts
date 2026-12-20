@@ -1,6 +1,8 @@
+import { releaseStoryScript } from './storyLanguageExport';
+import type { StoryLanguage } from '../../../shared/cartridge/storyTranslations';
 ﻿import { CARTRIDGE_FORMAT_VERSION, MANIFEST_VERSION, SUPPORTED_RUNTIME_VERSION } from "../../../shared/cartridge/constants";
 import { packCartridgeToBlob } from "../../../shared/cartridge/packer";
-import { minimumRuntimeVersionForLayout, minimumRuntimeVersionForScript, runtimeScriptSchemaVersion } from "../../../shared/cartridge/runtimeCapabilities";
+import { MEDIA_PLAYBACK_RUNTIME_VERSION, minimumRuntimeVersionForLayout, minimumRuntimeVersionForScript, runtimeScriptSchemaVersion } from "../../../shared/cartridge/runtimeCapabilities";
 import { checkPublishedLegacyLayout } from "../../../shared/cartridge/legacyUiSkin12";
 import { DEFAULT_UI_LAYOUT_PATH, UI_LAYOUT_VERSION, normalizeUISkinLayoutForRuntime, validateUISkinHealth, validateUISkinLayout } from "../../../shared/cartridge/uiSkin";
 import { validateStoryControlMedia, validateStoryControlReferences } from "../../../shared/cartridge/validators";
@@ -23,12 +25,15 @@ import { readEditorAnimationAsset } from "../animation/animationAsset";
 import { CartridgeValidationError } from "../../../shared/cartridge/validationError";
 
 export interface EditorCartridgeExportInput {
+  /** Only interactive standalone preview opts into cooperative scheduling. */
+  pauseForPreview?: () => Promise<void>;
   script: RuntimeScript;
   gameId?: string;
   title: string;
   author: string;
   version: string;
   language: string;
+  storyLanguages?: readonly StoryLanguage[];
   description: string;
   includeGallery: boolean;
   includeMetadata: boolean;
@@ -405,6 +410,7 @@ function buildPackageAppearanceAssets(
       coverAssetId: resolveAsset(appearance?.coverAssetId, "Cover image"),
       titleBackgroundAssetId: resolveAsset(appearance?.titleBackgroundAssetId, "Title background"),
       titleBackgroundVideoAssetId: resolveVideoAsset(appearance?.titleBackgroundVideoAssetId, "Title background video"),
+      titlePlayback: appearance?.titlePlayback,
       titleBackgroundFit: normalizeBackgroundFit(appearance?.titleBackgroundFit),
       titleBackgroundDimming: normalizeShellBackgroundDimming(appearance?.titleBackgroundDimming, 0.18),
       iconAssetId: resolveAsset(appearance?.iconAssetId, "Game icon"),
@@ -535,6 +541,7 @@ export async function exportEditorCartridge(input: EditorCartridgeExportInput): 
     ].map((asset) => [`${asset.asset_type}:${asset.asset_id}`, asset]),
   ).values());
   const blob = await packCartridgeToBlob({
+    pauseForPreview: input.pauseForPreview,
     manifest: packageData.manifest,
     script: packageData.normalizedScript,
     gallery: packageData.gallery,
@@ -582,10 +589,11 @@ async function createEditorCartridgeData(input: EditorCartridgeExportInput) {
     : resolvedSkin ? normalizeUISkinLayoutForRuntime(resolvedSkin) : undefined;
   const uiSkin = uiSkinNormalization?.layout;
   const styledScript: RuntimeScript = applyCharacterDialogStylesToScript({
-    ...input.script,
+    ...releaseStoryScript(input.script, input.storyLanguages),
     game_id: normalizeGameId(input.gameId || input.script.game_id),
     title: input.title || input.script.title || "AgentVN Game"
   }, input.characterDialogStyles);
+  if (input.pauseForPreview) await input.pauseForPreview();
   const animationTexts = new Map<string, string>();
   const preparedScript = await resolveNativeAnimationAssets(styledScript, input.projectAssets ?? [], async asset => {
     const ref = input.projectAssetRefs?.find(item => item.asset_id === asset.asset_id);
@@ -602,6 +610,7 @@ async function createEditorCartridgeData(input: EditorCartridgeExportInput) {
     schema_version: runtimeScriptSchemaVersion(preparedScript),
   };
   const scan = collectProjectAssets(normalizedScript, input.projectAssets);
+  if (input.pauseForPreview) await input.pauseForPreview();
   const packageAppearance = buildPackageAppearanceAssets(input.packageAppearance, input.projectAssetRefs, input.projectAssets);
   const runtimeVisuals = buildRuntimeVisualAssets(input.packageAppearance, input.projectAssetRefs, input.projectAssets);
   const uiSkinFonts = buildUISkinFontAssets(uiSkin, input.projectAssetRefs, input.projectAssets);
@@ -620,8 +629,10 @@ async function createEditorCartridgeData(input: EditorCartridgeExportInput) {
       ...collectUILayoutAssetIds(choiceStyles, scan.manifestAssets)],
   ));
   const shell: NonNullable<GameManifest["shell"]> = {
+    ...(input.packageAppearance?.allowGalleryUnlock === true ? { allow_gallery_unlock: true } : {}),
     ...(packageAppearance.appearance.titleBackgroundAssetId ? { background: packageAppearance.appearance.titleBackgroundAssetId } : {}),
-    ...(packageAppearance.appearance.titleBackgroundVideoAssetId ? { background_video: packageAppearance.appearance.titleBackgroundVideoAssetId } : {}),
+    ...(packageAppearance.appearance.titleBackgroundVideoAssetId ? { background_video: packageAppearance.appearance.titleBackgroundVideoAssetId,
+      background_playback: packageAppearance.appearance.titlePlayback } : {}),
     ...(packageAppearance.appearance.titleBackgroundAssetId ? { background_fit: packageAppearance.appearance.titleBackgroundFit ?? "stretch" } : {}),
     ...(packageAppearance.appearance.titleBackgroundAssetId ? { title_background_dimming: packageAppearance.appearance.titleBackgroundDimming ?? 0.18 } : {}),
     ...(packageAppearance.appearance.iconAssetId ? { icon: packageAppearance.appearance.iconAssetId } : {}),
@@ -634,7 +645,8 @@ async function createEditorCartridgeData(input: EditorCartridgeExportInput) {
   const manifest: GameManifest = {
     manifest_version: MANIFEST_VERSION,
     cartridge_version: CARTRIDGE_FORMAT_VERSION,
-    runtime_version: minimumRuntimeVersionForLayout(minimumRuntimeVersionForScript(normalizedScript), uiSkin),
+    runtime_version: minimumRuntimeVersionForLayout(packageAppearance.appearance.titleBackgroundVideoAssetId && packageAppearance.appearance.titlePlayback
+      ? MEDIA_PLAYBACK_RUNTIME_VERSION : minimumRuntimeVersionForScript(normalizedScript), uiSkin),
     game_id: normalizedScript.game_id,
     title: normalizedScript.title,
     author: input.author || "Unknown",
@@ -659,21 +671,32 @@ async function createEditorCartridgeData(input: EditorCartridgeExportInput) {
     availableAssetPaths: manifestAssets.map(asset => asset.path),
     availableAssetIds: manifestAssets.map(asset => asset.asset_id),
   };
+  if (input.pauseForPreview) await input.pauseForPreview();
   const validations = [
     ...(pcPlaybackLayout ? [validateUISkinLayout(pcPlaybackLayout), validateUISkinHealth(pcPlaybackLayout, layoutAssetOptions)] : []),
     validateManifest(manifest),
     validateRuntimeScript(normalizedScript, manifest),
+  ];
+  if (input.pauseForPreview) await input.pauseForPreview();
+  validations.push(
     validateStoryControlReferences(normalizedScript, uiSkin?.storyControls),
     validateStoryControlMedia(normalizedScript, uiSkin?.storyControls, manifestAssets),
     validateAssetReferences(normalizedScript, manifest),
     validateGallery(gallery),
     ...(uiSkin?.ui_layout_version === "1.2.0" ? checkPublishedLegacyLayout(uiSkin, layoutAssetOptions)
       : uiSkin ? [validateUISkinLayout(uiSkin), validateUISkinHealth(uiSkin, layoutAssetOptions)] : []),
+  );
+  if (input.pauseForPreview) await input.pauseForPreview();
+  validations.push(
     validateNoEditorFields(normalizedScript),
     ...(uiSkin ? [validateNoEditorFields(uiSkin)] : []),
+  );
+  if (input.pauseForPreview) await input.pauseForPreview();
+  validations.push(
     validateNoAIMetadata(normalizedScript),
     ...(uiSkin ? [validateNoAIMetadata(uiSkin)] : [])
-  ];
+  );
+  if (input.pauseForPreview) await input.pauseForPreview();
   const validationIssues = validations.flatMap((result) => result.errors);
   const errors = validationIssues.map((item) => item.message);
   const warnings = [
@@ -732,8 +755,9 @@ export async function exportEditorPreviewDirectory(input: EditorCartridgeExportI
   if (!storyMedia.ok) throw new CartridgeValidationError(storyMedia.errors);
   const textFiles: EditorPreviewDirectoryTextFile[] = [
     { path: "manifest.json", contents: JSON.stringify(packageData.manifest, null, 2) },
-    { path: "script.json", contents: JSON.stringify(packageData.normalizedScript, null, 2) },
+    { path: "script.json", contents: JSON.stringify(packageData.normalizedScript, null, input.pauseForPreview ? 0 : 2) },
   ];
+  if (input.pauseForPreview) await input.pauseForPreview();
   if (input.includeGallery !== false) {
     textFiles.push({ path: "gallery.json", contents: JSON.stringify(packageData.gallery, null, 2) });
   }

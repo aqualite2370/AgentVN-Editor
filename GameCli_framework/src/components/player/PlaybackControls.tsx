@@ -1,7 +1,8 @@
+import { useGameText } from '../shell/gameText';
+import { authoredQuickMenuLabel, quickMenuIsTransparent } from "../../../../shared/cartridge/quickMenuDefaults";
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import type { QuickMenuButtonComponentId } from "../../../../shared/cartridge/uiSkin";
 import { resolveQuickMenuPresentation } from "../../../../shared/cartridge/quickMenuMetrics";
-import { authoredQuickMenuLabel } from "../../../../shared/cartridge/quickMenuDefaults";
 import { useRuntimeStore } from "../../store/runtimeStore";
 import { useRuntimeUILayout, useUILayoutComponentStyle, useUILayoutStyle, useUILayoutSafeBounds, useUILayoutFrameSize, useUILayoutFormFactor } from "../../uiSkin/uiSkinRuntime";
 import { RenpyQuickBar } from "./RenpyQuickBar";
@@ -40,6 +41,7 @@ function QuickMenuButton({
 }: QuickMenuButtonProps) {
   const layout = useUILayoutComponentStyle("player", componentId, "quick_button");
   const authoredStyle = layout.component?.style;
+  const ui = useGameText();
   const authoredLabel = authoredQuickMenuLabel(componentId, layout.component?.label);
   const hasImageReference = Boolean(layout.component?.style?.backgroundImage);
   const hasResolvedImage = Boolean(layout.style.backgroundImage);
@@ -49,9 +51,9 @@ function QuickMenuButton({
       variant="ghost"
       active={active}
       disabled={disabled}
-      aria-label={authoredLabel && authoredLabel !== label ? `${authoredLabel}，${label}` : label}
-      title={title}
-      data-tooltip={authoredLabel ?? displayLabel}
+      aria-label={authoredLabel && authoredLabel !== ui(label) ? `${authoredLabel} · ${ui(label)}` : ui(label)}
+      title={title ? ui(title) : undefined}
+      data-tooltip={authoredLabel ?? ui(displayLabel)}
       data-testid={testId}
       tabIndex={tabIndex}
       data-ui-component-id={componentId}
@@ -69,7 +71,7 @@ function QuickMenuButton({
       onClick={onClick}
     >
       {children}
-      <span className="quick-menu-button-label">{authoredLabel ?? displayLabel}</span>
+      <span className="quick-menu-button-label">{authoredLabel ?? ui(displayLabel)}</span>
     </Button>
   );
 }
@@ -115,6 +117,7 @@ function AgentVNPlaybackControls({ expanded, onToggleExpanded }: PlaybackControl
   const quickMenuVariant = "C" as const;
   const menuDirection = "up" as const;
   const authoredSurfaceStyle = layout.component?.style;
+  const transparent = quickMenuIsTransparent(authoredSurfaceStyle);
   const authoredToggleStyle = toggleMaterial.component?.style;
   const toggleMaterialStyle = toggleMaterial.style as CSSProperties & Record<string, string | number | undefined>;
   const quickMenuPresentation = resolveQuickMenuPresentation({
@@ -209,6 +212,7 @@ function AgentVNPlaybackControls({ expanded, onToggleExpanded }: PlaybackControl
     "--runtime-quick-menu-gap-count": String(Math.max(0, itemCount - 1)),
   } as unknown as CSSProperties;
 
+  const controlText = useGameText();
   const autoLabel = isAutoMode ? "关闭自动播放" : "开启自动播放";
   const skipLabel = isSkipMode ? "关闭快进" : "开启快进";
   return (
@@ -216,14 +220,14 @@ function AgentVNPlaybackControls({ expanded, onToggleExpanded }: PlaybackControl
       ref={controlRef}
       className={`playback-controls ui-layouted mode-${runtimeMode} ${expanded ? "is-expanded" : "is-collapsed"}`}
       style={quickMenuStyle}
-      aria-label="播放快捷菜单"
+      aria-label={controlText("播放快捷菜单")}
       data-no-advance="true"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
       data-quick-menu-anchor={quickMenuPresentation.placement}
       data-quick-menu-direction={quickMenuMetrics.direction}
       data-quick-menu-variant={quickMenuVariant}
-      data-quick-menu-transparent={layout.component?.style?.quickMenuTransparent ? "true" : undefined}
+      data-quick-menu-transparent={transparent ? "true" : undefined}
       data-quick-menu-breakpoint={quickMenuMetrics.breakpoint}
       data-quick-menu-fixed="true"
       data-quick-menu-authored-x={layout.rect?.x}
@@ -247,6 +251,12 @@ function AgentVNPlaybackControls({ expanded, onToggleExpanded }: PlaybackControl
     >
       <div
         className={`quick-menu-surface ${expanded ? "is-expanded" : "is-collapsed"}`}
+        style={expanded && !transparent && layoutStyle.backgroundImage ? {
+          backgroundImage: layoutStyle.backgroundImage,
+          backgroundSize: layoutStyle.backgroundSize,
+          backgroundPosition: layoutStyle.backgroundPosition,
+          backgroundRepeat: layoutStyle.backgroundRepeat,
+        } : undefined}
         aria-hidden={!expanded}
         aria-expanded={expanded}
       >
@@ -278,7 +288,7 @@ function AgentVNPlaybackControls({ expanded, onToggleExpanded }: PlaybackControl
         <Button
           className="icon-button quick-menu-toggle"
           variant="ghost"
-          aria-label={expanded ? "收起快捷菜单" : "展开快捷菜单"}
+          aria-label={controlText(expanded ? "收起快捷菜单" : "展开快捷菜单")}
           aria-expanded={expanded}
           data-testid="quick-menu-toggle"
           data-no-advance="true"

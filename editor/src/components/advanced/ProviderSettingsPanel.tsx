@@ -264,7 +264,7 @@ function modelSummaryChips(model: ProviderModel): Array<{ label: string; tone?: 
   return chips;
 }
 
-export function ProviderSettingsPanel() {
+export function ProviderSettingsPanel({ pendingTokens }: { pendingTokens?: Map<string, string> } = {}) {
   const [connections, setConnections] = useState<ProviderConnection[]>([]);
   const [selectedConnectionId, setSelectedConnectionId] = useState<string>();
   const [models, setModels] = useState<ProviderModel[]>([]);
@@ -317,8 +317,9 @@ function updateTextFamilySelection(providerId?: string) {
   }, []);
 
   useEffect(() => {
-    setTokenDrafts(Object.fromEntries(connections.map((connection) => [connection.connection_id, getApiKey(connection.connection_id) ?? ""])));
-  }, [connections]);
+    setTokenDrafts(Object.fromEntries(connections.map((connection) => [connection.connection_id,
+      pendingTokens?.get(connection.connection_id) ?? getApiKey(connection.connection_id) ?? ""])));
+  }, [connections, pendingTokens]);
 
   useEffect(() => {
     if (!hasLoadedProviderState) return;
@@ -449,6 +450,7 @@ function updateTextFamilySelection(providerId?: string) {
 
   function saveConnectionToken(connection: ProviderConnection) {
     const nextToken = tokenDrafts[connection.connection_id] ?? "";
+    pendingTokens?.delete(connection.connection_id);
     if (nextToken.trim()) {
       saveApiKey(connection.connection_id, nextToken, "local");
     } else {
@@ -733,6 +735,7 @@ function updateTextFamilySelection(providerId?: string) {
               type="button"
               className={selectedConnectionId === connection.connection_id ? "is-active" : ""}
               data-help-key="provider.selectConnection"
+              aria-pressed={selectedConnectionId === connection.connection_id}
               onClick={() => setSelectedConnectionId(connection.connection_id)}
             >
               <strong>{connection.display_name || "未命名连接"}</strong>
@@ -751,6 +754,7 @@ function updateTextFamilySelection(providerId?: string) {
                   type="button"
                   data-help-key="provider.deleteConnection"
                   onClick={() => {
+                    if (!window.confirm(`删除连接「${selectedConnection.display_name || "未命名连接"}」？关联的模型配置也会一并移除，此操作无法撤销。`)) return;
                     deleteProviderConnection(selectedConnection.connection_id);
                     refresh();
                     void persistProviderState();
@@ -787,12 +791,12 @@ function updateTextFamilySelection(providerId?: string) {
                           data-help-key="provider.apiToken"
                           autoComplete="off"
                           spellCheck={false}
-                          onChange={(event) =>
-                            setTokenDrafts((current) => ({
-                              ...current,
-                              [selectedConnection.connection_id]: event.target.value,
-                            }))
-                          }
+                          onChange={(event) => {
+                            const id = selectedConnection.connection_id;
+                            const value = event.currentTarget.value;
+                            pendingTokens?.set(id, value);
+                            setTokenDrafts(current => ({ ...current, [id]: value }));
+                          }}
                         />
                         <button
                           type="button"

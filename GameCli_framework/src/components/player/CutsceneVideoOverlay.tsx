@@ -1,5 +1,7 @@
+import { useGameText } from "../shell/gameText";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type SyntheticEvent } from "react";
 import { assetResolver } from "../../engine/assetResolver";
+import { SceneVideo } from "./SceneVideo";
 import { useRuntimeStore } from "../../store/runtimeStore";
 import { reportFrontendError } from "../../../../shared/logging/frontendErrorLogger";
 
@@ -7,6 +9,7 @@ const skipHoldMs = 5000;
 const doubleTapMs = 320;
 
 export function CutsceneVideoOverlay() {
+  const ui = useGameText();
   const activeVideo = useRuntimeStore((state) => state.engineState.activeVideo);
   const completeActiveVideo = useRuntimeStore((state) => state.completeActiveVideo);
   const [armed, setArmed] = useState(false);
@@ -127,7 +130,11 @@ export function CutsceneVideoOverlay() {
       onPointerCancel={cancelHold}
       onPointerLeave={cancelHold}
     >
-      {source && !error ? (
+      {source && !error && activeVideo.playback ? (
+        <SceneVideo src={source} use="cutscene" playback={activeVideo.playback} style={{objectFit:fit}}
+          onRemaining={ms=>{if (activeVideo.fade_out_ms>0 && ms<=activeVideo.fade_out_ms) setEnding(true)}}
+          onFinish={()=>finish(false)} onFailure={()=>setError("请检查视频编码、播放区间和声音权限。")}/>
+      ) : source && !error ? (
         <video
           src={source}
           autoPlay
@@ -156,9 +163,9 @@ export function CutsceneVideoOverlay() {
         />
       ) : (
         <div className="cutscene-video-error" role="alert">
-          <strong>无法播放过场视频</strong>
-          <span>{error || `找不到视频素材：${activeVideo.video_id}`}</span>
-          <button type="button" onClick={() => finish(false)}>继续剧情</button>
+          <strong>{ui("无法播放过场视频")}</strong>
+          <span>{error ? ui(error) : ui("找不到视频素材：{name}").replace("{name}", () => activeVideo.video_id)}</span>
+          <button type="button" onClick={() => finish(false)}>{ui("继续剧情")}</button>
         </div>
       )}
 
@@ -177,7 +184,7 @@ export function CutsceneVideoOverlay() {
               }}
             />
           </svg>
-          <strong>{progress > 0 ? `长按中 ${Math.ceil((1 - progress) * 5)} 秒` : "长按 5 秒跳过"}</strong>
+          <strong>{progress > 0 ? ui("长按中 {seconds} 秒").replace("{seconds}", String(Math.ceil((1 - progress) * 5))) : ui("长按 5 秒跳过")}</strong>
         </div>
       )}
     </div>

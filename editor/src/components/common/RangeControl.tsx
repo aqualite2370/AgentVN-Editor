@@ -10,7 +10,7 @@ interface RangeControlProps {
   helpKey?: string;
   className?: string;
   onChange: (value: number) => void;
-  onCommit?: () => void;
+  onCommit?: (value: number) => void;
 }
 
 function rangeProgress(value: number, min: number, max: number): string {
@@ -61,9 +61,9 @@ export function RangeControl({
         value={value}
         data-help-key={helpKey}
         onChange={(event) => onChange(Number(event.currentTarget.value))}
-        onPointerUp={() => onCommit?.()}
+        onPointerUp={(event) => onCommit?.(Number(event.currentTarget.value))}
         onKeyUp={(event) => {
-          if (adjustmentKeys.has(event.key)) onCommit?.();
+          if (adjustmentKeys.has(event.key)) onCommit?.(Number(event.currentTarget.value));
         }}
       />
     </span>

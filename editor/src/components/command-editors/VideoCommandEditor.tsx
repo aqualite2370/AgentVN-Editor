@@ -3,6 +3,7 @@ import type { VideoCommand } from "../../types/commands";
 import { backgroundFitOptions } from "../../utils/localizedOptions";
 import { AssetPicker } from "../common/AssetPicker";
 import { RichSelect } from "../common/RichSelect";
+import { PlaybackFields } from "./PlaybackFields";
 
 function clampDuration(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -27,6 +28,7 @@ export function VideoCommandEditor({
         emptyLabel="暂无可用视频素材"
         onChange={(videoId) => onChange({ ...command, video_id: videoId })}
       />
+      <PlaybackFields use="cutscene" value={command.playback} onChange={playback=>onChange({...command,playback})}/>
       <label>
         视频显示模式
         <RichSelect

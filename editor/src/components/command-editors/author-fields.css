@@ -1,0 +1,50 @@
+.author-character, .author-playback, .author-naming {
+  display:grid; min-width:0; gap:9px; grid-column:1/-1; font-size:14px;
+}
+.author-field-head,.author-field-row,.author-switch {display:flex;align-items:center;gap:8px;min-width:0}
+.author-field-head {justify-content:space-between}
+.author-character .author-field-head {min-height:34px}
+.author-character-name {flex:1;min-width:0;overflow-wrap:anywhere;font-size:16px;font-weight:600;color:var(--ink-strong)}
+.author-character-read > .author-switch {flex:1;flex-wrap:wrap}
+.author-character-read > .author-switch > button {flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.author-character-edit {display:grid;min-width:0;gap:6px}
+.author-character-read,.author-character-edit {
+  transition:opacity 140ms var(--ease-ui-out),translate 160ms var(--ease-ui-out);
+}
+@starting-style {
+  .author-character-read {opacity:0;translate:-6px 0}
+  .author-character-edit {opacity:0;translate:6px 0}
+}
+.author-field-row > :is(input,.rich-select) {min-width:0;flex:1}
+.author-character :is(.author-field-head,.author-field-row) > button,.author-switch > button {
+  font-size:14px;padding:6px 10px;white-space:nowrap;min-height:34px;
+  border-radius:7px;box-shadow:none;transition:background-color 160ms,color 160ms,border-color 160ms;
+}
+.author-character .author-field-head > button {background:transparent;border-color:transparent;color:var(--accent)}
+.author-character .author-field-head > button:hover {background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.author-character button:not(:disabled):active {scale:.97}
+.author-character :is(.author-field-head,.author-field-row,.author-switch) > button {
+  transition:background-color 140ms,color 140ms,border-color 140ms,scale 120ms var(--ease-ui-out);
+}
+.author-switch {background:color-mix(in srgb,var(--muted) 10%,transparent);padding:4px;border-radius:10px;gap:3px}
+.author-switch > button {flex:1;padding:6px 3px;border:1px solid transparent;background:transparent;color:var(--muted)}
+.author-switch > button:hover {background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.author-switch > button[aria-pressed=true] {color:var(--ink-strong);background:color-mix(in srgb,var(--accent) 14%,transparent);border-color:color-mix(in srgb,var(--accent) 40%,transparent);font-weight:650}
+.author-switch > button:active,.author-character .author-field-head > button:active {background:color-mix(in srgb,var(--accent) 24%,transparent)}
+:is(.author-character,.author-switch,.author-playback) :is(button,summary):focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+.author-id,.author-character small,.author-naming small,.author-playback small {color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.author-id summary,.author-playback summary {cursor:pointer;padding:3px 0}
+.author-playback details[open] summary {margin-bottom:8px}
+.author-playback .author-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.author-playback label {min-width:0}
+.author-playback .range-control {
+  --range-active:var(--accent);--range-track:color-mix(in srgb,var(--muted) 16%,var(--surface-2));
+  --range-track-height:6px;min-height:28px;
+}
+.author-playback .range-control-input {height:28px}
+.author-playback .range-control-input::-webkit-slider-thumb {
+  width:15px;height:15px;border-radius:50%;background:var(--accent);border:2px solid var(--surface-2);
+  margin-top:-4.5px;box-shadow:0 1px 4px #26081240;transition:transform 160ms;
+}
+.author-playback .range-control-input:active::-webkit-slider-thumb {transform:scale(1.18)}
+.desk-speaker small {font-size:12px;line-height:18px;padding:0 4px;border-radius:4px;color:var(--muted);background:color-mix(in srgb,var(--muted) 12%,transparent)}

@@ -592,7 +592,17 @@ fn embedded_cartridge_resource_root(app: &AppHandle) -> Result<PathBuf, String> 
         .resource_dir()
         .map_err(|error| format!("Cannot resolve packaged resource directory: {error}"))?
         .join("embedded-cartridge");
-    canonical_preview_root(&root.to_string_lossy())
+    let directory = root.canonicalize().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            "找不到游戏数据目录 embedded-cartridge。请完整解压便携版，或向发布者索取包含游戏数据的新版安装包。".to_string()
+        } else {
+            format!("无法打开游戏数据目录 {}：{error}", root.display())
+        }
+    })?;
+    if !directory.is_dir() {
+        return Err("embedded-cartridge 应为游戏数据目录。请重新解压完整游戏包。".to_string());
+    }
+    Ok(directory)
 }
 
 #[cfg(target_os = "android")]
@@ -613,15 +623,16 @@ fn read_embedded_text(
 ) -> Result<Option<String>, String> {
     validate_preview_relative_path(relative_path)?;
     let path = root.join(relative_path);
-    if !path.exists() {
-        if required {
-            return Err(format!("Packaged game is missing {relative_path}."));
+    match fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if required {
+                return Err(format!("缺少游戏文件 embedded-cartridge/{relative_path}。请重新解压完整游戏包或重新安装游戏。"));
+            }
+            Ok(None)
         }
-        return Ok(None);
+        Err(error) => Err(format!("无法读取游戏文件 {relative_path}：{error}")),
     }
-    fs::read_to_string(&path)
-        .map(Some)
-        .map_err(|error| format!("Cannot read packaged {relative_path}: {error}"))
 }
 
 #[cfg(target_os = "android")]

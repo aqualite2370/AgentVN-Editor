@@ -1,12 +1,12 @@
 import type { GameCommand } from "../types/commands";
 import type { EditorNode } from "../types/nodes";
 
-function collectFromCommands(commands: GameCommand[] | undefined, ids: Set<string>): void {
+function collectFromCommands(commands: GameCommand[] | undefined, ids: Set<string>, includeAnimationTargets: boolean): void {
   for (const command of commands ?? []) {
     if ((command.type === "dialog" || command.type === "sprite") && command.character_id.trim()) {
       ids.add(command.character_id.trim());
     }
-    if (command.type === "animation") {
+    if (includeAnimationTargets && command.type === "animation") {
       const target = command.target.trim();
       if (target.toLowerCase().startsWith("sprite:")) {
         const characterId = target.slice("sprite:".length).trim();
@@ -16,12 +16,12 @@ function collectFromCommands(commands: GameCommand[] | undefined, ids: Set<strin
   }
 }
 
-export function collectCharacterIdsFromNodes(nodes: EditorNode[]): string[] {
+export function collectCharacterIdsFromNodes(nodes: EditorNode[], { includeAnimationTargets = true } = {}): string[] {
   const ids = new Set<string>();
   for (const node of nodes) {
-    collectFromCommands(node.data.scene?.commands, ids);
-    if (node.data.choice) collectFromCommands([node.data.choice], ids);
-    if (node.data.animation) collectFromCommands([node.data.animation], ids);
+    collectFromCommands(node.data.scene?.commands, ids, includeAnimationTargets);
+    if (node.data.choice) collectFromCommands([node.data.choice], ids, includeAnimationTargets);
+    if (node.data.animation) collectFromCommands([node.data.animation], ids, includeAnimationTargets);
   }
   return [...ids].sort((a, b) => a.localeCompare(b));
 }

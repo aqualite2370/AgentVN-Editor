@@ -96,15 +96,19 @@ export async function executeAssistantCreationLocalTool(process: AssistantCreati
       expectControl(edit.screenId, target.componentId);
     }
   }
-  for (const [index, draft] of (parsed.drafts ?? []).entries()) {
-    const screenId = parsed.screenIds?.[index] ?? "title";
-    const componentId = `agent-preview-component-${index}`;
-    const merged = addPersonalComponentToProject(layout, parsed.screenIds?.[index] ?? "title", draft, {
-      componentId,
-      rect: assistantCreationDefaultRect(index, parsed.drafts?.length ?? 1, screenId),
-    }, assets);
-    layout = merged.layout; assets = merged.assets;
-    expectControl(screenId, componentId);
+  try {
+    for (const [index, draft] of (parsed.drafts ?? []).entries()) {
+      const screenId = parsed.screenIds?.[index] ?? "title";
+      const componentId = `agent-preview-component-${index}`;
+      const merged = addPersonalComponentToProject(layout, screenId, draft, {
+        componentId,
+        rect: assistantCreationDefaultRect(index, parsed.drafts?.length ?? 1, screenId, draft.definition.quickPanelLabel),
+      }, assets);
+      layout = merged.layout; assets = merged.assets;
+      expectControl(screenId, componentId);
+    }
+  } catch (error) {
+    return { ok: false, status: "invalid", issues: [error instanceof Error ? error.message : "无法添加组件。"], component_count: count };
   }
   const diagnostics: NonNullable<AssistantCreationLocalToolResult["preview"]> = [];
   try {
@@ -340,14 +344,40 @@ async function renderLocalRuntimePage(layout: NonNullable<AssistantCreationPendi
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const nodes = observedControls();
     if (!hasEveryControl(nodes)) throw new Error("Expected proposal nodes absent");
-    const images = [...new Set(nodes.flatMap(node => [...node.querySelectorAll("img")]))];
+    let panelClipped = false, panelOverflow = false;
+    const panelImages: HTMLImageElement[] = [];
+    const frameTick = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    for (const trigger of nodes.filter(node => node.matches("button[data-quick-panel-trigger]"))) {
+      if (!owns() || !hasHit(trigger) || trigger.matches(":disabled")) throw new Error("Panel trigger unavailable");
+      trigger.click();
+      const selector = 'dialog[open][data-quick-panel="' + CSS.escape(trigger.dataset.componentId!) + '"]';
+      const until = performance.now() + 2500;
+      while (!doc.querySelector(selector) && owns() && performance.now() < until) await frameTick();
+      const modal = doc.querySelector(selector);
+      const content = modal?.querySelector<HTMLElement>(".runtime-custom-component");
+      const close = modal?.querySelector<HTMLButtonElement>("button[data-quick-panel-close]");
+      if (!content || !close || !owns()) throw new Error("Panel failed to open");
+      const pictures = [...content.querySelectorAll("img")];
+      while (pictures.some(img => !img.complete) && owns() && performance.now() < until) await frameTick();
+      await Promise.allSettled(content.parentElement!.getAnimations().map(a => a.finished));
+      if (!owns() || !hasHit(close) || !content.getClientRects().length) throw new Error("Panel is inaccessible");
+      panelImages.push(...pictures);
+      const rect = content.getBoundingClientRect();
+      panelOverflow ||= rect.left < -1 || rect.top < -1 || rect.right > width + 1 || rect.bottom > height + 1;
+      panelClipped ||= [content, ...content.querySelectorAll<HTMLElement>("div, p")].some(n =>
+        n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1);
+      close.click();
+      await frameTick();
+      if (doc.querySelector(selector) || !hasHit(trigger)) throw new Error("Panel failed to return");
+    }
+    const images = [...panelImages, ...new Set(nodes.flatMap(node => [...node.querySelectorAll("img")]))];
     keepPanel = Boolean(story?.host);
     const blocked = story?.expectButton && nodes.some(node => node.tagName !== "BUTTON" || !hasHit(node));
     return { screen: page, ...(story ? { theme: story.theme, control: story.control, blocked: Boolean(blocked) } : {}), width, height, components: expected.size, images: images.length,
       missing_images: Math.max(0, (story?.imageCount ?? 0) - images.length)
         + images.filter(image => !image.complete || !image.naturalWidth || image.dataset.assetMissing === "true").length,
-      overflow: nodes.some(node => { const r = node.getBoundingClientRect(); return r.left < -1 || r.top < -1 || r.right > width + 1 || r.bottom > height + 1; }),
-      clipped: nodes.some(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1) };
+      overflow: panelOverflow || nodes.some(node => { const r = node.getBoundingClientRect(); return r.left < -1 || r.top < -1 || r.right > width + 1 || r.bottom > height + 1; }),
+      clipped: panelClipped || nodes.some(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1) };
   } finally {
     observer.disconnect();
     frame.onload = null;

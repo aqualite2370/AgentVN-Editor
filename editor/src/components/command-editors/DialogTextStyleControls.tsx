@@ -50,7 +50,7 @@ export function DialogTextStyleControls({
       <strong>{title}</strong>
       <label>
         {"\u5b57\u53f7"}
-        <NumberInput emptyValue=""
+        <NumberInput aria-label="字号" emptyValue=""
           type="number"
           min={10}
           max={96}

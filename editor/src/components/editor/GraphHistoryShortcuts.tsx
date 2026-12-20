@@ -61,7 +61,9 @@ export function GraphHistoryShortcuts({ active, children }: { active: boolean; c
     returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     pending.current = { direction, projectId: useProjectStore.getState().projectId,
       generation: state.projectLoadGeneration, history: state.graphHistory, confirmed: false, memory: entry.sceneMemory };
-    setDialog({ direction, description: entry.sceneGeneration ?? describeGraphChange(entry, state),
+    const description = entry.sceneGeneration ?? ("positions" in entry
+      ? `调整 ${entry.positions.size} 个节点的位置` : describeGraphChange(entry, state));
+    setDialog({ direction, description,
       scene: Boolean(entry.sceneGeneration), memory: Boolean(entry.sceneMemory) });
   }, [active]);
   useEffect(() => {

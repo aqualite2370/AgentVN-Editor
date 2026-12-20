@@ -1,3 +1,6 @@
+import { focusVolume } from "../player/audioFocus";
+import type { RuntimeSettings } from "../../types/settings";
+import { createLoopAudio } from "../player/loopAudio";
 import { useEffect, useRef } from "react";
 import type { OpeningAudioTrack } from "../../../../shared/cartridge/types";
 import type { LibraryGame } from "../../types/cartridge";
@@ -21,11 +24,13 @@ function clampVolume(value: number): number {
 
 function volumeForTrack(
   track: OpeningAudioTrack,
-  settings: { volumeBgm: number; volumeSfx: number; volumeVoice: number },
+  settings: RuntimeSettings,
 ): number {
-  if (track.asset_type === "sfx") return settings.volumeSfx;
-  if (track.asset_type === "voice") return settings.volumeVoice;
-  return settings.volumeBgm;
+  if (settings.muteAll) return 0;
+  const channel = track.asset_type === "sfx" ? (settings.muteSfx ? 0 : settings.volumeSfx)
+    : track.asset_type === "voice" ? (settings.muteVoice ? 0 : settings.volumeVoice)
+    : settings.muteBgm ? 0 : settings.volumeBgm;
+  return settings.volumeMaster * channel * focusVolume(settings);
 }
 
 function normalizeOpeningTracks(tracks: OpeningAudioTrack[]): OpeningAudioTrack[] {
@@ -59,32 +64,45 @@ export function OpeningAudioPlayer({
   onWarning,
 }: OpeningAudioPlayerProps) {
   const settings = useSettingsStore((state) => state.settings);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | ReturnType<typeof createLoopAudio> | null>(null);
   const tracksRef = useRef(tracks);
   const settingsRef = useRef(settings);
   const generationRef = useRef(0);
-  const startedGameIdRef = useRef<string>();
+  // Appearance patches replace the game object but do not change the soundtrack.
+  // Use scalar playback identity so a redraw cannot dispose a playing track.
+  const gameKey = game
+    ? JSON.stringify([game.install_id, game.game_id, game.version, game.updated_at ?? game.imported_at])
+    : "";
+  const playlistKey = JSON.stringify(normalizeOpeningTracks(tracks));
+  const warningRef = useRef(onWarning);
   const startedRef = useRef(false);
   const indexRef = useRef(0);
   const retryCleanupRef = useRef<(() => void) | undefined>();
 
   useEffect(() => {
+    warningRef.current = onWarning;
     tracksRef.current = normalizeOpeningTracks(tracks);
-  }, [tracks]);
+  }, [tracks, onWarning]);
 
   useEffect(() => {
     settingsRef.current = settings;
-    const audio = audioRef.current;
-    const track = tracksRef.current[indexRef.current];
-    if (audio && track) audio.volume = clampVolume(volumeForTrack(track, settings));
+    const sync = () => {
+      const audio = audioRef.current;
+      const track = tracksRef.current[indexRef.current];
+      if (audio && track) audio.volume = clampVolume(volumeForTrack(track, settings));
+    };
+    sync();
+    window.addEventListener("focus", sync);
+    window.addEventListener("blur", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("blur", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, [settings]);
 
   useEffect(() => {
-    const gameId = game
-      ? `${game.install_id ?? ""}:${game.game_id}:${game.version}:${game.updated_at ?? game.imported_at ?? ""}`
-      : "";
-    if (!gameId || startedGameIdRef.current === gameId) return;
-    startedGameIdRef.current = gameId;
     startedRef.current = false;
     indexRef.current = 0;
     generationRef.current += 1;
@@ -92,10 +110,10 @@ export function OpeningAudioPlayer({
     retryCleanupRef.current = undefined;
     audioRef.current?.pause();
     audioRef.current = null;
-  }, [game?.game_id, game?.install_id, game?.version, game?.updated_at, game?.imported_at]);
+  }, [gameKey, playlistKey]);
 
   useEffect(() => {
-    if (!active || inStory || startedRef.current || !game || tracksRef.current.length === 0) return;
+    if (!active || inStory || startedRef.current || !gameKey || tracksRef.current.length === 0) return;
     startedRef.current = true;
     const generation = ++generationRef.current;
     let disposed = false;
@@ -138,7 +156,7 @@ export function OpeningAudioPlayer({
           assetId: track.asset_id,
           assetType: track.asset_type,
         });
-        onWarning?.(message);
+        warningRef.current?.(message);
         playAt(index + 1);
         return;
       }
@@ -171,7 +189,7 @@ export function OpeningAudioPlayer({
             readyState: audio.readyState,
           });
         };
-        audio.onplaying = () => {
+        const reportPlaying = () => {
           recordRuntimeAudio({
             phase: "playing",
             assetId: track.asset_id,
@@ -180,11 +198,13 @@ export function OpeningAudioPlayer({
             readyState: audio.readyState,
           });
         };
+        audio.onplaying = reportPlaying;
       audio.onended = () => {
         recordRuntimeAudio({ phase: "ended", assetId: track.asset_id, assetType: track.asset_type });
         if (track.playback === "once") playAt(index + 1);
       };
         audio.onerror = () => {
+        if (disposed || generation !== generationRef.current || audioRef.current !== playback) return;
         recordRuntimeAudio({
           phase: "error",
           assetId: track.asset_id,
@@ -207,11 +227,12 @@ export function OpeningAudioPlayer({
           currentSrc: audio.currentSrc,
         });
         cleanupRetry();
-        audio.pause();
-        onWarning?.(message);
+        playback.pause();
+        warningRef.current?.(message);
         playAt(index + 1);
       };
-        audioRef.current = audio;
+        const playback = audio.loop ? createLoopAudio(audio, reportPlaying) : audio;
+        audioRef.current = playback;
         recordRuntimeAudio({
         phase: "load",
         assetId: track.asset_id,
@@ -219,7 +240,8 @@ export function OpeningAudioPlayer({
           source: sourceUrl,
         loop: audio.loop,
       });
-        void audio.play().catch((error) => {
+        void playback.play().catch((error) => {
+        if (disposed || generation !== generationRef.current || audioRef.current !== playback) return;
         recordRuntimeAudio({
           phase: "play-rejected",
           assetId: track.asset_id,
@@ -240,13 +262,14 @@ export function OpeningAudioPlayer({
           currentSrc: audio.currentSrc,
         });
         if ((error as DOMException | undefined)?.name !== "NotAllowedError") {
-          onWarning?.(`开屏音频播放失败（${track.asset_id}），已等待用户交互重试。`);
+          warningRef.current?.(`开屏音频播放失败（${track.asset_id}），已等待用户交互重试。`);
         }
           listenForRetry();
         });
       }).catch((error) => {
+        if (disposed || generation !== generationRef.current) return;
         recordRuntimeAudio({ phase: "error", assetId: track.asset_id, assetType: track.asset_type, source: sourceUrl, error: String(error) });
-        onWarning?.(`开屏音频加载失败（${track.asset_id}），已跳过该音频。`);
+        warningRef.current?.(`开屏音频加载失败（${track.asset_id}），已跳过该音频。`);
         playAt(index + 1);
       });
     };
@@ -259,7 +282,7 @@ export function OpeningAudioPlayer({
       audioRef.current?.pause();
       audioRef.current = null;
     };
-  }, [active, game, inStory, onWarning, tracks]);
+  }, [active, gameKey, inStory, playlistKey]);
 
   useEffect(() => {
     if (!inStory) return;

@@ -467,7 +467,14 @@
   box-shadow: var(--editor-focus-ring), var(--control-shadow);
 }
 
-@media (max-width: 1460px) {
+@media (min-width: 1240px) and (max-width: 1460px) {
+  .editor-toolbar .toolbar-inner {gap: 6px}
+  .editor-toolbar .workspace-surface-nav > button {flex: 1 0 auto; min-width: max-content; width:auto; padding-inline:6px; gap:4px; white-space:nowrap}
+  .editor-toolbar .toolbar-project-group > button {padding-inline: 8px}
+  .editor-toolbar .toolbar-home-button {padding-inline: 8px}
+}
+
+@media (max-width: 1239px) {
   .toolbar-inner {
     grid-template-columns: max-content max-content minmax(240px, 1fr) max-content;
     grid-template-areas:

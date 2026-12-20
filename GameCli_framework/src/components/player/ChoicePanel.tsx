@@ -1,3 +1,4 @@
+import { usePresentedLines } from '../../store/storyLanguage';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useRuntimeStore } from "../../store/runtimeStore";
 import type { Choice } from "../../types/commands";
@@ -145,7 +146,7 @@ function ChoiceOptionButton({
 export function ChoicePanel({ embeddedNvl = false }: { embeddedNvl?: boolean }) {
   const skin = useRuntimeUILayout();
   const assetUrls = useRuntimeStore(state => state.currentGame?.assetUrls);
-  const choices = useRuntimeStore((state) => state.engineState.choices);
+  const choices = usePresentedLines(useRuntimeStore((state) => state.engineState.choices));
   const choose = useRuntimeStore((state) => state.choose);
   const selectedChoiceId = useRuntimeStore((state) => state.engineState.rollbackSelectedChoiceId);
   const rollbackChoiceFixed = useRuntimeStore((state) => state.engineState.rollbackChoiceFixed);

@@ -1,7 +1,9 @@
 import { toSvg } from "html-to-image";
 import { assetResolver } from "./assetResolver";
+import { alignSpriteImage, retrySpriteWithoutCors, spriteCrossOrigin } from "../../../shared/ui/spriteVisibleHeight";
+import { mediaAreaStyle } from "../../../shared/cartridge/mediaArea";
 import type { SaveData } from "../types/save";
-import { DEFAULT_SPRITE_SCALE, sanitizeSpriteScale } from "../../../shared/cartridge/spriteScale";
+import { DEFAULT_SPRITE_SCALE, sanitizeSpritePlacementScale } from "../../../shared/cartridge/spriteScale";
 import { sanitizeSpriteOffsetX, sanitizeSpriteOffsetY } from "../../../shared/cartridge/spritePlacement";
 import { orderedVisibleSprites, resolveSpriteStageLayouts } from "./spriteStageLayout";
 
@@ -50,13 +52,40 @@ function appendImage(
   src: string | undefined,
   style: Partial<CSSStyleDeclaration>,
   alt = "",
+  alignVisibleHeight = false,
 ) {
   if (!src) return;
   const image = document.createElement("img");
+  if (alignVisibleHeight) {
+    image.crossOrigin = spriteCrossOrigin(src) ?? null;
+    image.onload = () => alignSpriteImage(image);
+    image.onerror = () => retrySpriteWithoutCors(image);
+  }
   image.src = src;
   image.alt = alt;
   Object.assign(image.style, style);
   parent.append(image);
+}
+
+function videoPreviewFrame(src: string | undefined, use: "background" | "focus"): string | undefined {
+  if (!src) return;
+  const video = Array.from(document.querySelectorAll<HTMLVideoElement>(`video[data-scene-video="${use}"]`))
+    .find(v => v.src === src && !v.closest('[data-transition-role="previous"]') && v.readyState >= 2);
+  if (!video?.videoWidth || !video.videoHeight) return;
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, PREVIEW_WIDTH/video.videoWidth, PREVIEW_HEIGHT/video.videoHeight);
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  try {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.filter = video.style.filter || "none";
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", .85);
+  } catch {
+    // A video that cannot be sampled must not prevent saving progress.
+    return;
+  }
 }
 
 function backgroundObjectFit(fit?: SaveData["background_fit"]): CSSStyleDeclaration["objectFit"] {
@@ -106,7 +135,8 @@ function createFallbackPreviewStage(save: SaveData): HTMLElement {
   impulse.append(pose);
   stage.append(impulse);
 
-  appendImage(pose, assetResolver.resolveBackground(save.background), {
+  const background = assetResolver.resolveBackground(save.background);
+  appendImage(pose, save.background_playback ? videoPreviewFrame(background, "background") : background, {
     position: "absolute",
     inset: "0",
     width: "100%",
@@ -145,9 +175,9 @@ function createFallbackPreviewStage(save: SaveData): HTMLElement {
       maxHeight: "100%",
       objectFit: "contain",
       objectPosition: "center bottom",
-      transform: `scale(${sanitizeSpriteScale(sprite.scale, DEFAULT_SPRITE_SCALE)})`,
+      transform: `scale(${sanitizeSpritePlacementScale(sprite.scale, DEFAULT_SPRITE_SCALE)})`,
       transformOrigin: "center bottom",
-    });
+    }, "", sprite.align_visible_height === true);
     pose.append(slot);
   });
 
@@ -160,9 +190,12 @@ function createFallbackPreviewStage(save: SaveData): HTMLElement {
       placeItems: "center",
       background: `rgba(0, 0, 0, ${save.focused_image.backdrop_opacity})`,
     });
-    appendImage(backdrop, assetResolver.resolveAsset(save.focused_image.image_id), {
+    const media = assetResolver.resolveAsset(save.focused_image.image_id);
+    const area = mediaAreaStyle(save.focused_image.display_area);
+    appendImage(backdrop, save.focused_image.playback ? videoPreviewFrame(media, "focus") : media, {
       width: "78%",
       height: "78%",
+      ...(area && {position:"absolute", ...area}),
       objectFit: backgroundObjectFit(save.focused_image.image_fit),
     });
     stage.append(backdrop);

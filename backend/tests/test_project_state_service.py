@@ -242,6 +242,27 @@ def test_project_state_service_externalizes_embedded_asset_payloads(tmp_path: Pa
     assert "data:" not in stored
 
 
+def test_catalog_cover_uses_only_local_project_image_keys(tmp_path: Path) -> None:
+    service = build_service(tmp_path / "project_assets")
+    appearance = {"coverAssetId": "cover", "titleBackgroundAssetId": "title"}
+    project = {
+        "project_id": "shelf",
+        "editor_settings": {"packageAppearance": appearance},
+        "asset_manifest": [
+            {"asset_id": key, "asset_type": "background", "metadata": {
+                "filename": key + ".png", "data_url": "data:image/png;base64,aGVsbG8=",
+            }} for key in ("title", "cover")
+        ],
+    }
+    saved = service.save_project(project)
+    paths = [a["metadata"]["backend_asset_path"] for a in saved["asset_manifest"]]
+    assert service.load_catalog()[0]["cover_asset_path"] == paths[1]
+    saved["asset_manifest"][1]["metadata"] = {"backend_asset_path": "other/background/a.png"}
+    assert service._project_summary_from_project(saved, True)["cover_asset_path"] == paths[0]
+    saved["asset_manifest"][0]["metadata"] = {"backend_asset_path": "shelf/../other.png"}
+    assert "cover_asset_path" not in service._project_summary_from_project(saved, True)
+
+
 def test_project_asset_resolution_falls_back_to_detail_file_path(tmp_path: Path) -> None:
     service = build_service(tmp_path / "missing_project_assets")
     legacy_asset = tmp_path / "legacy" / "project" / "background" / "asset-old.png"

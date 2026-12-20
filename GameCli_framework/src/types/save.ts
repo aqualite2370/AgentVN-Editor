@@ -10,6 +10,9 @@ import type {
 } from "../../../shared/camera/cameraMotion";
 
 export interface HistoryEntry {
+  character_id?: string;
+  isNarration?: boolean;
+  translations?: import("../../../shared/cartridge/storyTranslations").StoryTranslations;
   id: string;
   scene_id: string;
   scene_title: string;
@@ -70,6 +73,7 @@ export interface SaveData {
   history: HistoryEntry[];
   background?: string;
   background_fit?: BackgroundFit;
+  background_playback?: import("../../../shared/cartridge/mediaPlayback").MediaPlayback;
   sprites: Record<string, SpriteState>;
   sprite_order?: string[];
   bgm_state?: BgmState;
@@ -77,6 +81,7 @@ export interface SaveData {
   dialog?: DialogState;
   dialog_page_index?: number;
   dialog_page_count?: number;
+  dialog_page_language?: import('../../../shared/cartridge/storyTranslations').StoryLanguage;
   nvl_presentation_mode?: "dialog" | "nvl" | "bubble";
   nvl_page?: NvlLineState[];
   focused_image?: FocusedImageState;

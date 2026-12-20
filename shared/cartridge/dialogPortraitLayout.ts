@@ -1,4 +1,24 @@
 import type { UISkinLayout } from "./uiSkin";
+import type { PortraitAdjustment } from "./types";
+
+export const portraitAdjustmentFields = {
+  x: { min: -160, max: 160, initial: 0 },
+  y: { min: -160, max: 160, initial: 0 },
+  scale: { min: 50, max: 180, initial: 100 },
+} as const;
+
+export function linePortraitAdjustment(value?: Partial<PortraitAdjustment> | null): PortraitAdjustment {
+  function bounded(key: keyof PortraitAdjustment) {
+    const n = value?.[key];
+    const { min, max, initial } = portraitAdjustmentFields[key];
+    return typeof n === "number" && Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : initial;
+  }
+  return { x: bounded("x"), y: bounded("y"), scale: bounded("scale") };
+}
+
+export function portraitAnchor(side?: string | null) {
+  return side === "left" || side === "center" ? side : null;
+}
 
 /** Reference pixels, scaled with Runtime UI. Origin is the existing
  * nameplate-left placement; absent fields keep the legacy automatic geometry. */

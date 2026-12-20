@@ -9,7 +9,7 @@ export function isDefaultOpeningNode(node: EditorNode | undefined): boolean {
     commands: [
       { type: "background", background_id: "station_rain", background_fit: "stretch", transition: "fade" },
       { type: "narration", text: "雨水沿着站牌边缘滴落。" },
-      { type: "dialog", character_id: "alice", text: "你终于来了。", emotion: "calm", side: "left" },
+      { type: "dialog", character_id: "alice", text: "你终于来了。", emotion: "calm" },
     ], chapter: 1, tags: ["opening"],
   };
   return Object.keys(scene).every(key => key in expected)

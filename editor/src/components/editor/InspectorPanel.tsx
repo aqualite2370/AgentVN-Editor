@@ -1,14 +1,15 @@
 import { NumberInput } from "../common/NumberInput";
-﻿import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Circle, Copy, Film, HelpCircle, ImagePlus, Repeat2, Sparkles, Trash2, UploadCloud, WandSparkles, X } from "lucide-react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { CheckCircle2, Circle, Copy, Film, HelpCircle, ImagePlus, Plus, Repeat2, Sparkles, Trash2, UploadCloud, WandSparkles, X } from "lucide-react";
 import { backendClient } from "../../api/backendClient";
 import { requestAdvancedTools } from "../advanced/advancedToolsBridge";
 import { getProviderSelectionPayload } from "../../providers/providerRegistry";
 import { captureGenerationTarget, useSceneGenerationConfirmation } from "./SceneGenerationConfirmation";
 import { GraphHistoryButtons } from "./GraphHistoryShortcuts";
+import { useDeleteNode } from "./NodeDeletion";
 import { createSceneGenerationDraft, useEditorStore } from "../../store/editorStore";
 import { useProjectStore } from "../../store/projectStore";
-import { useSelectedNode } from "../../store/selectors";
 import type { AnimationCommand, GameCommandType, StateUpdateCommand } from "../../types/commands";
 import type { AssetRef, AssetType, PendingVisualAsset } from "../../types/assets";
 import type { LoadingAnimationConfig } from "../../../../shared/cartridge/types";
@@ -42,7 +43,7 @@ import { workspaceGenerationEventName, pendingAssetLocationEventName, type Pendi
 
 const inspectorExitDurationMs = 220;
 
-type InspectorExitReason = "selection-clear" | "workbench-close" | "workbench-camera";
+type InspectorExitReason = "selection-clear" | "workbench-close" | "workbench-minimize" | "workbench-camera";
 type SceneAssetAudit = ReturnType<typeof buildSceneAssetAudit>;
 
 function scheduleInspectorDerivedWork(callback: () => void, timeout = 180): () => void {
@@ -277,9 +278,38 @@ function GenerationDebugPanel() {
   );
 }
 
-export function InspectorPanel() {
+// Inspector fields depend on ordered node IDs and data, never graph geometry.
+// Avoid rebuilding the command list or rescanning variables on a position commit.
+function createInspectorSelector() {
+  let previous: EditorNode[] | undefined;
+  return ({ nodes }: { nodes: EditorNode[] }) => {
+    if (previous === nodes) return nodes;
+    const last = previous;
+    if (last && last.length === nodes.length && nodes.every((n, i) =>
+      n.id === last[i].id && n.data === last[i].data)) return last;
+    previous = nodes;
+    return nodes;
+  };
+}
+
+export const InspectorPanel = memo(function InspectorPanel({ onEditScene, desk, collapsed = false }: {
+  onEditScene?: () => void;
+  collapsed?: boolean;
+  desk?: { index: number; revision: number; onSelect: (index: number) => void; workbenchSlot: HTMLSpanElement | null };
+}) {
+  const [tab, setTab] = useState<"event" | "list" | "scene">("event");
+  const focusedIndex = desk && tab === "event" ? desk.index : undefined;
+  const inspectorRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!desk) return;
+    setTab("event");
+  }, [desk?.index, desk?.revision]);
+  useEffect(() => {
+    if (desk) inspectorRef.current?.scrollTo({ top: 0 });
+  }, [tab, focusedIndex]);
   const [assetTarget, setAssetTarget] = useState<{ sceneId: string; index: number; field?: string; nonce: number }>();
-  const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [workbenchState, setWorkbenchState] = useState<"closed" | "open" | "minimized">("closed");
+  const workbenchOpen = workbenchState === "open";
   const [workbenchTarget, setWorkbenchTarget] = useState<{
     sceneId: string; type: GameCommandType; characterId?: string; nonce: number;
   }>();
@@ -289,8 +319,10 @@ export function InspectorPanel() {
   const [panelPhase, setPanelPhase] = useState<"idle" | "closing">("idle");
   const [enrichingToken, setEnrichingToken] = useState<string>();
   const [isBatchMigratingAnimations, setIsBatchMigratingAnimations] = useState(false);
-  const node = useSelectedNode();
-  const nodes = useEditorStore((state) => state.nodes);
+  const selectContents = useMemo(createInspectorSelector, []);
+  const nodes = useEditorStore(selectContents);
+  const selectedId = useEditorStore(state => state.selectedNodeId);
+  const node = nodes.find(n => n.id === selectedId);
   const projectLoadGeneration = useEditorStore((state) => state.projectLoadGeneration);
   const edges = useEditorStore((state) => state.edges);
   const globalMemoryMode = useEditorStore((state) => state.memoryMode);
@@ -299,7 +331,7 @@ export function InspectorPanel() {
   const migrateAnimationNode = useEditorStore((state) => state.migrateAnimationNode);
   const migrateAllAnimationNodes = useEditorStore((state) => state.migrateAllAnimationNodes);
   const updateMemoryMode = useEditorStore((state) => state.updateMemoryMode);
-  const deleteNode = useEditorStore((state) => state.deleteNode);
+  const deleteNode = useDeleteNode();
   const duplicateNode = useEditorStore((state) => state.duplicateNode);
   const assetManifest = useProjectStore((state) => state.assetManifest);
   const activeGeneration = useEditorStore((state) => state.activeGeneration);
@@ -326,12 +358,10 @@ export function InspectorPanel() {
 
   function finishClosing(reason: InspectorExitReason) {
     clearCloseTimer();
-    setWorkbenchOpen(false);
+    setWorkbenchState(reason === "workbench-minimize" || reason === "workbench-camera" ? "minimized" : "closed");
     setPanelPhase("idle");
     exitReasonRef.current = null;
-    if (reason === "workbench-close") {
-      return;
-    }
+    if (reason === "workbench-minimize" || reason === "workbench-close") return;
     if (reason === "workbench-camera") {
       const current = useEditorStore.getState();
       if (node && current.projectLoadGeneration === projectLoadGeneration && current.selectedNodeId === node.id) {
@@ -362,13 +392,13 @@ export function InspectorPanel() {
 
   function toggleWorkbench() {
     if (workbenchOpen && panelPhase !== "closing") {
-      startClosing("workbench-close");
+      startClosing("workbench-minimize");
       return;
     }
     clearCloseTimer();
     exitReasonRef.current = null;
     setPanelPhase("idle");
-    setWorkbenchOpen(true);
+    setWorkbenchState("open");
   }
 
   useEffect(() => {
@@ -376,30 +406,14 @@ export function InspectorPanel() {
     lastNodeRef.current = node;
     clearCloseTimer();
     exitReasonRef.current = null;
-    setDisplayNode(node);
+    // The copy used by the exit transition doesn't depend on map coordinates.
+    setDisplayNode(previous => previous?.id === node.id && previous.data === node.data ? previous : node);
     setPanelPhase("idle");
   }, [node]);
 
   useEffect(() => {
     setWorkbenchCameraOpen(false);
   }, [node?.id, projectLoadGeneration]);
-
-  useEffect(() => {
-    const openWorkbenchForNodeClick = (event: Event) => {
-      const nodeId = event instanceof CustomEvent ? event.detail?.nodeId : undefined;
-      if (typeof nodeId !== "string") return;
-      const clickedNode = useEditorStore.getState().nodes.find((item) => item.id === nodeId);
-      if (clickedNode?.data.nodeKind !== "scene") return;
-      clearCloseTimer();
-      exitReasonRef.current = null;
-      setPanelPhase("idle");
-      setDisplayNode(clickedNode);
-      lastNodeRef.current = clickedNode;
-      setWorkbenchOpen(true);
-    };
-    window.addEventListener("agentvn:node-card-click", openWorkbenchForNodeClick);
-    return () => window.removeEventListener("agentvn:node-card-click", openWorkbenchForNodeClick);
-  }, []);
 
   useEffect(() => {
     const fallbackNode = displayNode ?? lastNodeRef.current;
@@ -425,6 +439,18 @@ export function InspectorPanel() {
   }, []);
 
   const activeNode = (node ?? displayNode) as EditorNode;
+  const formNodeId = useDeferredValue(activeNode?.id);
+  // A drag selects its node before the first position sample. Keep the
+  // workspace listeners live, but don't mount a hidden form on that input.
+  // Once opened, keep the same node's controls mounted across collapse.
+  const shown = useRef<{ generation: number; id: string } | undefined>(undefined);
+  const needsForm = !collapsed || workbenchState !== "closed" || workbenchCameraOpen
+    || (!!assetTarget && assetTarget.sceneId === activeNode?.data.scene?.scene_id);
+  const deferForm = !needsForm && (shown.current?.generation !== projectLoadGeneration
+    || shown.current.id !== activeNode?.id);
+  useEffect(() => {
+    shown.current = !deferForm && activeNode ? { generation: projectLoadGeneration, id: activeNode.id } : undefined;
+  }, [deferForm, activeNode?.id, projectLoadGeneration]);
   const enrichCurrentSceneRef = useRef<() => Promise<boolean>>(() => Promise.resolve(false));
   enrichCurrentSceneRef.current = enrichCurrentSceneFromOutline;
 
@@ -478,14 +504,20 @@ export function InspectorPanel() {
     if (!scene || item.node_id !== activeNode.id || (!fromNavigation && auditSceneRef.current !== scene)) return false;
     if (item.command_index !== undefined && item.command_index >= 0) {
       if (scene.commands[item.command_index]?.type !== item.command_type) return false;
+      desk?.onSelect(item.command_index);
+      setTab("event");
       setAssetTarget({ sceneId: scene.scene_id, index: item.command_index, field: item.field, nonce: performance.now() });
     } else {
       // Suggestions open the existing composer without creating or changing a command.
       const type = item.command_type;
       if (type !== "background" && type !== "sprite" && type !== "dialog"
         && type !== "bgm" && type !== "sfx" && type !== "camera") return false;
-      setWorkbenchTarget({ sceneId: scene.scene_id, type, characterId: item.character_id, nonce: performance.now() });
-      setWorkbenchOpen(true);
+      if (type === "camera") {
+        startClosing("workbench-camera");
+      } else {
+        setWorkbenchTarget({ sceneId: scene.scene_id, type, characterId: item.character_id, nonce: performance.now() });
+        setWorkbenchState("open");
+      }
     }
     return true;
   }
@@ -501,16 +533,17 @@ export function InspectorPanel() {
   }, [activeNode?.id, activeNode?.data.scene]);
 
   useEffect(() => {
+    if (deferForm) return;
     const timeout = nodes.length > 80 ? 260 : 120;
     return scheduleInspectorDerivedWork(() => {
       const currentNodes = useEditorStore.getState().nodes;
       setStateVariableKeys(collectStateVariableKeys(currentNodes));
       setRuntimeSceneIds(currentNodes.map((item) => item.data.scene?.scene_id).filter((sceneId): sceneId is string => Boolean(sceneId)));
     }, timeout);
-  }, [nodes]);
+  }, [nodes, deferForm]);
 
   useEffect(() => {
-    if (!activeNode?.data.scene) {
+    if (deferForm || !activeNode?.data.scene) {
       setSceneAssetAudit(undefined);
       return;
     }
@@ -526,7 +559,7 @@ export function InspectorPanel() {
         includeOptional: true,
       }));
     }, timeout);
-  }, [activeNode?.id, activeNode?.data.scene, assetManifest, nodes.length]);
+  }, [activeNode?.id, activeNode?.data.scene, assetManifest, nodes.length, deferForm]);
 
   async function migrateAllLegacyAnimationNodes() {
     if (isBatchMigratingAnimations || legacyAnimationNodeCount === 0) return;
@@ -902,19 +935,28 @@ export function InspectorPanel() {
     });
   }
 
+  if (deferForm) return null;
+  const expanded = workbenchOpen && panelPhase !== "closing";
+  const launcher = (
+    <button ref={workbenchLauncherRef} type="button" data-help-key="workbench.commandType"
+      aria-expanded={expanded} onClick={toggleWorkbench}>
+      {desk ? <><Plus size={15} aria-hidden="true" />其他事件</> : expanded ? "隐藏工作台" : "打开工作台"}
+    </button>
+  );
+
   return (
-    <aside className={`inspector-panel${panelPhase === "closing" && exitReasonRef.current !== "workbench-close" ? " is-node-closing" : ""}`}>
+    <aside ref={inspectorRef} className={`inspector-panel${panelPhase === "closing" && exitReasonRef.current === "selection-clear" ? " is-node-closing" : ""}`}>
       <header className="inspector-history-header">
-        <div>
+        {!desk && <div>
           <span className="panel-kicker">{nodeKindLabels[activeNode.data.nodeKind] ?? "节点"}</span>
           <strong>{activeNode.data.label}</strong>
-        </div>
+        </div>}
         <div className="row-actions">
           <GraphHistoryButtons />
           <button type="button" aria-label="节点说明" title="节点说明" data-help-key={nodeHelpKey}>
             <HelpCircle size={14} />
           </button>
-          <button type="button" aria-label="复制节点" data-help-key="inspector.duplicateNode" onClick={() => duplicateNode(activeNode.id)}>
+          <button type="button" aria-label="复制节点" title="复制节点" data-help-key="inspector.duplicateNode" onClick={() => duplicateNode(activeNode.id)}>
             <Copy size={14} />
           </button>
           <button type="button" aria-label="删除节点" data-help-key="inspector.deleteNode"
@@ -926,8 +968,24 @@ export function InspectorPanel() {
         </div>
       </header>
 
-      {activeNode.data.nodeKind === "scene" && activeNode.data.scene && (
+      {/* Keep selection feedback synchronous. Only mount controls for the current scene. */}
+      {(desk || formNodeId === activeNode.id) && activeNode.data.nodeKind === "scene" && activeNode.data.scene && (
         <div className="inspector-section">
+          {onEditScene && <button type="button" className="scene-open" onClick={onEditScene}>编辑场景</button>}
+          {desk && (
+            <nav className="desk-tabs" aria-label="属性面板">
+              <button type="button" aria-pressed={tab === "event"} onClick={() => setTab("event")}>事件属性</button>
+              <button type="button" aria-pressed={tab === "list"} onClick={() => setTab("list")}>事件排序</button>
+              <button type="button" aria-pressed={tab === "scene"} onClick={() => setTab("scene")}>场景设置</button>
+            </nav>
+          )}
+          {desk && tab !== "scene" && sceneAssetAudit?.node_id === activeNode.id
+            && sceneAssetAudit.pending.some(item => !item.optional) && (
+              <button type="button" className="desk-warning" onClick={() => setTab("scene")}>
+                查看待补资源（{sceneAssetAudit.pending.filter(item => !item.optional).length}）
+              </button>
+          )}
+          {(!desk || tab === "scene") && <>
           {aiSource && (
             <div className={`inspector-source-card ${activeNode.data.editorMeta?.source === "ai_edited" ? "is-edited" : ""} ${activeNode.data.editorMeta?.source === "imported" ? "is-imported" : ""} ${activeNode.data.editorMeta?.source === "ai_generated" ? "ai-glow-surface ai-flow-border" : ""}`}>
               <Sparkles size={16} />
@@ -976,6 +1034,7 @@ export function InspectorPanel() {
           <label>
             章节编号 <FieldHelp field="chapter" />
             <NumberInput
+              aria-label="章节编号"
               type="number"
               value={activeNode.data.scene.chapter}
               data-help-key="field.chapter"
@@ -1065,32 +1124,37 @@ export function InspectorPanel() {
             />
             自动应用记忆
           </label>
-          <section className={`inspector-secondary-panel command-workbench-launcher${workbenchOpen ? " is-open" : ""}`}>
-            <div>
-              <strong>事件工作台</strong>
-            </div>
-            <button ref={workbenchLauncherRef} type="button" data-help-key="workbench.commandType"
-              aria-expanded={workbenchOpen && panelPhase !== "closing"} onClick={toggleWorkbench}>
-              {workbenchOpen && panelPhase !== "closing" ? "隐藏工作台" : "打开工作台"}
-            </button>
-          </section>
-          {workbenchOpen && (
+          </>}
+          {desk ? desk.workbenchSlot && createPortal(launcher, desk.workbenchSlot) : (
+            <section className={`inspector-secondary-panel command-workbench-launcher${expanded ? " is-open" : ""}`}>
+              <div><strong>事件工作台</strong></div>
+              {launcher}
+            </section>
+          )}
+          {workbenchState !== "closed" && (
             <FloatingCommandWorkbench
-              key={`workbench:${activeNode.id}`}
+              key={`workbench:${projectLoadGeneration}:${activeNode.id}`}
+              suspended={!workbenchOpen}
+              variableKeys={stateVariableKeys}
+              sceneIds={runtimeSceneIds}
               requestedCommand={workbenchTarget}
               sceneId={activeNode.data.scene.scene_id}
               commands={activeNode.data.scene.commands}
-              onAdd={(command) => updateSceneCommands(activeNode.id, [...activeNode.data.scene!.commands, command])}
-              onInsert={(command, afterIndex) =>
+              onAdd={(command) => {
+                updateSceneCommands(activeNode.id, [...activeNode.data.scene!.commands, command]);
+                desk?.onSelect(activeNode.data.scene!.commands.length);
+              }}
+              onInsert={(command, afterIndex) => {
                 updateSceneCommands(activeNode.id, [
                   ...activeNode.data.scene!.commands.slice(0, afterIndex),
                   command,
                   ...activeNode.data.scene!.commands.slice(afterIndex),
-                ])
-              }
+                ]);
+                desk?.onSelect(afterIndex);
+              }}
               onOpenCameraStudio={() => startClosing("workbench-camera")}
               onClose={() => startClosing("workbench-close")}
-              onMinimize={() => startClosing("workbench-close")}
+              onMinimize={() => startClosing("workbench-minimize")}
               isClosing={panelPhase === "closing"}
               getTrigger={() => workbenchLauncherRef.current}
               onCloseMotionEnd={() => {
@@ -1098,8 +1162,9 @@ export function InspectorPanel() {
               }}
             />
           )}
-          <CommandListEditor
+          {(!desk || tab !== "scene") && <CommandListEditor
             key={`commands:${projectLoadGeneration}:${activeNode.id}`}
+            focusedIndex={focusedIndex}
             assetTarget={assetTarget}
             commands={activeNode.data.scene.commands}
             sceneId={activeNode.data.scene.scene_id}
@@ -1110,7 +1175,7 @@ export function InspectorPanel() {
                 updateSceneCommands(activeNode.id, commands);
               }
             }}
-          />
+          />}
           {workbenchCameraOpen && (
             <CameraStudioDialog
               command={createDefaultCameraCommand(
@@ -1123,16 +1188,17 @@ export function InspectorPanel() {
               inserting
               onApply={(command) => {
                 updateSceneCommands(activeNode.id, [...activeNode.data.scene!.commands, command]);
+                desk?.onSelect(activeNode.data.scene!.commands.length);
                 setWorkbenchCameraOpen(false);
-                setWorkbenchOpen(true);
+                setWorkbenchState("open");
               }}
               onClose={() => {
                 setWorkbenchCameraOpen(false);
-                setWorkbenchOpen(true);
+                setWorkbenchState("open");
               }}
             />
           )}
-          <GenerationDebugPanel />
+          {(!desk || tab === "scene") && <GenerationDebugPanel />}
         </div>
       )}
 
@@ -1438,4 +1504,4 @@ export function InspectorPanel() {
       )}
     </aside>
   );
-}
+});

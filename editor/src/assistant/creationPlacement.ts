@@ -5,11 +5,13 @@ export function assistantCreationDefaultRect(
   index: number,
   count: number,
   screenId: UILayoutScreenId = "player",
+  quickPanelLabel?: string,
 ): UILayoutRect {
   if (!Number.isInteger(count) || count < 1 || count > 16
     || !Number.isInteger(index) || index < 0 || index >= count) {
     throw new Error("组件候选数量或位置序号无效。");
   }
+  if (quickPanelLabel && screenId === "player") return { x: 21, y: 22, width: 58, height: 56 };
   // The Ren'Py title page owns a left navigation rail centered vertically.
   // New components must begin on the opposite side so a generated proposal
   // cannot cover native title actions before the user has reviewed it.

@@ -93,7 +93,7 @@ export function SpriteScaleControl({ characterId, value, compact, onChange }: Sp
           单独设置
         </label>
         <button type="button" data-help-key="command.sprite.scaleApplyAll" onClick={applyToAll}>
-          应用到全体
+          应用到同名角色并设为工程默认
         </button>
       </div>
       {scaleNotice && (

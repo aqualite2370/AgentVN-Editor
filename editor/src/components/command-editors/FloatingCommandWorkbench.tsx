@@ -1,7 +1,8 @@
 import { NumberInput } from "../common/NumberInput";
-import { tgContentFrames, tgSurfaceFrames } from "../../animation/tgSurfaceMotion";
+import { tgContentFrames } from "../../animation/tgSurfaceMotion";
 import { createEditorContainerMorph } from "../../utils/editorContainerMorph";
 import {
+  ArrowUpRight,
   BookOpenText,
   Clapperboard,
   EyeOff,
@@ -32,8 +33,14 @@ import { compileCharacterAnimation, defaultCharacterAnimationConfig } from "../.
 import { DEFAULT_BGM_FADE_MS } from "../../../../shared/cartridge/bgmTransition";
 import { storyControlCommandError, type StoryControlCommand } from "../../../../shared/cartridge/storyControls";
 import { sanitizeSpriteOffsetX, sanitizeSpriteOffsetY } from "../../../../shared/cartridge/spritePlacement";
-import { DEFAULT_SPRITE_SCALE, sanitizeSpriteScale, spriteScalePercent } from "../../../../shared/cartridge/spriteScale";
+import { DEFAULT_SPRITE_SCALE, sanitizeSpritePlacementScale, spritePlacementScalePercent } from "../../../../shared/cartridge/spriteScale";
 import { commandLabels, defaultCommand } from "../../utils/commandTools";
+import { CharacterPicker } from "./CharacterPicker";
+import { playbackDefaults, type MediaPlayback, type VideoUse } from "../../../../shared/cartridge/mediaPlayback";
+import { PlaybackFields } from "./PlaybackFields";
+import { MediaAreaControl } from "./MediaAreaControl";
+import type { MediaArea } from "../../../../shared/cartridge/mediaArea";
+import { humanizeCharacterId } from "../../utils/exportScript";
 import { characterIdFromSpriteTarget, collectCharacterIdsFromNodes, spriteTargetForCharacter } from "../../utils/characterReferences";
 import { useEditorStore } from "../../store/editorStore";
 import { useProjectStore } from "../../store/projectStore";
@@ -46,7 +53,12 @@ import { reportFrontendError } from "../../../../shared/logging/frontendErrorLog
 import { RichSelect } from "../common/RichSelect";
 import { StoryControlCommandEditor } from "./StoryControlCommandEditor";
 import { inspectEditorAnimationAsset } from "../../animation/animationAsset";
+import { ChoiceCommandEditor } from "./ChoiceCommandEditor";
+import { ConditionalJumpCommandEditor } from "./ConditionalJumpCommandEditor";
+import { StateUpdateCommandEditor } from "./StateUpdateCommandEditor";
+import { WaitCommandEditor } from "./WaitCommandEditor";
 import type { AssetRef } from "../../types/assets";
+import "./command-workbench.css";
 
 interface WorkbenchRect {
   x: number;
@@ -69,7 +81,7 @@ interface InsertPopoverPosition {
   placement: "top" | "bottom";
 }
 
-const storageKey = "agentvn.commandWorkbenchRect.layoutV3";
+const storageKey = "agentvn.commandWorkbenchRect.layoutV4";
 const obsoleteStorageKeys = [
   "agentvn.commandWorkbenchRect",
   "agentvn.commandWorkbenchRect.layoutV2",
@@ -80,15 +92,10 @@ const obsoleteStorageKeys = [
 const workbenchTopOffset = 176;
 const canvasInsetX = 16;
 const canvasInsetY = 16;
-const defaultOffsetX = 48;
-const defaultOffsetY = 28;
-const preferredWidth = 840;
-const preferredHeight = 960;
-const minWorkbenchWidth = 320;
-const minWorkbenchHeight = 260;
-const switchDurationMs = 220;
-const detailMorphMs = 360;
-const detailMorphSettleMs = 160;
+const preferredWidth = 880;
+const preferredHeight = 620;
+const minWorkbenchWidth = 600;
+const minWorkbenchHeight = 360;
 const workbenchGroups: WorkbenchGroup[] = [
   {
     id: "narrative",
@@ -121,6 +128,21 @@ const workbenchGroups: WorkbenchGroup[] = [
     types: ["animation", "camera"],
   },
 ];
+
+function Segments({ label, choices, second, onChange }: {
+  label: string;
+  choices: [string, string];
+  second: boolean;
+  onChange: (second: boolean) => void;
+}) {
+  return <div className="workbench-option">
+    <span>{label}</span>
+    <div role="group" className="workbench-segments" aria-label={label}>
+      {choices.map((text, index) => <button key={text} type="button" aria-pressed={second === (index === 1)}
+        onClick={() => onChange(index === 1)}>{text}</button>)}
+    </div>
+  </div>;
+}
 
 function commandIcon(type: GameCommandType) {
   switch (type) {
@@ -188,7 +210,7 @@ function clamp(value: number, min: number, max: number): number {
 function getCanvasBounds(): DOMRect {
   const workspace = document.querySelector<HTMLElement>(".editor-workspace");
   const flowSurface = document.querySelector<HTMLElement>(".flow-surface");
-  const rect = (flowSurface ?? workspace)?.getBoundingClientRect();
+  const rect = (workspace?.classList.contains("is-scene-desk") ? workspace : flowSurface ?? workspace)?.getBoundingClientRect();
   if (rect && rect.width > 0 && rect.height > 0) {
     const left = Math.max(0, rect.left);
     const top = Math.max(0, rect.top);
@@ -215,11 +237,15 @@ function defaultWorkbenchRect(): WorkbenchRect {
   const bounds = getWorkbenchBounds();
   const minWidth = Math.min(minWorkbenchWidth, bounds.width);
   const minHeight = Math.min(minWorkbenchHeight, bounds.height);
+  const width = clamp(preferredWidth, minWidth, bounds.width);
+  const height = clamp(preferredHeight, minHeight, bounds.height);
+  const launcher = document.querySelector(".desk-script .command-workbench-launcher")?.getBoundingClientRect();
+  const centered = bounds.left + (bounds.width - width) / 2;
   return clampRect({
-    x: bounds.left + Math.min(defaultOffsetX, Math.max(0, bounds.width - minWidth)),
-    y: bounds.top + Math.min(defaultOffsetY, Math.max(0, bounds.height - minHeight)),
-    width: clamp(preferredWidth, minWidth, bounds.width),
-    height: clamp(preferredHeight, minHeight, bounds.height),
+    x: launcher ? Math.min(centered, launcher.left - width - 16) : centered,
+    y: bounds.top + (bounds.height - height) / 2,
+    width,
+    height,
   });
 }
 
@@ -248,6 +274,9 @@ export function FloatingCommandWorkbench({
   onClose,
   onMinimize,
   isClosing = false,
+  suspended = false,
+  variableKeys = [],
+  sceneIds = [],
   getTrigger,
   onCloseMotionEnd,
   requestedCommand,
@@ -260,6 +289,9 @@ export function FloatingCommandWorkbench({
   onClose?: () => void;
   onMinimize?: () => void;
   isClosing?: boolean;
+  suspended?: boolean;
+  variableKeys?: string[];
+  sceneIds?: string[];
   getTrigger?: () => HTMLButtonElement | null;
   onCloseMotionEnd?: () => void;
   requestedCommand?: { sceneId: string; type: GameCommandType; characterId?: string; nonce: number };
@@ -273,30 +305,58 @@ export function FloatingCommandWorkbench({
   const [rect, setRect] = useState(loadRect);
   const initialType = requestedCommand?.sceneId === sceneId ? requestedCommand.type : "bgm";
   const [commandType, setCommandType] = useState<GameCommandType>(initialType);
-  const [displayType, setDisplayType] = useState<GameCommandType>(initialType);
+  const [drafts, setDrafts] = useState<Partial<Record<GameCommandType, GameCommand>>>({});
+  const draft = useMemo(() => drafts[commandType] ?? defaultCommand(commandType), [commandType, drafts]);
+  function editDraft(command: GameCommand) {
+    setDrafts(previous => ({ ...previous, [command.type]: command }));
+  }
+  function resetSubmittedDraft() {
+    // Branch handles and gallery anchors need fresh IDs for the next submission.
+    if (commandType === "choice" || commandType === "gallery_anchor" || commandType === "narration" || commandType === "dialog") {
+      setDrafts(previous => ({ ...previous, [commandType]: undefined }));
+    }
+  }
   const [storyControlDraft, setStoryControlDraft] = useState<StoryControlCommand>({
     type: "story_control", action: "show", controlId: "",
   });
   const storyControlCatalog = useProjectStore(state => state.settings.runtimeUILayout?.storyControls);
   const storyControlBlocked = commandType === "story_control"
     && Boolean(storyControlCommandError(storyControlDraft, storyControlCatalog, true));
-  const [transitionPhase, setTransitionPhase] = useState<"idle" | "leaving" | "entering">("entering");
-  const [detailMorphPhase, setDetailMorphPhase] = useState<"idle" | "morphing" | "settled">("idle");
-  const [pressedType, setPressedType] = useState<GameCommandType | null>(null);
-  const [pulseType, setPulseType] = useState<GameCommandType | null>(null);
   const [bgmId, setBgmId] = useState("");
   const [bgmAction, setBgmAction] = useState<BgmAction>("play");
   const [bgmFadeMs, setBgmFadeMs] = useState(DEFAULT_BGM_FADE_MS);
   const [showImageId, setShowImageId] = useState("");
-  const [showImageFit, setShowImageFit] = useState<"contain" | "cover" | "stretch">("contain");
+  const [backgroundId, setBackgroundId] = useState("");
+  const [videoId, setVideoId] = useState("");
+  const [playbackByUse, setPlaybackByUse] = useState<Partial<Record<VideoUse, MediaPlayback>>>({});
+  function updatePlayback(use: VideoUse, playback?: MediaPlayback) {
+    setPlaybackByUse(prev => ({...prev, [use]: playback}));
+  }
+  function chooseMedia(use: VideoUse, id: string) {
+    const isVideo = useProjectStore.getState().assetManifest.some(a => a.asset_id === id && a.asset_type === "video");
+    updatePlayback(use, isVideo ? playbackDefaults(use) : undefined);
+    if (use === "background") setBackgroundId(id);
+    else if (use === "cutscene") setVideoId(id);
+    else setShowImageId(id);
+  }
+  function playbackFields(use: VideoUse) {
+    const value = playbackByUse[use];
+    return value && <PlaybackFields use={use} value={value} onChange={next => updatePlayback(use,next)}/>;
+  }
+  const [showImageFit, setShowImageFit] = useState<"contain" | "cover" | "stretch">("cover");
+  const [showImageArea, setShowImageArea] = useState<MediaArea>("fullscreen");
   const [spriteCharacterId, setSpriteCharacterId] = useState(
-    requestedCommand?.sceneId === sceneId ? requestedCommand.characterId || "alice" : "alice",
+    () => (requestedCommand?.sceneId === sceneId && requestedCommand.characterId)
+      || characterIds[0] || Object.keys(characterDisplayNames)[0] || "",
   );
+  const characterMissing = (commandType === "dialog" || commandType === "sprite") && !spriteCharacterId.trim();
+  const spriteCharacterName = characterDisplayNames[spriteCharacterId]?.trim() || humanizeCharacterId(spriteCharacterId);
   const [spriteAssetId, setSpriteAssetId] = useState("");
   const [spritePosition, setSpritePosition] = useState("center");
   const [spriteOffsetX, setSpriteOffsetX] = useState(0);
   const [spriteOffsetY, setSpriteOffsetY] = useState(0);
   const [spriteVisible, setSpriteVisible] = useState(true);
+  const [alignVisibleHeight, setAlignVisibleHeight] = useState(false);
   const [spriteScale, setSpriteScale] = useState<number | null>(null);
   const [spritePlacementOpen, setSpritePlacementOpen] = useState(false);
   const [spriteAnimationConfig, setSpriteAnimationConfig] = useState<CharacterSpriteAnimationConfig>(() => defaultCharacterAnimationConfig(true));
@@ -324,7 +384,7 @@ export function FloatingCommandWorkbench({
       if (owner === animationSelectionGeneration.current) setAnimationAssetPending(false);
     }
   }
-  const [animationTarget, setAnimationTarget] = useState("sprite:alice");
+  const [animationTarget, setAnimationTarget] = useState("sprite:selected");
   const [animationConfig, setAnimationConfig] = useState<CharacterSpriteAnimationConfig>(() => ({ ...defaultCharacterAnimationConfig(true), kind: "tween" }));
   const [insertPopoverOpen, setInsertPopoverOpen] = useState(false);
   const [insertAfterInput, setInsertAfterInput] = useState("");
@@ -335,19 +395,12 @@ export function FloatingCommandWorkbench({
     width: 280,
     placement: "bottom",
   });
-  const transitionTimerRef = useRef<number | undefined>(undefined);
-  const pressTimerRef = useRef<number | undefined>(undefined);
-  const pulseTimerRef = useRef<number | undefined>(undefined);
-  const detailCardRef = useRef<HTMLElement>(null);
   const windowRef = useRef<HTMLElement>(null);
   const windowMotionRef = useRef<ReturnType<typeof createEditorContainerMorph> | null>(null);
   const windowContentMotionRef = useRef<Animation | null>(null);
   const windowTitleMotionRef = useRef<Animation | null>(null);
   const closeMotionEndRef = useRef(onCloseMotionEnd);
   closeMotionEndRef.current = onCloseMotionEnd;
-  const previousDetailRectRef = useRef<DOMRect | null>(null);
-  const detailMorphRef = useRef<Animation | null>(null);
-  const detailMorphSettleTimerRef = useRef<number | null>(null);
   const insertTriggerRef = useRef<HTMLButtonElement | null>(null);
   const insertPopoverRef = useRef<HTMLElement | null>(null);
   const insertInputRef = useRef<HTMLInputElement | null>(null);
@@ -428,7 +481,7 @@ export function FloatingCommandWorkbench({
     };
     // Retain the current presentation until the next layout effect samples it.
     return () => { motion.animation.onfinish = null; };
-  }, [isClosing]);
+  }, [isClosing, suspended]);
 
   useLayoutEffect(() => () => {
     windowMotionRef.current?.animation.cancel();
@@ -438,10 +491,17 @@ export function FloatingCommandWorkbench({
     windowMotionRef.current = null;
     windowContentMotionRef.current = null;
     windowTitleMotionRef.current = null;
-  }, []);
+  }, [suspended]);
 
   useEffect(() => {
-    window.localStorage.setItem(storageKey, JSON.stringify(rect));
+    const save = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(rect));
+      } catch (error) {
+        reportFrontendError("editor.command-workbench", error, { operation: "save-layout", key: storageKey });
+      }
+    }, 100);
+    return () => window.clearTimeout(save);
   }, [rect]);
 
   useEffect(() => {
@@ -453,12 +513,14 @@ export function FloatingCommandWorkbench({
       setSpritePosition(layout.position || "center");
       setSpriteOffsetX(layout.offset_x);
       setSpriteOffsetY(layout.offset_y);
+      setAlignVisibleHeight(layout.align_visible_height === true);
       setSpriteScale(layout.scale);
       return;
     }
     setSpritePosition("center");
     setSpriteOffsetX(0);
     setSpriteOffsetY(0);
+    setAlignVisibleHeight(false);
     setSpriteScale(null);
   }, [characterDisplayNames, characterSpriteLayouts, spriteCharacterId]);
 
@@ -498,7 +560,7 @@ export function FloatingCommandWorkbench({
     window.addEventListener("resize", handleResize);
     const workspace = document.querySelector<HTMLElement>(".editor-workspace");
     const flowSurface = document.querySelector<HTMLElement>(".flow-surface");
-    const boundsTarget = flowSurface ?? workspace;
+    const boundsTarget = workspace?.classList.contains("is-scene-desk") ? workspace : flowSurface ?? workspace;
     const observer = boundsTarget ? new ResizeObserver(handleResize) : undefined;
     if (boundsTarget) observer?.observe(boundsTarget);
     return () => {
@@ -533,154 +595,59 @@ export function FloatingCommandWorkbench({
   }, [insertPopoverOpen]);
 
   useEffect(() => {
-    if (commands.length === 0 || commandType === "camera") closeInsertPopover();
-  }, [commands.length, commandType]);
-
-  useEffect(() => {
-    return () => {
-      if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
-      if (pressTimerRef.current) window.clearTimeout(pressTimerRef.current);
-      if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
-      if (detailMorphSettleTimerRef.current !== null) window.clearTimeout(detailMorphSettleTimerRef.current);
-      detailMorphRef.current?.cancel();
-    };
-  }, []);
-
-  function clearDetailMorphSettleTimer() {
-    if (detailMorphSettleTimerRef.current !== null) {
-      window.clearTimeout(detailMorphSettleTimerRef.current);
-      detailMorphSettleTimerRef.current = null;
-    }
-  }
-
-  function captureDetailRect() {
-    const node = detailCardRef.current;
-    previousDetailRectRef.current = node ? node.getBoundingClientRect() : null;
-  }
-
-  useEffect(() => {
-    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
-    if (commandType === displayType) {
-      setTransitionPhase("idle");
-      return;
-    }
-    if (prefersReducedMotion) {
-      setDisplayType(commandType);
-      setTransitionPhase("idle");
-      return;
-    }
-    setTransitionPhase("leaving");
-    transitionTimerRef.current = window.setTimeout(() => {
-      setDisplayType(commandType);
-      setTransitionPhase("entering");
-      transitionTimerRef.current = window.setTimeout(() => {
-        setTransitionPhase("idle");
-      }, switchDurationMs);
-    }, 160);
-  }, [commandType, displayType, prefersReducedMotion]);
+    if (commands.length === 0 || isClosing || suspended) closeInsertPopover();
+  }, [commands.length, isClosing, suspended]);
 
   useLayoutEffect(() => {
-    const previousRect = previousDetailRectRef.current;
-    const node = detailCardRef.current;
-    if (!previousRect || !node || transitionPhase !== "entering" || prefersReducedMotion) return;
-    previousDetailRectRef.current = null;
+    const list = windowRef.current?.querySelector<HTMLElement>(".workbench-category-grid");
+    const selected = list?.querySelector<HTMLElement>(".workbench-type-button.is-active");
+    if (!list || !selected) return;
+    const viewport = list.getBoundingClientRect();
+    const item = selected.getBoundingClientRect();
+    if (item.top < viewport.top || item.bottom > viewport.bottom) {
+      list.scrollTop += item.top - viewport.top - (viewport.height - item.height) / 2;
+    }
+  }, [commandType, suspended]);
 
-    const nextRect = node.getBoundingClientRect();
-    const deltaX = previousRect.left - nextRect.left;
-    const deltaY = previousRect.top - nextRect.top;
-    const scaleX = previousRect.width / Math.max(nextRect.width, 1);
-    const scaleY = previousRect.height / Math.max(nextRect.height, 1);
-    const moved = Math.abs(deltaX) > 1 || Math.abs(deltaY) > 1 || Math.abs(scaleX - 1) > 0.01 || Math.abs(scaleY - 1) > 0.01;
-    if (!moved) return;
-
-    clearDetailMorphSettleTimer();
-    detailMorphRef.current?.cancel();
-    setDetailMorphPhase("morphing");
-    const animation = node.animate(
-      tgSurfaceFrames(false, (x, y) => ({
-        transform: `translate(${deltaX * (1 - x)}px, ${deltaY * (1 - y)}px) scale(${scaleX + (1 - scaleX) * x}, ${scaleY + (1 - scaleY) * y})`,
-      })),
-      {
-        duration: detailMorphMs,
-        fill: "both",
-      }
-    );
-    detailMorphRef.current = animation;
-    let cleaned = false;
-    const cleanupDetailMorphAnimation = () => {
-      if (cleaned) return;
-      cleaned = true;
-      animation.oncancel = null;
-      animation.cancel();
-      node.style.transform = "";
-      node.style.opacity = "";
-      node.style.filter = "";
-      if (detailMorphRef.current === animation) detailMorphRef.current = null;
-    };
-    animation.onfinish = () => {
-      setDetailMorphPhase("settled");
-      detailMorphSettleTimerRef.current = window.setTimeout(() => {
-        setDetailMorphPhase("idle");
-        detailMorphSettleTimerRef.current = null;
-      }, detailMorphSettleMs);
-      cleanupDetailMorphAnimation();
-    };
-    animation.oncancel = () => {
-      clearDetailMorphSettleTimer();
-      setDetailMorphPhase("idle");
-      cleanupDetailMorphAnimation();
-    };
-  }, [displayType, transitionPhase, prefersReducedMotion]);
-
-  function startMove(event: ReactPointerEvent<HTMLElement>) {
+  function startDrag(event: ReactPointerEvent<HTMLElement>, resize = false) {
+    if (event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
     const startX = event.clientX;
     const startY = event.clientY;
-    const start = rect;
     const onMove = (moveEvent: PointerEvent) => {
-      setRect(clampRect({ ...start, x: start.x + moveEvent.clientX - startX, y: start.y + moveEvent.clientY - startY }));
+      if (moveEvent.pointerId !== event.pointerId) return;
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+      setRect(clampRect(resize
+        ? { ...rect, width: rect.width + dx, height: rect.height + dy }
+        : { ...rect, x: rect.x + dx, y: rect.y + dy }));
     };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  }
-
-  function startResize(event: ReactPointerEvent<HTMLSpanElement>) {
-    event.preventDefault();
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const start = rect;
-    const onMove = (moveEvent: PointerEvent) => {
-      setRect(
-        clampRect({
-          ...start,
-          width: start.width + moveEvent.clientX - startX,
-          height: start.height + moveEvent.clientY - startY,
-        })
-      );
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    target.addEventListener("pointermove", onMove);
+    target.addEventListener("lostpointercapture", () => target.removeEventListener("pointermove", onMove), { once: true });
   }
 
   function buildCommand(): GameCommand {
+    if (commandType === "background") return {
+      type: "background", background_id: backgroundId, background_fit: "cover",
+      transition: "fade", transition_display_name: "淡入过场", playback: playbackByUse.background,
+    };
+    if (commandType === "video") return {
+      type: "video", video_id: videoId, video_fit: "contain", fade_in_ms: 500, fade_out_ms: 500,
+      playback: playbackByUse.cutscene,
+    };
     if (commandType === "story_control") return storyControlDraft;
     if (commandType === "bgm") {
-      return { type: "bgm", bgm_id: bgmId || null, action: bgmAction, volume: 0.8, fade_ms: bgmFadeMs };
+      return { type: "bgm", bgm_id: bgmAction === "stop" ? null : bgmId || null, action: bgmAction, volume: 0.8, fade_ms: bgmFadeMs };
     }
     if (commandType === "show_image") {
       return {
         type: "show_image",
         image_id: showImageId.trim(),
+        playback: playbackByUse.focus,
         image_fit: showImageFit,
-        image_display_name: showImageId.trim() || undefined,
+        display_area: showImageArea,
         backdrop_opacity: 0.62,
         backdrop_blur_px: 12,
       };
@@ -688,11 +655,12 @@ export function FloatingCommandWorkbench({
     if (commandType === "sprite") {
       return {
         type: "sprite",
-        character_id: spriteCharacterId.trim() || "alice",
+        character_id: spriteCharacterId.trim(),
         sprite_id: spriteAssetId.trim(),
         position: spritePosition.trim() || "center",
         offset_x: spriteOffsetX,
         offset_y: spriteOffsetY,
+        align_visible_height: alignVisibleHeight || undefined,
         animation: "",
         animation_display_name: spriteAnimationConfig.display_name ?? "",
         animation_config: { ...spriteAnimationConfig, phase: spriteVisible ? spriteAnimationConfig.phase : "exit" },
@@ -713,31 +681,18 @@ export function FloatingCommandWorkbench({
         blocking: compiled?.blocking ?? true,
       };
     }
-    return defaultCommand(commandType);
+    if (draft.type === "dialog") return { ...draft, character_id: spriteCharacterId };
+    return draft;
   }
 
   function handleTypeSelect(type: GameCommandType) {
-    if (prefersReducedMotion) {
-      setPressedType(null);
-      setPulseType(null);
-      setCommandType(type);
+    if (isClosing) return;
+    closeInsertPopover();
+    if (type === "camera" && onOpenCameraStudio) {
+      onOpenCameraStudio();
       return;
     }
-    if (pressTimerRef.current) window.clearTimeout(pressTimerRef.current);
-    if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
-    captureDetailRect();
-    clearDetailMorphSettleTimer();
-    detailMorphRef.current?.cancel();
-    setDetailMorphPhase("idle");
-    setPressedType(type);
     setCommandType(type);
-    pressTimerRef.current = window.setTimeout(() => {
-      setPressedType((current) => (current === type ? null : current));
-      setPulseType(type);
-      pulseTimerRef.current = window.setTimeout(() => {
-        setPulseType((current) => (current === type ? null : current));
-      }, 320);
-    }, 90);
   }
 
   useEffect(() => {
@@ -758,17 +713,18 @@ export function FloatingCommandWorkbench({
   }
 
   function submitCommand() {
-    if (storyControlBlocked) return;
+    if (storyControlBlocked || characterMissing) return;
     if (commandType === "animation" && (animationAssetPending || animationAssetError)) return;
     if (commandType === "camera" && onOpenCameraStudio) {
       onOpenCameraStudio();
       return;
     }
     onAdd(buildCommand());
+    resetSubmittedDraft();
   }
 
   function openInsertPopover() {
-    if (!onInsert || commands.length === 0 || commandType === "camera" || storyControlBlocked) return;
+    if (!onInsert || commands.length === 0 || commandType === "camera" || storyControlBlocked || characterMissing) return;
     setInsertAfterInput("");
     setInsertError("");
     setInsertPopoverOpen(true);
@@ -776,7 +732,7 @@ export function FloatingCommandWorkbench({
 
   function submitInsert(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!onInsert || storyControlBlocked) return;
+    if (!onInsert || storyControlBlocked || characterMissing) return;
     if (commandType === "animation" && (animationAssetPending || animationAssetError)) return;
     const afterIndex = Number(insertAfterInput);
     if (!Number.isInteger(afterIndex) || afterIndex < 1 || afterIndex > commands.length) {
@@ -785,15 +741,63 @@ export function FloatingCommandWorkbench({
       return;
     }
     onInsert(buildCommand(), afterIndex);
-    closeInsertPopover();
+    resetSubmittedDraft();
+    dismissInsertPopover();
   }
 
   function renderQuickFields() {
-    if (displayType === "story_control") {
+    if (commandType === "story_control") {
       return <StoryControlCommandEditor command={storyControlDraft} onChange={setStoryControlDraft} />;
     }
-    const characterOptions = Array.from(new Set(["alice", ...characterIds, spriteCharacterId].filter((id) => id && id !== "selected" && id !== "all")));
-    if (displayType === "bgm") {
+    const characterOptions = Array.from(new Set([...characterIds, ...Object.keys(characterDisplayNames), spriteCharacterId].filter((id) => id && id !== "selected" && id !== "all")));
+    if (draft.type === "dialog" || draft.type === "narration") {
+      return <div className="workbench-quick-fields">
+        {draft.type === "dialog" && <CharacterPicker value={spriteCharacterId} onChange={setSpriteCharacterId}/>}
+        <textarea aria-label={draft.type === "dialog" ? "对白正文" : "旁白正文"} value={draft.text}
+          onChange={event => editDraft({ ...draft, text: event.target.value })} />
+      </div>;
+    }
+    if (draft.type === "hide_dialog") return <p className="workbench-note">下一段对白或旁白出现时恢复显示。</p>;
+    if (draft.type === "wait") return <WaitCommandEditor command={draft} onChange={editDraft} />;
+    if (draft.type === "state_update") return <StateUpdateCommandEditor command={draft} onChange={editDraft} />;
+    if (draft.type === "conditional_jump") return <ConditionalJumpCommandEditor command={draft}
+      variableKeys={variableKeys} sceneIds={sceneIds} onChange={editDraft} />;
+    if (draft.type === "choice") return <ChoiceCommandEditor command={draft} variableKeys={variableKeys} onChange={editDraft} />;
+    if (draft.type === "jump") {
+      return <label>目标场景
+        <RichSelect value={draft.target_scene_id} ariaLabel="目标场景" searchLabel="搜索场景"
+          options={nodes.flatMap(node => node.data.scene ? [{ value: node.data.scene.scene_id,
+            label: node.data.scene.title || node.data.label || "未命名场景" }] : [])}
+          onChange={target_scene_id => editDraft({ ...draft, target_scene_id })} />
+      </label>;
+    }
+    if (draft.type === "gallery_anchor") {
+      return <div className="workbench-quick-fields">
+        <label>锚点名称<input value={draft.title} onChange={e => editDraft({ ...draft, title: e.target.value })}/></label>
+        <AssetPicker label="画廊展示素材" field="asset_id" value={draft.asset_id} variant="popover"
+          allowedTypes={["background", "sprite", "portrait", "ui"]} helpKey="command.galleryAnchor.assetId"
+          onChange={asset_id => editDraft({ ...draft, asset_id })}/>
+        <label>画廊描述<textarea value={draft.description ?? ""}
+          onChange={e => editDraft({ ...draft, description: e.target.value })}/></label>
+      </div>;
+    }
+    if (draft.type === "sfx") {
+      const stopping = draft.action === "stop";
+      return <div className="workbench-quick-fields">
+        <AssetPicker label={stopping ? "停止目标" : "音效素材"} field="sfx_id" value={draft.sfx_id} variant="popover"
+          placeholder={stopping ? "全部音效" : undefined} allowedTypes={["sfx"]} helpKey="command.sfx.sfxId"
+          onChange={sfx_id => editDraft({ ...draft, sfx_id })}/>
+        <div className="workbench-pair">
+          <Segments label="播放动作" choices={["播放", "停止"]} second={stopping}
+            onChange={stop => editDraft({ ...draft, action: stop ? "stop" : "play" })}/>
+          {stopping ? <label>淡出时长（毫秒）<NumberInput min={0} max={60000} type="number" step={100}
+            value={draft.fade_ms ?? 0} onChange={e => editDraft({ ...draft, fade_ms: Math.max(0, Math.min(60000, Math.round(Number(e.target.value)))) })}/></label>
+            : <label>音量<NumberInput type="number" min={0} max={1} step={0.1} value={draft.volume ?? 1}
+              onChange={e => editDraft({ ...draft, volume: Math.max(0, Math.min(1, Number(e.target.value))) })}/></label>}
+        </div>
+      </div>;
+    }
+    if (commandType === "bgm") {
       return (
         <div className="workbench-quick-fields">
           {bgmAction === "play" && (
@@ -808,39 +812,18 @@ export function FloatingCommandWorkbench({
               onChange={setBgmId}
             />
           )}
-          <label>
-            播放动作
-            <RichSelect
-              value={bgmAction}
-              options={[
-                { value: "play", label: "播放" },
-                { value: "stop", label: "停止" },
-              ]}
-              helpKey="command.bgm.action"
-              onChange={(nextAction) => setBgmAction(nextAction as BgmAction)}
-            />
-          </label>
-          <label>
-            {bgmAction === "play" ? "播放效果" : "停止效果"}
-            <RichSelect
-              value={bgmFadeMs > 0 ? "fade" : "instant"}
-              options={bgmAction === "play"
-                ? [
-                    { value: "fade", label: "淡入" },
-                    { value: "instant", label: "立即播放" },
-                  ]
-                : [
-                    { value: "fade", label: "淡出" },
-                    { value: "instant", label: "立即停止" },
-                  ]}
-              helpKey="command.bgm.fadeMs"
-              onChange={(effect) => setBgmFadeMs(effect === "fade" ? (bgmFadeMs || DEFAULT_BGM_FADE_MS) : 0)}
-            />
-          </label>
+          <div className="workbench-pair">
+            <Segments label="播放动作" choices={["播放", "停止"]} second={bgmAction === "stop"}
+              onChange={stop => setBgmAction(stop ? "stop" : "play")} />
+            <Segments label={bgmAction === "play" ? "播放效果" : "停止效果"}
+              choices={bgmAction === "play" ? ["淡入", "立即播放"] : ["淡出", "立即停止"]}
+              second={bgmFadeMs === 0} onChange={instant => setBgmFadeMs(instant ? 0 : bgmFadeMs || DEFAULT_BGM_FADE_MS)} />
+          </div>
           {bgmFadeMs > 0 && (
             <label>
               {bgmAction === "play" ? "淡入时长（毫秒）" : "淡出时长（毫秒）"}
               <NumberInput
+                aria-label={bgmAction === "play" ? "淡入时长（毫秒）" : "淡出时长（毫秒）"}
                 type="number"
                 min="0"
                 step="100"
@@ -853,21 +836,35 @@ export function FloatingCommandWorkbench({
         </div>
       );
     }
-    if (displayType === "show_image") {
+    if (commandType === "background" || commandType === "video") {
+      const bg = commandType === "background";
+      const use = bg ? "background" : "cutscene";
+      return <div className="workbench-quick-fields">
+        <AssetPicker label={bg ? "背景素材" : "过场视频素材"} field={bg ? "background_id" : "video_id"}
+          value={bg ? backgroundId : videoId} variant="popover" allowedTypes={bg ? ["background","video"] : ["video"]}
+          helpKey={bg ? "command.background.backgroundId" : "command.video.videoId"}
+          onChange={id => chooseMedia(use,id)}/>
+        {playbackFields(use)}
+      </div>;
+    }
+    if (commandType === "show_image") {
       return (
         <div className="workbench-quick-fields">
           <AssetPicker
-            label="聚焦图片素材"
+            label="展示素材"
             field="image_id"
             value={showImageId}
-            allowedTypes={["background", "sprite", "portrait", "ui"]}
+            allowedTypes={["background", "sprite", "portrait", "ui", "video"]}
             helpKey="command.showImage.imageId"
-            emptyLabel="暂无可用图片素材"
+            emptyLabel="此分类暂无素材"
             variant="popover"
-            onChange={setShowImageId}
+            onChange={id => chooseMedia("focus",id)}
           />
+          <MediaAreaControl assetId={showImageId} area={showImageArea} fit={showImageFit}
+            onChange={(area,fit)=>{setShowImageArea(area);setShowImageFit(fit)}}/>
+          {playbackFields("focus")}
           <label>
-            图片填充方式
+            画面适配
             <RichSelect
               value={showImageFit}
               options={[
@@ -882,24 +879,11 @@ export function FloatingCommandWorkbench({
         </div>
       );
     }
-    if (displayType === "sprite") {
+    if (commandType === "sprite") {
+      if (!spriteCharacterId) return <CharacterPicker label="立绘角色" value="" onChange={setSpriteCharacterId}/>;
       return (
         <div className="workbench-quick-fields character-workbench-fields">
-          <div className="character-target-panel">
-            <label>
-              角色
-              <RichSelect
-                value={spriteCharacterId}
-                options={characterOptions.map((id) => ({ value: id, label: id }))}
-                helpKey="command.sprite.characterTarget"
-                onChange={setSpriteCharacterId}
-              />
-            </label>
-            <label>
-              自定义角色 ID
-              <input value={spriteCharacterId} data-help-key="command.sprite.characterId" onChange={(event) => setSpriteCharacterId(event.target.value)} />
-            </label>
-          </div>
+          <CharacterPicker label="立绘角色" value={spriteCharacterId} onChange={setSpriteCharacterId}/>
           <AssetPicker
             label="立绘素材"
             field="sprite_id"
@@ -935,9 +919,9 @@ export function FloatingCommandWorkbench({
             <div>
               <strong>立绘位置与缩放</strong>
               <span>
-                {spritePosition || "center"} · X {sanitizeSpriteOffsetX(spriteOffsetX).toFixed(1)}%
+                {alignVisibleHeight && "等高 · "}{spritePosition || "center"} · X {sanitizeSpriteOffsetX(spriteOffsetX).toFixed(1)}%
                 {" · "}Y {sanitizeSpriteOffsetY(spriteOffsetY).toFixed(1)}%
-                {" · "}{spriteScalePercent(sanitizeSpriteScale(spriteScale, DEFAULT_SPRITE_SCALE))}
+                {" · "}{spritePlacementScalePercent(sanitizeSpritePlacementScale(spriteScale, DEFAULT_SPRITE_SCALE))}
               </span>
             </div>
             <button type="button" data-help-key="command.sprite.placementStudio" onClick={() => setSpritePlacementOpen(true)}>
@@ -954,13 +938,13 @@ export function FloatingCommandWorkbench({
             visible={spriteVisible}
             compact
             studioTitle="立绘动效工作室"
-            targetLabel={`${spriteCharacterId || "角色"} 立绘`}
+            targetLabel={`${spriteCharacterName} 立绘`}
             onChange={(next) => { setSpriteInheritsAnimation(false); setSpriteAnimationConfig(next ?? { ...defaultCharacterAnimationConfig(spriteVisible), kind: "none" }); }}
           />
         </div>
       );
     }
-    if (displayType === "animation") {
+    if (commandType === "animation") {
       const spriteTargetId = characterIdFromSpriteTarget(animationTarget) || "selected";
       const targetOptions = Array.from(new Set(["selected", "all", ...characterOptions, spriteTargetId].filter(Boolean)));
       return (
@@ -1009,9 +993,9 @@ export function FloatingCommandWorkbench({
     return null;
   }
 
-  const detailHasSettings = displayType === "story_control" || displayType === "bgm" || displayType === "show_image"
-    || displayType === "sprite" || displayType === "animation";
-
+  if (suspended) return null;
+  const submitBlocked = isClosing || characterMissing || storyControlBlocked
+    || (commandType === "animation" && (animationAssetPending || Boolean(animationAssetError)));
   const workbench = (
     <aside
       ref={windowRef}
@@ -1020,7 +1004,7 @@ export function FloatingCommandWorkbench({
       aria-label="事件工作台"
       inert={isClosing}
     >
-      <header onPointerDown={startMove}>
+      <header onPointerDown={event => startDrag(event)}>
         <span className="floating-command-title">
           <Sparkles size={15} /> 事件工作台
         </span>
@@ -1063,8 +1047,8 @@ export function FloatingCommandWorkbench({
           </span>
         )}
       </header>
-      <div className="floating-command-workbench-body">
-        <div className="workbench-category-grid">
+      <div className="floating-command-workbench-body workbench-split">
+        <nav className="workbench-category-grid" aria-label="事件类型">
           {workbenchGroups.map((group) => {
             const active = group.types.includes(commandType);
             return (
@@ -1083,14 +1067,15 @@ export function FloatingCommandWorkbench({
                       <button
                         key={type}
                         type="button"
-                        className={`workbench-type-button${commandType === type ? " is-active" : ""}${pressedType === type ? " is-pressing" : ""}${pulseType === type ? " is-pulsing" : ""}`}
-                        data-help-key="workbench.commandType"
+                        className={`workbench-type-button${commandType === type ? " is-active" : ""}`}
+                        aria-haspopup={type === "camera" ? "dialog" : undefined}
                         data-command-type={type}
-                        aria-pressed={commandType === type}
+                        aria-pressed={type === "camera" ? undefined : commandType === type}
                         onClick={() => handleTypeSelect(type)}
                       >
                         <Icon size={15} aria-hidden="true" />
                         <span>{commandLabels[type]}</span>
+                        {type === "camera" && <ArrowUpRight size={14} aria-hidden="true" />}
                       </button>
                     );
                   })}
@@ -1098,20 +1083,14 @@ export function FloatingCommandWorkbench({
               </section>
             );
           })}
-        </div>
-        <section
-          ref={detailCardRef}
-          className={`workbench-detail-card ${detailHasSettings ? "has-settings" : "is-compact"} is-${transitionPhase}${detailMorphPhase !== "idle" ? ` is-${detailMorphPhase}` : ""}`}
-        >
+        </nav>
+        <section key={commandType} className="workbench-detail-card has-settings is-idle" data-detail-type={commandType}>
           <header>
-            <strong>{commandLabels[displayType]}</strong>
+            <strong>{commandLabels[commandType]}</strong>
           </header>
           <div className="workbench-detail-content">{renderQuickFields()}</div>
         </section>
         <div className="workbench-submit-actions">
-          <button type="button" className="workbench-submit" data-testid="workbench-add-command" data-help-key="workbench.addCommand" disabled={storyControlBlocked || (commandType === "animation" && (animationAssetPending || Boolean(animationAssetError)))} onClick={submitCommand}>
-            {commandType === "camera" ? "打开运镜工作室" : "添加到场景末尾"}
-          </button>
           <button
             ref={insertTriggerRef}
             type="button"
@@ -1120,16 +1099,19 @@ export function FloatingCommandWorkbench({
             data-help-key="workbench.insertCommand"
             aria-haspopup="dialog"
             aria-expanded={insertPopoverOpen}
-            disabled={!onInsert || commands.length === 0 || commandType === "camera" || storyControlBlocked || (commandType === "animation" && (animationAssetPending || Boolean(animationAssetError)))}
-            title={commandType === "camera" ? "运镜请在事件列表中用＋运镜选择位置" : undefined}
+            disabled={!onInsert || commands.length === 0 || commandType === "camera" || submitBlocked}
             onClick={insertPopoverOpen ? closeInsertPopover : openInsertPopover}
           >
             <ListPlus size={16} aria-hidden="true" />
-            插入到场景
+            插入到…
+          </button>
+          <button type="button" className="workbench-submit workbench-append" data-testid="workbench-add-command"
+            data-help-key="workbench.addCommand" disabled={submitBlocked} onClick={submitCommand}>
+            添加到末尾
           </button>
         </div>
       </div>
-      <span className="floating-command-resize" data-help-key="workbench.resize" onPointerDown={startResize} />
+      <span className="floating-command-resize" data-help-key="workbench.resize" onPointerDown={event => startDrag(event, true)} />
     </aside>
   );
 
@@ -1197,12 +1179,13 @@ export function FloatingCommandWorkbench({
         <SpritePlacementStudioDialog
           command={{
             type: "sprite",
-            character_id: spriteCharacterId.trim() || "alice",
+            character_id: spriteCharacterId.trim(),
             sprite_id: spriteAssetId.trim(),
             position: spritePosition.trim() || "center",
             offset_x: spriteOffsetX,
             offset_y: spriteOffsetY,
             scale: spriteScale,
+            align_visible_height: alignVisibleHeight || undefined,
             visible: spriteVisible,
           }}
           commands={commands}
@@ -1219,19 +1202,20 @@ export function FloatingCommandWorkbench({
             setSpritePosition(layout.position || "center");
             setSpriteOffsetX(layout.offset_x);
             setSpriteOffsetY(layout.offset_y);
+            setAlignVisibleHeight(layout.align_visible_height === true);
             setSpriteScale(layout.scale);
-            if (scope === "character") {
+            if (scope !== "scene") {
               const ids = result?.matchingCharacterIds.length ? result.matchingCharacterIds : [spriteCharacterId];
               ids.filter(Boolean).forEach((characterId) => useProjectStore.getState().setCharacterSpriteLayout(characterId, layout));
             }
-            const targetLabel = result?.targetDisplayName || spriteCharacterId || "当前角色";
+            const targetLabel = result?.targetDisplayName || spriteCharacterName || "当前角色";
             setNotice({
-              message: scope === "character"
+              message: scope === "namesakes" ? `已同步「${targetLabel}」及同名角色。` : scope === "character"
                 ? `已应用到全部「${targetLabel}」立绘。`
                 : `已应用到当前场景的「${targetLabel}」立绘。`,
               tone: "success",
               source: "立绘位置与缩放",
-              detail: scope === "character"
+              detail: scope !== "scene"
                 ? `更新 ${Math.max(1, result?.changedCommands ?? 1)} 条命令，并保存为角色默认布局。`
                 : `更新 ${Math.max(1, result?.changedCommands ?? 1)} 条命令。`,
             });

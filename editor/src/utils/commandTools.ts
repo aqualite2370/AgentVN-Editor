@@ -36,7 +36,7 @@ export const commandLabels: Record<GameCommandType, string> = {
   narration: "旁白",
   hide_dialog: "隐藏对话框",
   background: "背景切换",
-  show_image: "展示图片",
+  show_image: "展示媒体",
   story_control: "自定义控件",
   video: "播放过场视频",
   sprite: "立绘控制",
@@ -53,12 +53,12 @@ export const commandLabels: Record<GameCommandType, string> = {
   rollback: "回退控制",
 };
 
-export function defaultCommand(type: GameCommandType): GameCommand {
+export function defaultCommand(type: GameCommandType, speakerId?: string): GameCommand {
   switch (type) {
     case "story_control":
       return { type, action: "show", controlId: "" };
     case "dialog":
-      return { type, character_id: "alice", text: "新的台词", emotion: "", portrait: "", voice: "", side: "left" };
+      return { type, character_id: speakerId || `char_${nanoid(12)}`, text: "新的台词", emotion: "", portrait: "", voice: "" };
     case "narration":
       return { type, text: "新的旁白" };
     case "hide_dialog":
@@ -66,11 +66,11 @@ export function defaultCommand(type: GameCommandType): GameCommand {
     case "background":
       return { type, background_id: "", background_fit: "stretch", transition: "fade", transition_display_name: "淡入过场" };
     case "show_image":
-      return { type, image_id: "", image_fit: "contain", image_display_name: "", caption: "", alt: "", backdrop_opacity: 0.62, backdrop_blur_px: 12 };
+      return { type, image_id: "", display_area: "fullscreen", image_fit: "cover", image_display_name: "", caption: "", alt: "", backdrop_opacity: 0.62, backdrop_blur_px: 12 };
     case "video":
       return { type, video_id: "", video_fit: "contain", fade_in_ms: 500, fade_out_ms: 500 };
     case "sprite":
-      return { type, character_id: "alice", sprite_id: "", position: "center", animation: "", animation_display_name: "", animation_source: "project", animation_config: defaultCharacterAnimationConfig(true), visible: true };
+      return { type, character_id: speakerId || `char_${nanoid(12)}`, sprite_id: "", position: "center", animation: "", animation_display_name: "", animation_source: "project", animation_config: defaultCharacterAnimationConfig(true), visible: true };
     case "choice":
       return { type, choices: [{ choice_id: "choice_" + nanoid(6), choice_display_name: null, text: "", target_scene_id: "", conditions: [] }] };
     case "state_update":
@@ -150,10 +150,10 @@ function cameraSummary(command: CameraCommand): string {
   return `${action} / 中心 ${Math.round(motion.to.center_x * 100)}%, ${Math.round(motion.to.center_y * 100)}% / ${motion.to.zoom.toFixed(2)} 倍 / ${(motion.duration_ms / 1000).toFixed(2)} 秒${command.blocking ? " / 等待完成" : ""}`;
 }
 
-export function commandSummary(command: GameCommand): string {
+export function commandSummary(command: GameCommand, characterName?: string): string {
   switch (command.type) {
     case "dialog":
-      return `${command.character_id || "角色"}：${command.text || "空台词"}`;
+      return `${characterName || "角色"}：${command.text || "空台词"}`;
     case "narration":
       return command.text || "空旁白";
     case "hide_dialog":
@@ -163,12 +163,12 @@ export function commandSummary(command: GameCommand): string {
       return `${command.background_id || "未设置背景"}${transition ? ` / 过场：${transition}` : ""}`;
     }
     case "show_image":
-      return `${command.image_display_name?.trim() || command.image_id || "未选择图片"}${command.caption?.trim() ? ` / ${command.caption.trim()}` : ""}`;
+      return `${command.image_display_name?.trim() || command.image_id || "未选择素材"}${command.caption?.trim() ? ` / ${command.caption.trim()}` : ""}`;
     case "video":
       return `${command.video_id || "未选择视频"} / 淡入 ${command.fade_in_ms ?? 500}ms / 淡出 ${command.fade_out_ms ?? 500}ms`;
     case "sprite": {
       const transition = transitionDisplayLabel(command);
-      const base = `${command.character_id || "角色"} / ${command.visible ? command.sprite_id || "立绘" : "隐藏"}`;
+      const base = `${characterName || "角色"} / ${command.visible ? command.sprite_id || "立绘" : "隐藏"}`;
       const layer = command.layer === null || command.layer === undefined ? "" : ` / 人物层级 ${command.layer}`;
       return transition ? `${base}${layer} / 过场：${transition}` : `${base}${layer}`;
     }

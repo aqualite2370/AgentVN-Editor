@@ -1,4 +1,6 @@
 import type { GameCommand } from "../types/commands";
+import { validPlayback } from "../../../shared/cartridge/mediaPlayback";
+import { validMediaArea } from "../../../shared/cartridge/mediaArea";
 import type { GameManifest } from "../types/manifest";
 import type { SaveData } from "../types/save";
 import type { RuntimeScript } from "../types/script";
@@ -42,6 +44,11 @@ export function validateCommandFields(script: RuntimeScript): ValidationIssue[] 
   for (const scene of scenesOf(script)) {
     for (const [index, command] of scene.commands.entries()) {
       const path = `${scene.scene_id}.commands.${index}`;
+      if ("playback" in command && command.playback != null && !validPlayback(command.playback,
+        command.type === "video" ? "cutscene" : command.type === "background" ? "background" : "focus"))
+        issues.push({code:"invalid_playback",message:`${path} 视频播放设置无效。`});
+      if (command.type === "dialog" && command.speaker_mode != null && !["alias","hidden"].includes(command.speaker_mode))
+        issues.push({code:"invalid_speaker_mode",message:`${path} 署名设置无效。`});
       if (command.type === "sfx") {
         if (command.action !== undefined && command.action !== "play" && command.action !== "stop")
           issues.push({ code: "sfx_action", message: `${path} 的音效动作无效。` });
@@ -58,6 +65,8 @@ export function validateCommandFields(script: RuntimeScript): ValidationIssue[] 
         }
       }
       if (command.type === "show_image") {
+        if (command.display_area != null && !validMediaArea(command.display_area))
+          issues.push({ code: "show_image_area", message: `${path} 的展示区域无效。` });
         if (!command.image_id?.trim()) {
           issues.push({ code: "show_image_asset_missing", message: `${path} 的展示图片事件缺少 image_id。` });
         }
@@ -251,6 +260,9 @@ export function validateAssetReferences(script: RuntimeScript, manifest: GameMan
         `位置：场景「${sceneLabel}」 · 事件 ${commandIndex + 1} · ${action} · ${field}`;
       if (command.type === "background" && command.background_id?.trim()) {
         check(command.background_id, "background_asset", "背景素材", locationFor("设置背景", "背景素材"));
+        const asset = assets.get(command.background_id);
+        if (asset && Boolean(command.playback) !== (asset.asset_type === "video"))
+          issues.push({code:"background_type",message:`${locationFor("设置背景","背景素材")}：视频类型与播放设置不一致。`});
       }
       if (command.type === "show_image") {
         const location = locationFor("显示图片", "图片素材");
@@ -260,10 +272,10 @@ export function validateAssetReferences(script: RuntimeScript, manifest: GameMan
           ["background", "sprite", "portrait", "ui"].includes(asset.asset_type) ||
           asset.mime_type?.startsWith("image/") === true
         );
-        if (asset && !imageLike) {
+        if (asset && (command.playback ? asset.asset_type !== "video" : !imageLike)) {
           issues.push({
             code: "show_image_asset_type",
-            message: `${location}：素材「${command.image_id}」不是图片类型。`,
+            message: `${location}：素材「${command.image_id}」不是${command.playback?"视频":"图片"}类型。`,
           });
         }
       }

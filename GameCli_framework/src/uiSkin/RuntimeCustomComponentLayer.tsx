@@ -90,7 +90,7 @@ function renderNode(
   return <Tag {...props}>{content}</Tag>;
 }
 
-export function RuntimeCustomComponentLayer({ screen }: { screen: UILayoutScreenId }) {
+export function RuntimeCustomComponentLayer({ screen, panelId, onClose }: { screen: UILayoutScreenId; panelId?: string; onClose?: () => void }) {
   const skin = useRuntimeUILayout();
   const components = useUILayoutComponents(screen, "custom_component");
   const title = useRuntimeStore((state) => state.currentGame?.title ?? "");
@@ -108,6 +108,7 @@ export function RuntimeCustomComponentLayer({ screen }: { screen: UILayoutScreen
     data-ui-component-scope={screen} data-no-advance="true">
     {components.map(({ component, style }) => {
       const definition = component.customComponent;
+      if (panelId ? !definition?.quickPanelLabel || component.component_id !== panelId : definition?.quickPanelLabel) return null;
       if (!definition || validateCustomComponentDefinition(definition).length > 0) return null;
       const scope = scopeClass(component.component_id);
       const primaryAssetId = referencedCustomComponentAssetIds(definition)[0];
@@ -118,6 +119,10 @@ export function RuntimeCustomComponentLayer({ screen }: { screen: UILayoutScreen
         : undefined;
       const bindings = createBindings(title, author, sceneTitle, speaker, primaryAsset);
       const runAction = (action: NonNullable<CustomComponentNode["action"]>) => {
+        if (panelId) {
+          if (action === "close_menu") onClose?.();
+          return;
+        }
         const state = useRuntimeStore.getState();
         switch (action) {
           case "start_game": void state.startNewGame(); break;

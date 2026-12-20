@@ -9,10 +9,11 @@ import {
   type CSSProperties,
 } from "react";
 import { assetResolver } from "../../engine/assetResolver";
+import { alignSpriteImage, retrySpriteWithoutCors, spriteCrossOrigin } from "../../../../shared/ui/spriteVisibleHeight";
 import type { RuntimeAnimationEffect, SpriteState } from "../../types/settings";
 import { spriteEffectFor, spriteEffectTargetsCharacter, useRuntimeAnimation } from "./runtimeAnimation";
 import { sanitizeSpriteLayer, spriteLayerZIndex } from "../../../../shared/cartridge/spriteLayer";
-import { DEFAULT_SPRITE_SCALE, sanitizeSpriteScale } from "../../../../shared/cartridge/spriteScale";
+import { DEFAULT_SPRITE_SCALE, sanitizeSpritePlacementScale } from "../../../../shared/cartridge/spriteScale";
 import { sanitizeSpriteOffsetX, sanitizeSpriteOffsetY } from "../../../../shared/cartridge/spritePlacement";
 import type { SpeakerFocusConfig } from "../../../../shared/cartridge/types";
 import { DEFAULT_SPEAKER_FOCUS } from "../../../../shared/cartridge/speakerFocus";
@@ -75,6 +76,7 @@ interface SpriteVisualFrame {
   offsetX?: number | null;
   offsetY?: number | null;
   scale?: number | null;
+  alignVisibleHeight?: boolean | null;
 }
 
 interface SpriteReplacementPresentation {
@@ -105,6 +107,7 @@ function currentSpriteVisual(sprite: SpriteState): SpriteVisualFrame {
     offsetX: sprite.offset_x,
     offsetY: sprite.offset_y,
     scale: sprite.scale,
+    alignVisibleHeight: sprite.align_visible_height,
   };
 }
 
@@ -118,6 +121,7 @@ function previousSpriteVisual(sprite: SpriteState): SpriteVisualFrame | undefine
     offsetX: replacement.previous_offset_x,
     offsetY: replacement.previous_offset_y,
     scale: replacement.previous_scale,
+    alignVisibleHeight: replacement.previous_align_visible_height,
   };
 }
 
@@ -125,10 +129,11 @@ function spriteVisualSignature(visual: SpriteVisualFrame): string {
   return [
     visual.characterId,
     visual.spriteId,
+    visual.alignVisibleHeight === true,
     classForPosition(visual.position),
     sanitizeSpriteOffsetX(visual.offsetX),
     sanitizeSpriteOffsetY(visual.offsetY),
-    sanitizeSpriteScale(visual.scale, DEFAULT_SPRITE_SCALE),
+    sanitizeSpritePlacementScale(visual.scale, DEFAULT_SPRITE_SCALE),
   ].join("|");
 }
 
@@ -172,7 +177,7 @@ function SpriteReplacementFrame({
   const offsetX = sanitizeSpriteOffsetX(visual.offsetX);
   const offsetY = sanitizeSpriteOffsetY(visual.offsetY);
   const style: SpriteFrameStyle = {
-    "--sprite-base-scale": String(sanitizeSpriteScale(visual.scale, DEFAULT_SPRITE_SCALE)),
+    "--sprite-base-scale": String(sanitizeSpritePlacementScale(visual.scale, DEFAULT_SPRITE_SCALE)),
     "--sprite-offset-x-px": `${stageSize.width * offsetX / 100}px`,
     "--sprite-offset-y-px": `${stageSize.height * offsetY / 100}px`,
   };
@@ -191,7 +196,11 @@ function SpriteReplacementFrame({
     >
       <div className="sprite-placement-frame" style={style}>
         {url
-          ? <img className="sprite-visual" src={url} alt={role === "current" ? visual.characterId : ""} />
+          ? <img key={url} className="sprite-visual"
+              crossOrigin={visual.alignVisibleHeight ? spriteCrossOrigin(url) : undefined}
+              src={url} alt={role === "current" ? visual.characterId : ""}
+              onLoad={visual.alignVisibleHeight ? event => alignSpriteImage(event.currentTarget) : undefined}
+              onError={visual.alignVisibleHeight ? event => retrySpriteWithoutCors(event.currentTarget) : undefined} />
           : <div className="sprite-placeholder">{visual.spriteId}</div>}
       </div>
     </div>
@@ -226,6 +235,17 @@ function SpriteSlot({
   const ref = useRef<HTMLDivElement | null>(null);
   const isFocusTarget = focusEffect ? spriteEffectTargetsCharacter(focusEffect, sprite.character_id, selectedCharacterId) : false;
   const isFocusCompanion = Boolean(focusEffect && !isFocusTarget);
+  const companionRef = useRef<HTMLDivElement>(null);
+  // Consecutive lines reuse the slot. Restart only the dimmer, never the sprite transition.
+  useLayoutEffect(() => {
+    if (!isFocusCompanion) return;
+    for (const animation of companionRef.current?.getAnimations() ?? []) {
+      if (animation instanceof CSSAnimation && animation.animationName === "sprite-focus-companion") {
+        animation.currentTime = 0;
+        animation.play();
+      }
+    }
+  }, [focusEffect?.effect_id, isFocusCompanion]);
   const isSpeaking = speakerFocus.enabled && phase !== "exiting" && sprite.character_id === speakingCharacterId;
   const incomingSignature = spriteReplacementSignature(sprite);
   const observedSignatureRef = useRef(incomingSignature);
@@ -238,8 +258,12 @@ function SpriteSlot({
   const style = {
     ...slotStyle,
     ...(isSpeaking ? { zIndex: speakingZIndex } : {}),
+    ...(isFocusCompanion && focusEffect ? {
+      animationIterationCount: focusEffect.params.loop === true ? "infinite" : "1",
+      animationTimingFunction: typeof focusEffect.params.easing === "string" ? focusEffect.params.easing : undefined,
+    } : {}),
     ...(focusEffect ? { "--sprite-focus-duration": `${focusEffect.duration_ms}ms` } : {}),
-    "--speaker-focus-scale": String(isSpeaking ? speakerFocus.scale : 1),
+    "--speaker-focus-scale": String(isSpeaking && !speakerFocus.animation ? speakerFocus.scale : 1),
     "--speaker-focus-duration": `${speakerFocus.duration_ms}ms`,
   } as SpriteFocusStyle;
   useRuntimeAnimation(ref, effect, sprite.character_id);
@@ -330,6 +354,7 @@ function SpriteSlot({
 
   return (
     <div
+      ref={companionRef}
       className={`sprite-slot ${classForPosition(sprite.position)} is-${phase}${effect ? " has-runtime-animation" : ""}${isFocusCompanion ? " is-focus-companion" : ""}${isSpeaking ? " is-speaking" : ""}`}
       data-character-id={sprite.character_id}
       data-sprite-id={sprite.sprite_id}

@@ -25,8 +25,9 @@ export function CameraWorldLayer({
     let nextFrame = 0;
     const present = () => {
       const background = viewportRef.current?.querySelector('[data-transition-role="current"]');
-      if (background && Number(getComputedStyle(background).opacity) === 0
-          && background.getAnimations().some(animation => animation.playState === "running")) {
+      const preparing = background?.parentElement?.dataset.transitionPhase === "preparing";
+      if (preparing || (background && Number(getComputedStyle(background).opacity) === 0
+          && background.getAnimations().some(animation => animation.playState === "running"))) {
         nextFrame = requestAnimationFrame(present);
         return;
       }
